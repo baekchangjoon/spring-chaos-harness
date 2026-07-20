@@ -1,0 +1,72 @@
+plugins { id 'java' }
+
+group = 'com.chaos'
+version = '0.1.0'
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+
+repositories { mavenCentral() }
+
+dependencies {
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation platform('org.testcontainers:testcontainers-bom:1.21.3')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation 'org.junit.jupiter:junit-jupiter-params'
+    testImplementation 'org.testcontainers:junit-jupiter'
+    testImplementation 'org.testcontainers:postgresql'
+    testImplementation 'org.testcontainers:mysql'
+    testImplementation 'org.testcontainers:kafka'
+    testImplementation 'org.testcontainers:toxiproxy'
+    testImplementation 'eu.rekawek.toxiproxy:toxiproxy-java:2.1.7'
+    testImplementation 'org.postgresql:postgresql:42.7.4'
+    testImplementation 'com.mysql:mysql-connector-j:9.1.0'
+    testImplementation 'io.rest-assured:rest-assured:5.5.0'
+    testImplementation 'org.awaitility:awaitility:4.2.2'
+    testImplementation 'org.assertj:assertj-core:3.26.3'
+    testImplementation('org.wiremock:wiremock:3.9.2') {
+        // fat/shaded 의존이 testcontainers의 docker-java/netty와 충돌하지 않도록 모듈형 사용
+        exclude group: 'org.slf4j'
+    }
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testRuntimeOnly 'org.slf4j:slf4j-simple:2.0.16'
+}
+
+// Docker Desktop(macOS)은 소켓이 ~/.docker/run/docker.sock 에 있어 Testcontainers 자동탐지가
+// 실패한다. 그 파일이 있을 때만 소켓 env 를 주입한다(Linux CI 기본 소켓은 그대로).
+def desktopSock = new File("${System.getProperty('user.home')}/.docker/run/docker.sock")
+// DOCKER_API_VERSION: Docker Desktop 29.x의 MinAPIVersion(1.40) 때문에 docker-java 기본
+// API(1.32) 요청이 400 Bad Request 로 거부된다. daemon 지원 범위 내 버전으로 고정한다.
+ext.dockerEnv = desktopSock.exists()
+        ? ['DOCKER_HOST': "unix://${desktopSock.absolutePath}",
+           'TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE': '/var/run/docker.sock',
+           'DOCKER_API_VERSION': '1.44']
+        : ['DOCKER_API_VERSION': '1.44']
+
+// 기본 게이트: SelfTest + Precondition 만 (DbChaos red-by-design 제외)
+test {
+    dockerEnv.each { k, v -> environment(k, v) }
+    systemProperty 'org.slf4j.simpleLogger.defaultLogLevel', 'info'
+    systemProperty 'org.slf4j.simpleLogger.log.org.testcontainers', 'debug'
+    useJUnitPlatform {
+        if (project.hasProperty('tags')) {
+            includeTags(project.property('tags').toString().split(',') as String[])
+        } else {
+            includeTags('HarnessSelfTest', 'Precondition')
+        }
+    }
+    outputs.upToDateWhen { false }
+    testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full' }
+}
+
+// 리포트 산출(non-gating): red-by-design 시나리오는 빌드를 실패시키지 않음
+tasks.register('dbChaos', Test) {
+    dockerEnv.each { k, v -> environment(k, v) }
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform { includeTags('DbChaos') }
+    outputs.upToDateWhen { false }
+    ignoreFailures = true
+    testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full' }
+}
