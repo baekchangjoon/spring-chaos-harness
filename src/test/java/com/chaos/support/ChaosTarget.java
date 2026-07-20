@@ -19,6 +19,9 @@ package com.chaos.support;
  * @param redisPortKey     Redis port env 키
  * @param needsDiaryStub   diary(HTTP) 의존 더미 처리 여부
  * @param image            서비스 이미지 태그(사전 빌드)
+ * @param dbEndpoint       DB 를 실제로 건드리는 GET 엔드포인트(시나리오 자극용).
+ *                         business GET 이 seed/auth 를 요구하는 서비스는 /actuator/health
+ *                         (DataSourceHealthIndicator 가 DB 검증 쿼리를 수행)로 대체.
  */
 public record ChaosTarget(
         String name,
@@ -33,7 +36,8 @@ public record ChaosTarget(
         String redisHostKey,
         String redisPortKey,
         boolean needsDiaryStub,
-        String image) {
+        String image,
+        String dbEndpoint) {
 
     public String jdbcScheme() {
         return db == DbKind.POSTGRES ? "postgresql" : "mysql";
