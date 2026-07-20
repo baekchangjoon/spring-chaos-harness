@@ -1,0 +1,9 @@
+{
+  "drive_folder": "Google Drive/Markdown/spring-db-chaos-tests (4개 문서 동기화 완료)",
+  "evernote": {
+    "notebook": "spring-db-chaos-tests [stack: Markdown]",
+    "uploaded": ["design", "requirements", "plan"],
+    "failed": ["db-chaos-guide.md (Evernote error 11 rate-limit, 재업로드 필요)"]
+  },
+  "note": "REQ-011: 문서 작성·Drive 업로드 완료. Evernote guide 재업로드 시 green."
+}
