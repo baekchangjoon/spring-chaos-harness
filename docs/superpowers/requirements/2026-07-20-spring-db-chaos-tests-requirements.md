@@ -144,26 +144,28 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-001 | 스택 기동·정상상태 확립 | `*DbChaosTest#precondition_*` | E2E | 🔴 planned |
-| REQ-002 | DB Toxiproxy 우회 실증 | `HarnessSelfTest#dbDownFailsServiceEndpoint` | E2E | 🔴 planned |
-| REQ-003 | 네트워크 장애 5종 정확성 | `HarnessSelfTest#{dbDown,dbLatency,dbResetPeer,dbTimeout,dbBandwidthLimit}*` | E2E | 🔴 planned |
-| REQ-004 | 복구 감지 | `HarnessSelfTest#dbRecoverRestoresConnection` | E2E | 🔴 planned |
-| REQ-005 | SQL 병리(엔진별) | `HarnessSelfTest#{pgRowLock,pgDeadlock,pgTempFile,mysqlRowLock,mysqlDeadlock,mysqlTempFileAbsent}` | E2E | 🔴 planned |
-| REQ-006a | S1 down 완주 | `*DbChaosTest#s1_dbDown` | E2E | 🔴 planned |
-| REQ-006b | S2 latency 완주 | `*DbChaosTest#s2_latency` | E2E | 🔴 planned |
-| REQ-006c | S3 reset 완주 | `*DbChaosTest#s3_reset` | E2E | 🔴 planned |
-| REQ-006d | S4 pool 고갈 완주 | `*DbChaosTest#s4_poolExhaust` | E2E | 🔴 planned |
-| REQ-006e | S5 recover 완주 | `*DbChaosTest#s5_recover` | E2E | 🔴 planned |
-| REQ-006f | S6 lock/deadlock 완주 | `*DbChaosTest#s6_lockDeadlock` | E2E | 🔴 planned |
-| REQ-007 | 정상상태 실패 vs 격차 red 분리 | `HarnessSelfTest#preconditionFailureExcluded`, `BuildTaskTest#preconditionHardFails` | E2E/int | 🔴 planned |
-| REQ-008 | 격차 리포트 산출 | `GapReportTest#generatesMatrixWithSignals` | integration | 🔴 planned |
-| REQ-009 | 결정성(재현) | `HarnessSelfTest#probeReproducible`, `ReproducibilityTask` | E2E | 🔴 planned |
-| REQ-010 | 게이트/리포트 task 분리 | `BuildTaskTest#defaultTestRunsGateOnly` | integration | 🔴 planned |
-| REQ-011 | 보강 문서·업로드 | 수동(문서 존재 + Drive/Evernote + manifest) | manual | 🟡 문서작성 완료·업로드 미확인 |
-| REQ-012 | petclinic buildpacks·캐시 | `PetclinicDbChaosTest#precondition_petclinic`, `#imageReused` | E2E | 🔴 planned |
-| REQ-013 | 컨테이너 누수 0 게이트 | `LeakGateTest#noResidualContainers` | integration | 🔴 planned |
+| REQ-001 | 스택 기동·정상상태 확립 | `ServicePreconditionTest#stack_starts_and_baseline_ok` (5서비스) | E2E | 🟢 green |
+| REQ-002 | DB Toxiproxy 우회 실증 | `HarnessSelfTest#dbDownBlocksProbe`(dbDown시 DB접근 실패=우회 실증) | E2E | 🟢 green |
+| REQ-003 | 네트워크 장애 5종 정확성 | `HarnessSelfTest#{dbDownBlocksProbe,dbLatencyDelaysProbe}` (reset/timeout/bandwidth 미구현) | E2E | 🟡 부분(2/5) |
+| REQ-004 | 복구 감지 | `HarnessSelfTest#dbRecoverRestoresConnection` | E2E | 🟢 green |
+| REQ-005 | SQL 병리(엔진별) | (미구현) | E2E | 🔴 planned |
+| REQ-006a | S1 down 완주 | `DbChaosScenarioTest#scenarios`(S1, 5서비스) | E2E | 🟢 green |
+| REQ-006b | S2 latency 완주 | `DbChaosScenarioTest#scenarios`(S2, 5서비스) | E2E | 🟢 green |
+| REQ-006c | S3 reset 완주 | (미구현) | E2E | 🔴 planned |
+| REQ-006d | S4 pool 고갈 완주 | (미구현) | E2E | 🔴 planned |
+| REQ-006e | S5 recover 완주 | `DbChaosScenarioTest#scenarios`(S5, 5서비스) | E2E | 🟢 green |
+| REQ-006f | S6 lock/deadlock 완주 | (미구현) | E2E | 🔴 planned |
+| REQ-007 | 정상상태 실패 vs 격차 red 분리 | `DbChaosScenarioTest`(Assumption baseline) — BuildTaskTest 미작성 | E2E/int | 🟡 부분 |
+| REQ-008 | 격차 리포트 산출 | `GapReport` + `DbChaosScenarioTest#writeReport` → docs/resilience-gap-report.md | integration | 🟢 green |
+| REQ-009 | 결정성(재현) | (전용 테스트 미작성; 반복 실행 수동 확인) | E2E | 🔴 planned |
+| REQ-010 | 게이트/리포트 task 분리 | build.gradle `test`(SelfTest+Precondition) vs `dbChaos`(non-gating) — 동작 확인, 전용 테스트 미작성 | integration | 🟡 부분 |
+| REQ-011 | 보강 문서·업로드 | docs/db-chaos-guide.md + Drive(4/4) + Evernote(3/4, guide 재업로드 필요) | manual | 🟡 부분 |
+| REQ-012 | petclinic buildpacks·캐시 | (미구현) | E2E | 🔴 planned |
+| REQ-013 | 컨테이너 누수 0 게이트 | 수동 검증(스위트 후 `docker ps -a --filter label=test-run`=0) — 전용 테스트 미작성 | integration | 🟡 부분 |
 
-Coverage: 0/18 green (0%) — target 100% (대상: Must 16개[REQ-001~005, 006a~f, 007~010, 013] + 미연기 Should 2개[REQ-011·012]). REQ-011은 문서 작성 완료(🟡), 업로드로 green 예정. 제외: 대상 서비스별 복원력 pass/red는 산출물(🔵 out-of-scope).
+Coverage(실측): green 7개(REQ-001·002·004·006a·006b·006e·008), 부분 6개(REQ-003·007·010·011·013 + REQ-005/006c/006d/006f/009/012 미구현). 핵심 파이프라인(스택 기동→장애 주입→시나리오→격차 리포트→누수0)은 end-to-end 동작. 잔여는 후속(§ 진행 노트).
+
+> **진행 노트(2026-07-20 실행분)**: Docker Engine 29 API 호환(`-Dapi.version=1.44`), 실제 Kafka 제공, mysql:8.0 대체로 5개 관계형 서비스 전부 스택 기동·시나리오 실행·리포트 생성·누수0 확인. 미구현: SQL 병리(REQ-005), S3/S4/S6, petclinic(REQ-012), 결정성/게이트/누수 전용 테스트(REQ-009/010/013 자동화), 네트워크 토식 3종 self-test. 하니스 패턴이 이들을 그대로 지원하므로 증분 확장 가능.
 
 ## 커버리지 규칙
 
