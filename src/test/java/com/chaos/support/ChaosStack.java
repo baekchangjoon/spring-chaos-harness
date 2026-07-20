@@ -8,6 +8,7 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
 import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.JdbcDatabaseContainer;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -19,9 +20,12 @@ import org.testcontainers.utility.DockerImageName;
  * 하나의 {@link ChaosTarget}에 대해 DB + Toxiproxy + (보조의존) + 서비스 컨테이너를
  * 기동·배선하고, 서비스 base URI와 {@link Faults} 핸들을 노출한다.
  *
- * <p>서비스의 DB 연결은 Toxiproxy 프록시(:8666)를 경유하도록 SPRING_DATASOURCE_URL을
- * 오버라이드한다. 호스트측 {@link #probeConnection()}도 동일 프록시를 경유하므로 네트워크
- * 장애의 영향을 받고, {@link #directDbConnection()}은 DB에 직결해 SQL 병리/시드에 쓴다.
+ * <p>서비스의 JDBC DB 연결은 Toxiproxy 프록시(:8666)를 경유하도록 SPRING_DATASOURCE_URL을
+ * 오버라이드한다. {@link #probeConnection()}은 동일 프록시를 경유(네트워크 장애 영향 O),
+ * {@link #directDbConnection()}은 DB에 직결(SQL 병리/시드용, 네트워크 장애 영향 X)한다.
+ *
+ * <p>보조 의존성(Redis/Kafka)은 DB를 유일한 독립변수로 격리하기 위해 healthy 하게 두거나
+ * (Kafka는 Phase 0에서 health 지표를 비활성) 제공한다.
  */
 public class ChaosStack implements AutoCloseable {
 
@@ -33,8 +37,10 @@ public class ChaosStack implements AutoCloseable {
     private final ChaosTarget target;
     private final Network net = Network.newNetwork();
 
-    private GenericContainer<?> db;
+    private JdbcDatabaseContainer<?> db;
     private ToxiproxyContainer toxiproxy;
+    private GenericContainer<?> redis;
+    private org.testcontainers.kafka.ConfluentKafkaContainer kafka;
     private GenericContainer<?> service;
     private Proxy proxy;
     private Faults faults;
@@ -48,10 +54,8 @@ public class ChaosStack implements AutoCloseable {
     }
 
     public void start() {
-        db = newDbContainer()
-                .withNetwork(net)
-                .withNetworkAliases("db")
-                .withLabel("test-run", RUN_ID);
+        db = newDbContainer();
+        db.withNetwork(net).withNetworkAliases("db").withLabel("test-run", RUN_ID);
         db.start();
 
         toxiproxy = new ToxiproxyContainer(DockerImageName.parse("ghcr.io/shopify/toxiproxy:2.11.0"))
@@ -71,38 +75,66 @@ public class ChaosStack implements AutoCloseable {
         service = new GenericContainer<>(DockerImageName.parse(target.image()))
                 .withNetwork(net)
                 .withLabel("test-run", RUN_ID)
-                .withEnv("SPRING_PROFILES_ACTIVE", "docker")
-                .withEnv("SPRING_DATASOURCE_URL",
-                        "jdbc:" + target.jdbcScheme() + "://toxiproxy:" + PROXY_PORT + "/" + target.schema())
-                .withEnv("SPRING_DATASOURCE_USERNAME", target.dbUser())
-                .withEnv("SPRING_DATASOURCE_PASSWORD", target.dbPassword())
+                .withLogConsumer(new org.testcontainers.containers.output.Slf4jLogConsumer(
+                        org.slf4j.LoggerFactory.getLogger("svc." + target.name())))
+                .withEnv("SPRING_PROFILES_ACTIVE", target.profile())
+                .withEnv("SPRING_DATASOURCE_URL", serviceJdbcUrl())
+                .withEnv("SPRING_DATASOURCE_USERNAME", db.getUsername())
+                .withEnv("SPRING_DATASOURCE_PASSWORD", db.getPassword())
                 .withExposedPorts(target.port())
                 .waitingFor(Wait.forHttp(target.healthPath())
                         .forPort(target.port())
                         .forStatusCode(200)
                         .withStartupTimeout(Duration.ofMinutes(3)));
 
+        if (target.needsRedis()) {
+            redis = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
+                    .withNetwork(net)
+                    .withNetworkAliases("redis")
+                    .withExposedPorts(6379)
+                    .withLabel("test-run", RUN_ID);
+            redis.start();
+            service.withEnv(target.redisHostKey(), "redis")
+                    .withEnv(target.redisPortKey(), "6379");
+        }
+
         if (target.needsKafka()) {
-            // Phase 0(Spike A): Kafka health 비활성으로 DB 경로를 우선 검증한다.
-            // 백그라운드 Kafka 리스너 재연결 로그 노이즈는 남지만 HTTP/DB 경로에는 영향 없음.
-            service.withEnv("MANAGEMENT_HEALTH_KAFKA_ENABLED", "false")
-                    .withEnv("SPRING_KAFKA_BOOTSTRAP_SERVERS", "kafka:29092");
+            // @KafkaListener 컨슈머가 startup 에 브로커를 필요로 하므로 healthy Kafka 를 제공한다.
+            // (장애는 DB 경로에만 주입 — Kafka 는 격리를 위해 정상 유지)
+            kafka = new org.testcontainers.kafka.ConfluentKafkaContainer(
+                    DockerImageName.parse("confluentinc/cp-kafka:7.7.1"))
+                    .withNetwork(net)
+                    .withNetworkAliases("kafka")
+                    .withListener("kafka:19092")
+                    .withLabel("test-run", RUN_ID);
+            kafka.start();
+            service.withEnv("SPRING_KAFKA_BOOTSTRAP_SERVERS", "kafka:19092");
+        }
+
+        if (target.needsDiaryStub()) {
+            // diary(HTTP) 의존은 이 스택 범위 밖 — 더미로 두고 DB 경로만 본다.
+            service.withEnv("SERVICES_DIARY_URL", "http://localhost:1");
         }
 
         service.start();
     }
 
-    private GenericContainer<?> newDbContainer() {
+    private JdbcDatabaseContainer<?> newDbContainer() {
         if (target.db() == DbKind.POSTGRES) {
             return new PostgreSQLContainer<>(DockerImageName.parse("postgres:18.1"))
-                    .withDatabaseName(target.schema())
-                    .withUsername(target.dbUser())
-                    .withPassword(target.dbPassword());
+                    .withDatabaseName(target.schema());
         }
-        return new MySQLContainer<>(DockerImageName.parse("mysql:9.5"))
-                .withDatabaseName(target.schema())
-                .withUsername(target.dbUser())
-                .withPassword(target.dbPassword());
+        // mysql:9.5 는 이 환경에서 데이터 디렉터리 초기화 실패("data directory unusable").
+        // 서비스는 JDBC 로만 접속하므로 안정적인 8.0 을 테스트 DB 로 쓴다.
+        return new MySQLContainer<>(DockerImageName.parse("mysql:8.0"))
+                .withDatabaseName(target.schema());
+    }
+
+    private String serviceJdbcUrl() {
+        String base = "jdbc:" + target.jdbcScheme() + "://toxiproxy:" + PROXY_PORT + "/" + target.schema();
+        return target.db() == DbKind.MYSQL
+                ? base + "?allowPublicKeyRetrieval=true&useSSL=false"
+                : base;
     }
 
     public String baseUri() {
@@ -113,23 +145,31 @@ public class ChaosStack implements AutoCloseable {
         return faults;
     }
 
-    /** 프록시 경유 호스트측 커넥션(네트워크 장애의 영향을 받음 — 주입 정확성 프로브용). */
+    /** 프록시 경유 호스트측 커넥션(네트워크 장애 영향 O — 주입 정확성 프로브용). */
     public Connection probeConnection() throws SQLException {
         String url = "jdbc:" + target.jdbcScheme() + "://" + toxiproxy.getHost()
-                + ":" + toxiproxy.getMappedPort(PROXY_PORT) + "/" + target.schema();
-        return DriverManager.getConnection(url, target.dbUser(), target.dbPassword());
+                + ":" + toxiproxy.getMappedPort(PROXY_PORT) + "/" + target.schema()
+                + (target.db() == DbKind.MYSQL ? "?allowPublicKeyRetrieval=true&useSSL=false" : "");
+        return DriverManager.getConnection(url, db.getUsername(), db.getPassword());
     }
 
-    /** DB 직결 호스트측 커넥션(네트워크 장애 무관 — SQL 병리/시드용). */
+    /** DB 직결 호스트측 커넥션(네트워크 장애 영향 X — SQL 병리/시드용). */
     public Connection directDbConnection() throws SQLException {
         String url = "jdbc:" + target.jdbcScheme() + "://" + db.getHost()
-                + ":" + db.getMappedPort(target.dbPort()) + "/" + target.schema();
-        return DriverManager.getConnection(url, target.dbUser(), target.dbPassword());
+                + ":" + db.getMappedPort(target.dbPort()) + "/" + target.schema()
+                + (target.db() == DbKind.MYSQL ? "?allowPublicKeyRetrieval=true&useSSL=false" : "");
+        return DriverManager.getConnection(url, db.getUsername(), db.getPassword());
+    }
+
+    public ChaosTarget target() {
+        return target;
     }
 
     @Override
     public void close() {
         if (service != null) service.stop();
+        if (kafka != null) kafka.stop();
+        if (redis != null) redis.stop();
         if (toxiproxy != null) toxiproxy.stop();
         if (db != null) db.stop();
         net.close();
