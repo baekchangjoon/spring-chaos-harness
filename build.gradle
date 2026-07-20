@@ -47,8 +47,9 @@ ext.dockerEnv = desktopSock.exists()
 // 기본 게이트: SelfTest + Precondition 만 (DbChaos red-by-design 제외)
 test {
     dockerEnv.each { k, v -> environment(k, v) }
-    systemProperty 'org.slf4j.simpleLogger.defaultLogLevel', 'info'
-    systemProperty 'org.slf4j.simpleLogger.log.org.testcontainers', 'debug'
+    // docker-java 가 프로브에 쓰는 API 버전. Docker Engine 29(MinAPIVersion 1.40)가
+    // 기본 1.32 프로브를 400 으로 거부하므로 지원 범위 내로 올린다.
+    systemProperty 'api.version', '1.44'
     useJUnitPlatform {
         if (project.hasProperty('tags')) {
             includeTags(project.property('tags').toString().split(',') as String[])
@@ -63,6 +64,7 @@ test {
 // 리포트 산출(non-gating): red-by-design 시나리오는 빌드를 실패시키지 않음
 tasks.register('dbChaos', Test) {
     dockerEnv.each { k, v -> environment(k, v) }
+    systemProperty 'api.version', '1.44'
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
     useJUnitPlatform { includeTags('DbChaos') }
