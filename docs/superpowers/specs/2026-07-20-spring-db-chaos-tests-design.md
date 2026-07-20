@@ -65,7 +65,7 @@ petclinic은 다른 경로(`/Users/changjoonbaek/github_spring-petclinic/spring-
 - **보조 의존성(Redis·Kafka·diary)은 healthy 컨테이너로 제공**한다(장애 미주입). 이유: DB를 유일한 독립변수로 격리. 특히 **Kafka를 제공하지 않으면 Actuator `KafkaHealthIndicator`가 `/actuator/health`를 DOWN으로 만들어, DB 장애 주입 전에 컨테이너 readiness 판정 자체가 깨진다**(4개 서비스가 `management.endpoints.web.exposure.include: health` 노출). 따라서:
   - **기본**: community·analytics·mindgraph·diary 스택에 **healthy `KafkaContainer`**를 함께 기동하고 `SPRING_KAFKA_BOOTSTRAP_SERVERS`를 오버라이드.
   - **경량 대안(문서화)**: 해당 서비스에 `MANAGEMENT_HEALTH_KAFKA_ENABLED=false`를 주어 health 지표만 제외(단, @KafkaListener 백그라운드 재연결 로그 노이즈는 남음). **Phase 0(diary)에서 어느 쪽이 필요한지 실검증 후 확정.**
-  - mindgraph의 diary 의존은 실제 diary 컨테이너를 함께 띄우거나, 해당 시나리오에 불필요하면 WireMock 스텁으로 대체(요구사항명세에서 시나리오별 확정).
+  - mindgraph의 diary 의존은 **WireMock 스텁으로 대체**(격리·속도). 실제 diary 컨테이너는 자체 PG+Kafka를 끌어와 스택을 무겁게 하므로 채택하지 않는다. 스텁 계약은 mindgraph가 호출하는 `/internal/diaries/{id}/content` 등(요구사항명세에서 고정).
 - **SQL-native 병리**는 하니스가 **별도 JDBC 커넥션**으로 같은 DB에 붙어 락/데드락/temp-file을 유발한다(§5 엔진별 어댑터).
 
 ## 5. 핵심 컴포넌트
@@ -94,11 +94,12 @@ petclinic은 다른 경로(`/Users/changjoonbaek/github_spring-petclinic/spring-
 | auth-user | docker | `jdbc:mysql://` | root / rootpw | `SPRING_DATA_REDIS_HOST/PORT` | — |
 | community | docker | `jdbc:mysql://` | root / rootpw | — | `SPRING_KAFKA_BOOTSTRAP_SERVERS` |
 | analytics | docker | `jdbc:postgresql://` | postgres / postgrespw | — | `SPRING_KAFKA_BOOTSTRAP_SERVERS` |
-| mindgraph | docker | `jdbc:postgresql://` | postgres / postgrespw | Redis 키(부트 버전별 `spring.redis.*` vs `spring.data.redis.*` **요구사항명세서 실확인**) | `SPRING_KAFKA_BOOTSTRAP_SERVERS` + `SERVICES_DIARY_URL` |
+| mindgraph | docker | `jdbc:postgresql://` | postgres / postgrespw | `SPRING_REDIS_HOST/PORT`(Boot 2.7.18 레거시 키) | `SPRING_KAFKA_BOOTSTRAP_SERVERS` + `SERVICES_DIARY_URL`(→WireMock) |
 | diary | docker | `jdbc:postgresql://` | postgres / postgrespw | — | `SPRING_KAFKA_BOOTSTRAP_SERVERS` |
 
 - Testcontainers DB 컨테이너의 계정/DB명을 위 docker 기본값과 **일치**시키거나, 불일치 시 `SPRING_DATASOURCE_USERNAME/PASSWORD`로 함께 오버라이드한다(URL만으로 불충분).
-- Redis 프로퍼티 키는 Spring Boot 버전에 따라 다르므로(2.x=`spring.redis.*`, 3.x=`spring.data.redis.*`) 서비스별로 요구사항명세 단계에서 실제 키를 확인해 고정한다.
+- Redis 프로퍼티 키는 Spring Boot 버전에 따라 다르다(확정): **auth-user(Boot 3.3.5)=`SPRING_DATA_REDIS_HOST/PORT`**, **mindgraph(Boot 2.7.18)=`SPRING_REDIS_HOST/PORT`**.
+- Redis도 Kafka와 동일하게 `RedisHealthIndicator`가 미제공 시 `/actuator/health`를 DOWN으로 만들 수 있으므로, auth-user·mindgraph에 healthy Redis 컨테이너를 제공한다(대칭).
 
 ## 6. 장애 카탈로그와 기대 대응 매트릭스 (초안 — 요구사항명세에서 REQ-ID로 정련)
 
@@ -127,7 +128,8 @@ petclinic은 다른 경로(`/Users/changjoonbaek/github_spring-petclinic/spring-
   - **장애 대응 assert 단계 실패**(정상상태는 확립됐으나 장애 대응 미비) → **격차(finding)로 집계**.
 - 따라서 격차 리포트의 red는 "정상상태가 확립된 뒤의 대응 실패"만 담는다.
 - **하니스 자체 정확성**은 `HarnessSelfTest`로 검증한다: 장애가 실제로 주입되는가(주입 시 DB 접근이 실제 실패/지연), 복구가 실제로 감지되는가. **이 self-test는 100% green이어야 한다.**
-- **CI 게이트**: 기본 `test` 태스크는 **`HarnessSelfTest`만 실행**(green 게이트). `DbChaos`는 **별도 non-gating Gradle task/job**(리포트 산출용)으로 실행한다. red-by-design 시나리오가 CI 빌드를 상시 실패시키지 않게 한다.
+- **CI 게이트**: 기본 `test` 태스크는 **`HarnessSelfTest` + `Precondition`을 실행**(green 게이트). Precondition(정상상태 확립)은 배선 정확성이므로 실패 시 빌드 red가 정상이다. `DbChaos`는 **별도 non-gating Gradle task/job**(리포트 산출용)으로 실행한다. red-by-design 시나리오가 CI 빌드를 상시 실패시키지 않게 한다.
+- **정상상태 실패 표현 방식(확정)**: 게이트 대상 Precondition 테스트는 **`@Tag("Precondition")` + assert 하드 실패**(빌드 red). DbChaos 시나리오 **내부**의 baseline 확립 실패는 **JUnit `Assumption` 실패**로 처리해 그 시나리오를 격차 집계에서 제외(스킵)한다.
 - 산출물: 서비스×시나리오의 pass(대응 있음)/red(대응 미비)를 모은 **복원력 격차 리포트**(`docs/`).
 
 ## 8. E2E/수용 테스트 명세 (dev-workflow 요구)
@@ -175,10 +177,15 @@ spring-db-chaos-tests/
 │  ├─ db-chaos-guide.md              # 보강 MD: Spring DB 장애 카오스 테스트 레퍼런스(한국어)
 │  └─ resilience-gap-report.md       # 산출물: 서비스별 복원력 격차
 └─ src/test/java/com/chaos/
-   ├─ support/{ChaosTarget,ChaosStack,Faults,PgSqlFaults,MySqlFaults,DbChaos}.java
+   ├─ support/{ChaosTarget,ChaosStack,Faults,PgSqlFaults,MySqlFaults,DbChaos,GapReport}.java
    ├─ selftest/HarnessSelfTest.java
+   ├─ report/GapReportTest.java        # REQ-008 리포트 산출
+   ├─ build/BuildTaskTest.java         # REQ-010 게이트/리포트 task 분리
    └─ {Petclinic,AuthUser,Community,Analytics,Mindgraph,Diary}DbChaosTest.java
 ```
+
+- petclinic 카오스는 **`mysql` 프로파일**(자격증명 petclinic/petclinic)로 고정한다.
+- **컨테이너 누수 검증**: 스위트는 고유 `test-run` 라벨/Testcontainers 세션으로 격리하고, 종료 후 그 라벨의 잔존 컨테이너/네트워크가 0인지 확인한다(dev-workflow 누수 게이트, REQ-013).
 
 - 스택 규범(JUnit5 + REST Assured + Awaitility + AssertJ + 태그 기반 실행)은 기존 **`/Users/changjoonbaek/workspace_claude-code/tainted-spring-blackbox-tests`**(build.gradle, `@BlackBox` 태그, out-of-process HTTP 구동)의 컨벤션을 계승하되, 컨테이너 수명·장애 제어를 위해 Testcontainers + Toxiproxy를 추가한다.
 - 산출 문서(보강 MD, 격차 리포트)는 한국어로 작성하고 Google Drive `Markdown/spring-db-chaos-tests/` + Evernote에 업로드한다.
