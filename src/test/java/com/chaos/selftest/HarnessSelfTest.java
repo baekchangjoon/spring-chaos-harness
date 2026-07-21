@@ -101,6 +101,21 @@ class HarnessSelfTest {
         }
     }
 
+    @Test
+    @DisplayName("REQ-009: 장애 주입/복구 결과가 2회 반복 재현")
+    void verdictsReproducibleAcrossRuns() {
+        try (ChaosStack stack = ChaosStack.forTarget(Targets.DIARY)) {
+            stack.start();
+            for (int i = 0; i < 2; i++) {
+                stack.faults().dbDown();
+                assertThatThrownBy(() -> probeSelect(stack)).isInstanceOf(Exception.class);
+                stack.faults().dbRecover();
+                await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(500))
+                        .untilAsserted(() -> probeAssertOk(stack));
+            }
+        }
+    }
+
     /** ~200KB 결과를 받아오는 쿼리의 소요 ms. */
     private static long timeLargeQuery(ChaosStack stack) throws Exception {
         long t0 = System.nanoTime();
