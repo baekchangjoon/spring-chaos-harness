@@ -60,6 +60,23 @@ class DbChaosScenarioTest {
             stack.faults().clearToxics();
             awaitBaseline(base, ep, baseline.status(), 30);
 
+            // S3: 커넥션 리셋 — 깔끔한 에러 또는 재시도, 무한 hang 금지
+            stack.faults().dbResetPeer();
+            Probe s3 = probe(base, ep, 15);
+            GapReport.add(new GapReport.Cell(t.name(), "S3 reset",
+                    s3.responded(), s3.responded() && s3.status() < 500, s3.evidence(baseline)));
+            stack.faults().clearToxics();
+            awaitBaseline(base, ep, baseline.status(), 30);
+
+            // S4: 커넥션풀 고갈 — latency + 동시요청(Hikari 기본 10 + 여유). 무한 대기 금지
+            stack.faults().dbLatency(2000);
+            PoolResult s4 = poolExhaust(base, ep, 15, 30);
+            GapReport.add(new GapReport.Cell(t.name(), "S4 pool-exhaust",
+                    s4.allResponded(), s4.allResponded() && s4.maxMs() < 15000,
+                    "동시 15req, 응답 " + s4.responded() + "/15, 최대 " + s4.maxMs() + "ms"));
+            stack.faults().clearToxics();
+            awaitBaseline(base, ep, baseline.status(), 30);
+
             // S5: 일시 장애 후 복구 — 복구 후 정상 복귀
             stack.faults().dbDown();
             probe(base, ep, 10); // degraded
@@ -104,6 +121,39 @@ class DbChaosScenarioTest {
         } catch (Exception e) {
             // 커넥션 에러(리셋 등)는 hang 이 아니라 "빠른 실패" — 응답한 것으로 간주
             return new Probe(-2, (System.nanoTime() - t0) / 1_000_000, false);
+        }
+    }
+
+    private record PoolResult(int responded, int total, long maxMs) {
+        boolean allResponded() {
+            return responded == total;
+        }
+    }
+
+    /** concurrency 개 동시 요청으로 커넥션풀 고갈을 유도하고 응답 수/최대 소요를 측정. */
+    private static PoolResult poolExhaust(String base, String path, int concurrency, int timeoutSec) {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(concurrency);
+        try {
+            var tasks = new java.util.ArrayList<java.util.concurrent.Future<Probe>>();
+            for (int i = 0; i < concurrency; i++) {
+                tasks.add(pool.submit(() -> probe(base, path, timeoutSec)));
+            }
+            int responded = 0;
+            long maxMs = 0;
+            for (var f : tasks) {
+                try {
+                    Probe p = f.get(timeoutSec + 5L, java.util.concurrent.TimeUnit.SECONDS);
+                    if (p.responded()) {
+                        responded++;
+                    }
+                    maxMs = Math.max(maxMs, p.ms());
+                } catch (Exception e) {
+                    // 미응답(hang)
+                }
+            }
+            return new PoolResult(responded, concurrency, maxMs);
+        } finally {
+            pool.shutdownNow();
         }
     }
 
