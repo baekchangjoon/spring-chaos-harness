@@ -37,7 +37,13 @@ public final class Targets {
             "/actuator/health", "/actuator/health",
             true, false, null, null, false, "chaos-community:local", "/internal/posts");
 
-    /** 관계형 DB 대상 전체(petclinic 제외 — buildpacks 이미지 별도). */
+    // petclinic: buildpacks 이미지, mysql 프로파일. /vets.html 이 DB(vet 목록)를 조회한다.
+    public static final ChaosTarget PETCLINIC = new ChaosTarget(
+            "petclinic", DbKind.MYSQL, "petclinic", "mysql", 8080,
+            "/actuator/health", "/vets.html",
+            false, false, null, null, false, "chaos-petclinic:local", "/vets.html");
+
+    /** 관계형 DB 대상 전체(6 서비스). */
     public static final List<ChaosTarget> ALL = List.of(
-            DIARY, ANALYTICS, MINDGRAPH, AUTH_USER, COMMUNITY);
+            DIARY, ANALYTICS, MINDGRAPH, AUTH_USER, COMMUNITY, PETCLINIC);
 }
