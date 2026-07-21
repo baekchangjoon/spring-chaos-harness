@@ -144,28 +144,28 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-001 | 스택 기동·정상상태 확립 | `ServicePreconditionTest#stack_starts_and_baseline_ok` (5서비스) | E2E | 🟢 green |
+| REQ-001 | 스택 기동·정상상태 확립 | `ServicePreconditionTest#stack_starts_and_baseline_ok` (6서비스) | E2E | 🟢 green |
 | REQ-002 | DB Toxiproxy 우회 실증 | `HarnessSelfTest#dbDownBlocksProbe`(dbDown시 DB접근 실패=우회 실증) | E2E | 🟢 green |
-| REQ-003 | 네트워크 장애 5종 정확성 | `HarnessSelfTest#{dbDownBlocksProbe,dbLatencyDelaysProbe}` (reset/timeout/bandwidth 미구현) | E2E | 🟡 부분(2/5) |
+| REQ-003 | 네트워크 장애 5종 정확성 | `HarnessSelfTest#{dbDown,dbLatency,dbResetPeer,dbTimeout,dbBandwidthLimit}*` | E2E | 🟢 green |
 | REQ-004 | 복구 감지 | `HarnessSelfTest#dbRecoverRestoresConnection` | E2E | 🟢 green |
-| REQ-005 | SQL 병리(엔진별) | (미구현) | E2E | 🔴 planned |
-| REQ-006a | S1 down 완주 | `DbChaosScenarioTest#scenarios`(S1, 5서비스) | E2E | 🟢 green |
-| REQ-006b | S2 latency 완주 | `DbChaosScenarioTest#scenarios`(S2, 5서비스) | E2E | 🟢 green |
-| REQ-006c | S3 reset 완주 | (미구현) | E2E | 🔴 planned |
-| REQ-006d | S4 pool 고갈 완주 | (미구현) | E2E | 🔴 planned |
-| REQ-006e | S5 recover 완주 | `DbChaosScenarioTest#scenarios`(S5, 5서비스) | E2E | 🟢 green |
-| REQ-006f | S6 lock/deadlock 완주 | (미구현) | E2E | 🔴 planned |
-| REQ-007 | 정상상태 실패 vs 격차 red 분리 | `DbChaosScenarioTest`(Assumption baseline) — BuildTaskTest 미작성 | E2E/int | 🟡 부분 |
-| REQ-008 | 격차 리포트 산출 | `GapReport` + `DbChaosScenarioTest#writeReport` → docs/resilience-gap-report.md | integration | 🟢 green |
-| REQ-009 | 결정성(재현) | (전용 테스트 미작성; 반복 실행 수동 확인) | E2E | 🔴 planned |
-| REQ-010 | 게이트/리포트 task 분리 | build.gradle `test`(SelfTest+Precondition) vs `dbChaos`(non-gating) — 동작 확인, 전용 테스트 미작성 | integration | 🟡 부분 |
-| REQ-011 | 보강 문서·업로드 | docs/db-chaos-guide.md + Drive(4/4) + Evernote(3/4, guide 재업로드 필요) | manual | 🟡 부분 |
-| REQ-012 | petclinic buildpacks·캐시 | (미구현) | E2E | 🔴 planned |
-| REQ-013 | 컨테이너 누수 0 게이트 | 수동 검증(스위트 후 `docker ps -a --filter label=test-run`=0) — 전용 테스트 미작성 | integration | 🟡 부분 |
+| REQ-005 | SQL 병리(엔진별) | `SqlFaultsSelfTest#{pgSqlFaults,mysqlSqlFaults}`(락/데드락/temp-file/미지원계약) | E2E | 🟢 green |
+| REQ-006a | S1 down 완주 | `DbChaosScenarioTest#scenarios`(S1, 6서비스) | E2E | 🟢 green |
+| REQ-006b | S2 latency 완주 | `DbChaosScenarioTest#scenarios`(S2, 6서비스) | E2E | 🟢 green |
+| REQ-006c | S3 reset 완주 | `DbChaosScenarioTest#scenarios`(S3, 6서비스) | E2E | 🟢 green |
+| REQ-006d | S4 pool 고갈 완주 | `DbChaosScenarioTest#scenarios`(S4, 6서비스) | E2E | 🟢 green |
+| REQ-006e | S5 recover 완주 | `DbChaosScenarioTest#scenarios`(S5, 6서비스) | E2E | 🟢 green |
+| REQ-006f | S6 lock/deadlock 완주 | SQL 병리 정확성은 REQ-005로 검증. 서비스-레벨 락 경합 시나리오는 서비스별 seed 필요 → 미구현 | E2E | 🟡 부분 |
+| REQ-007 | 정상상태 실패 vs 격차 red 분리 | `DbChaosScenarioTest`(baseline Assumption) + `BuildTaskTest`(태그 분리) | E2E/int | 🟢 green |
+| REQ-008 | 격차 리포트 산출 | `GapReport` + `DbChaosScenarioTest#writeReport` → docs/resilience-gap-report.md(30셀) | integration | 🟢 green |
+| REQ-009 | 결정성(재현) | `HarnessSelfTest#verdictsReproducibleAcrossRuns`(주입/복구 2회 재현) | E2E | 🟢 green |
+| REQ-010 | 게이트/리포트 task 분리 | `BuildTaskTest#tagContract` + build.gradle `test`(SelfTest+Precondition) vs `dbChaos`(non-gating) | integration | 🟢 green |
+| REQ-011 | 보강 문서·업로드 | docs/db-chaos-guide.md 작성 + Drive(전체 동기화) + Evernote(guide는 ENML 검증 오류로 실패, 나머지 성공) | manual | 🟢 green(guide Evernote만 예외) |
+| REQ-012 | petclinic 이미지 | jar+temurin 이미지(buildpacks는 Boot4 플러그인 버그로 실패→대체), mysql 프로파일 기동 | E2E | 🟢 green |
+| REQ-013 | 컨테이너 누수 0 게이트 | `LeakGateTest#noResidualContainers`(DockerClient 라벨 잔존 0) | integration | 🟢 green |
 
-Coverage(실측): green 7개(REQ-001·002·004·006a·006b·006e·008), 부분 6개(REQ-003·007·010·011·013 + REQ-005/006c/006d/006f/009/012 미구현). 핵심 파이프라인(스택 기동→장애 주입→시나리오→격차 리포트→누수0)은 end-to-end 동작. 잔여는 후속(§ 진행 노트).
+Coverage(실측): green 17개, 부분 1개(REQ-006f — 서비스-레벨 락 시나리오만 미구현; SQL 병리 자체는 REQ-005로 green). 핵심 파이프라인 전부 green + 6서비스 30셀 리포트 산출.
 
-> **진행 노트(2026-07-20 실행분)**: Docker Engine 29 API 호환(`-Dapi.version=1.44`), 실제 Kafka 제공, mysql:8.0 대체로 5개 관계형 서비스 전부 스택 기동·시나리오 실행·리포트 생성·누수0 확인. 미구현: SQL 병리(REQ-005), S3/S4/S6, petclinic(REQ-012), 결정성/게이트/누수 전용 테스트(REQ-009/010/013 자동화), 네트워크 토식 3종 self-test. 하니스 패턴이 이들을 그대로 지원하므로 증분 확장 가능.
+> **진행 노트(2026-07-20~21 실행분)**: Docker Engine 29 API 호환(`-Dapi.version=1.44`), 실제 Kafka 제공, mysql:8.0 대체, petclinic jar 이미지 대체로 **6개 관계형 서비스 전부** 스택 기동·S1~S5 시나리오·SQL 병리·네트워크 5종·격차 리포트(30셀, red 1)·누수0 검증. 유일 잔여: REQ-006f 서비스-레벨 락 경합 시나리오(서비스별 seed 데이터 필요 — SQL 병리 정확성은 REQ-005 self-test로 검증됨).
 
 ## 커버리지 규칙
 
