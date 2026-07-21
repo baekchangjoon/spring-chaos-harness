@@ -65,6 +65,53 @@ class HarnessSelfTest {
         }
     }
 
+    @Test
+    @DisplayName("REQ-003: dbResetPeer 주입 시 프로브 연결이 리셋 에러로 종료")
+    void dbResetPeerCausesError() {
+        try (ChaosStack stack = ChaosStack.forTarget(Targets.DIARY)) {
+            stack.start();
+            stack.faults().dbResetPeer();
+            assertThatThrownBy(() -> probeSelect(stack)).isInstanceOf(Exception.class);
+            stack.faults().dbRecover();
+        }
+    }
+
+    @Test
+    @DisplayName("REQ-003: dbTimeout 주입 시 프로브 쿼리가 타임아웃 에러로 종료")
+    void dbTimeoutCausesError() {
+        try (ChaosStack stack = ChaosStack.forTarget(Targets.DIARY)) {
+            stack.start();
+            stack.faults().dbTimeout(1000);
+            assertThatThrownBy(() -> probeSelect(stack)).isInstanceOf(Exception.class);
+            stack.faults().dbRecover();
+        }
+    }
+
+    @Test
+    @DisplayName("REQ-003: dbBandwidthLimit 주입 시 대용량 결과 전송이 실측 지연")
+    void dbBandwidthLimitThrottles() throws Exception {
+        try (ChaosStack stack = ChaosStack.forTarget(Targets.DIARY)) {
+            stack.start();
+            long baseMs = timeLargeQuery(stack);
+            stack.faults().dbBandwidthLimit(50); // 50 KB/s
+            long limitedMs = timeLargeQuery(stack);
+            stack.faults().clearToxics();
+            assertThat(limitedMs).as("대역폭 제한 시 최소 1s 이상 느려짐")
+                    .isGreaterThan(baseMs + 1000);
+        }
+    }
+
+    /** ~200KB 결과를 받아오는 쿼리의 소요 ms. */
+    private static long timeLargeQuery(ChaosStack stack) throws Exception {
+        long t0 = System.nanoTime();
+        try (Connection c = stack.probeConnection();
+                var rs = c.createStatement().executeQuery("SELECT repeat('x', 200000)")) {
+            rs.next();
+            rs.getString(1);
+        }
+        return (System.nanoTime() - t0) / 1_000_000;
+    }
+
     private static void probeAssertOk(ChaosStack stack) throws Exception {
         try (Connection c = stack.probeConnection()) {
             assertThat(c.isValid(2)).isTrue();

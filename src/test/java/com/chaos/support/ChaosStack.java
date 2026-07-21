@@ -145,6 +145,13 @@ public class ChaosStack implements AutoCloseable {
         return faults;
     }
 
+    /** DB 엔진별 SQL 병리 어댑터(직결 커넥션 사용). */
+    public SqlFaults sqlFaults() {
+        return target.db() == DbKind.POSTGRES
+                ? new PgSqlFaults(this::directDbConnection)
+                : new MySqlFaults(this::directDbConnection);
+    }
+
     /** 프록시 경유 호스트측 커넥션(네트워크 장애 영향 O — 주입 정확성 프로브용). */
     public Connection probeConnection() throws SQLException {
         String url = "jdbc:" + target.jdbcScheme() + "://" + toxiproxy.getHost()
