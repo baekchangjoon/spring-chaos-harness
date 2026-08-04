@@ -98,12 +98,21 @@ class DbChaosScenarioTest {
     // --- probe helper ---
 
     /** 프로브 결과. status 는 HTTP 상태코드, 또는 TIMEOUT/CONN_ERROR 센티넬. */
-    private record Probe(int status, long ms, boolean timedOut, String errorKind) {
+    private record Probe(int status, long ms, boolean timedOut, String errorKind, int bodyLength) {
         static final int TIMEOUT = -1;
         static final int CONN_ERROR = -2;
 
-        static Probe http(int status, long ms) {
-            return new Probe(status, ms, false, null);
+        static Probe http(int status, long ms, int bodyLength) {
+            return new Probe(status, ms, false, null, bodyLength);
+        }
+
+        /**
+         * 본문 없는 2xx — 장애 주입 직후 재사용된 keep-alive 커넥션이 돌려주는 가짜 응답으로
+         * 관측됐다(실측: petclinic dbDown 직후 200/0바이트 뒤 이어진 요청은 전부 타임아웃).
+         * 유효한 서비스 응답으로 세면 무한 hang 이 pass 로 둔갑한다.
+         */
+        boolean isEmptySuccess() {
+            return status >= 200 && status < 300 && bodyLength == 0;
         }
 
         boolean responded() {
@@ -130,7 +139,7 @@ class DbChaosScenarioTest {
             if (connectionRefused()) {
                 return "연결 실패[" + errorKind + "] (" + ms + "ms) — 서비스 미응답 가능, baseline=" + baseline.status;
             }
-            return "status=" + status + " (" + ms + "ms), baseline=" + baseline.status;
+            return "status=" + status + " (" + ms + "ms, " + bodyLength + "B), baseline=" + baseline.status;
         }
     }
 
@@ -139,20 +148,27 @@ class DbChaosScenarioTest {
             .connectTimeout(Duration.ofSeconds(5)).build();
 
     private static Probe probe(String base, String path, int timeoutSec) {
+        Probe first = probeOnce(base, path, timeoutSec);
+        // 빈 2xx 는 stale keep-alive 아티팩트이므로 새 요청으로 1회 재확인한다.
+        return first.isEmptySuccess() ? probeOnce(base, path, timeoutSec) : first;
+    }
+
+    private static Probe probeOnce(String base, String path, int timeoutSec) {
         HttpRequest r = HttpRequest.newBuilder(URI.create(base + path))
                 .timeout(Duration.ofSeconds(timeoutSec)).GET().build();
         long t0 = System.nanoTime();
         try {
-            var resp = CLIENT.send(r, BodyHandlers.discarding());
-            return Probe.http(resp.statusCode(), (System.nanoTime() - t0) / 1_000_000);
+            var resp = CLIENT.send(r, BodyHandlers.ofString());
+            String body = resp.body() == null ? "" : resp.body();
+            return Probe.http(resp.statusCode(), elapsedMs(t0), body.length());
         } catch (HttpTimeoutException e) {
-            return new Probe(Probe.TIMEOUT, timeoutSec * 1000L, true, "HttpTimeout"); // 무한 hang
+            return new Probe(Probe.TIMEOUT, timeoutSec * 1000L, true, "HttpTimeout", 0); // 무한 hang
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return new Probe(Probe.CONN_ERROR, elapsedMs(t0), false, "Interrupted");
+            return new Probe(Probe.CONN_ERROR, elapsedMs(t0), false, "Interrupted", 0);
         } catch (java.io.IOException e) {
             // 연결 거부/리셋 — hang 은 아니지만 HTTP 응답도 아니다. errorKind 로 구분해 기록한다.
-            return new Probe(Probe.CONN_ERROR, elapsedMs(t0), false, e.getClass().getSimpleName());
+            return new Probe(Probe.CONN_ERROR, elapsedMs(t0), false, e.getClass().getSimpleName(), 0);
         }
     }
 
