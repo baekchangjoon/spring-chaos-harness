@@ -1,5 +1,6 @@
 package com.chaos.support;
 
+import com.github.dockerjava.api.model.ExposedPort;
 import eu.rekawek.toxiproxy.Proxy;
 import eu.rekawek.toxiproxy.ToxiproxyClient;
 import java.io.IOException;
@@ -9,6 +10,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.EnumMap;
 import java.util.Map;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.JdbcDatabaseContainer;
 import org.testcontainers.containers.MySQLContainer;
@@ -162,8 +164,29 @@ public class ChaosStack implements AutoCloseable {
                 : base;
     }
 
+    /**
+     * 서비스 base URI. 컨테이너 재시작 시 Docker 가 호스트 포트를 <b>새로 할당</b>하는데
+     * Testcontainers 의 {@code getMappedPort()} 는 기동 시점 값을 캐시한다(실측: restart 후
+     * 50782→50974 로 바뀌었으나 캐시는 옛 포트 반환 → 죽은 포트를 계속 찔러 거짓 red 발생).
+     * 따라서 매번 Docker 에서 현재 매핑을 조회한다.
+     */
     public String baseUri() {
-        return "http://" + service.getHost() + ":" + service.getMappedPort(target.port());
+        return "http://" + service.getHost() + ":" + currentMappedPort();
+    }
+
+    private int currentMappedPort() {
+        try {
+            var ports = DockerClientFactory.instance().client()
+                    .inspectContainerCmd(service.getContainerId()).exec()
+                    .getNetworkSettings().getPorts().getBindings();
+            var binding = ports.get(new ExposedPort(target.port()));
+            if (binding != null && binding.length > 0 && binding[0].getHostPortSpec() != null) {
+                return Integer.parseInt(binding[0].getHostPortSpec());
+            }
+        } catch (RuntimeException e) {
+            // 조회 실패 시 캐시된 값으로 폴백
+        }
+        return service.getMappedPort(target.port());
     }
 
     /** 지정 의존성의 네트워크 장애 주입 핸들. 해당 의존성을 쓰지 않는 대상이면 예외. */

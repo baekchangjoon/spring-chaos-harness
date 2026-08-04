@@ -168,19 +168,50 @@
 
 Coverage(실측): green 17개, 부분 1개(REQ-006f — 서비스-레벨 락 시나리오만 미구현; SQL 병리 자체는 REQ-005로 green). 핵심 파이프라인 전부 green + 6서비스 30셀 리포트 산출.
 
-## 후속 작업 (3벤더 코드리뷰 2026-07-21 결과, 인프라 확장 전 선행)
+## 인프라 확장 (2026-07-21 완료) — REQ-014~016
+
+DB 한정 범위를 인프라 전반으로 넓혔다. FU-001~003 을 선행 처리한 뒤 구현했다.
+
+### REQ-014 — 의존성 비종속 장애 주입
+- 유형: Functional · 우선순위: Must · 검증: E2E black-box · 상태: 🟢 green
+- 설명: 모든 의존성(DB/Kafka/Redis) 트래픽이 Toxiproxy 를 경유하며, 동일한 `Faults` API 로
+  장애를 주입한다(`down/latency/resetPeer/timeout/bandwidthLimit`).
+- 수용기준: Given Kafka/Redis 의존 서비스, When `faults(Dependency.KAFKA|REDIS).down()`,
+  Then 해당 의존성 경로만 끊기고 서비스는 정상 기동 상태를 유지한다.
+- 구현 노트: Kafka 는 바인드(`kafka:8667`)와 광고(`toxiproxy:8667`)를 분리해야 한다.
+  1인자 `withListener(host:port)` 는 host 를 Kafka 컨테이너 별칭으로 등록해 `toxiproxy`
+  이름이 충돌하고 DB 트래픽까지 깨진다(실측).
+
+### REQ-015 — Kafka/Redis 장애 시나리오
+- 유형: Functional · 우선순위: Must · 검증: E2E black-box · 상태: 🟢 green
+- 수용기준: Given Kafka/Redis 의존 서비스, When S1/S2/S3/S5 를 실행, Then 각 셀이 완주하고
+  verdict 가 리포트에 domain=KAFKA|REDIS 로 기록된다.
+- 발견: Kafka 장애는 HTTP 경로에 영향 없음(비동기 격리 양호). **Redis 다운·리셋 시
+  auth-user·mindgraph 가 무한 hang**(red 4) — 캐시 장애가 요청 경로를 막고 타임아웃이 없다.
+
+### REQ-016 — 인스턴스 장애(컨테이너 근사)
+- 유형: Functional · 우선순위: Should · 검증: E2E black-box · 상태: 🟢 green
+- 설명: EC2 인스턴스 장애를 컨테이너 레벨로 근사한다(freeze=SIGSTOP, kill+restart).
+  AZ 단절·EBS 성능 저하는 재현 불가(AWS FIS 영역, 범위 밖)임을 문서에 명시한다.
+- 수용기준: Given 대상 서비스, When freeze/unfreeze 및 kill+restart, Then 각각 무응답→복귀,
+  재기동→복귀가 관측되고 리포트에 domain=INSTANCE 로 기록된다.
+- 구현 노트: 재시작 시 Docker 가 **호스트 포트를 새로 할당**하므로 base URI 를 다시 읽어야
+  한다. Testcontainers `getMappedPort()` 는 기동 시점 값을 캐시해 거짓 red 를 만든다(실측:
+  50782→50974).
+
+## 후속 작업 (3벤더 코드리뷰 2026-07-21 결과)
 
 리뷰에서 "확장 시작 전에 하는 편이 싸다"고 수렴한 항목들이다. 이번 범위에서는 **의도적으로 미실시**하고
 Kafka/Redis/인스턴스 장애 확장(다음 마일스톤) 착수 시점에 처리한다.
 
-- **FU-001 — Faults/ChaosStack의 DB 전용 결합 해소.** 현재 서비스당 Toxiproxy 프록시가 `dbproxy` 하나뿐이고
+- ~~**FU-001 — Faults/ChaosStack의 DB 전용 결합 해소.**~~ ✅ 완료(REQ-014) 현재 서비스당 Toxiproxy 프록시가 `dbproxy` 하나뿐이고
   `Faults` API가 `dbDown()/dbLatency()`처럼 DB에 하드코딩돼 있다. Kafka/Redis에 장애를 주입하려면 대상별
   프록시 생성 + 서비스 env를 프록시 경유로 재배선 + Faults를 대상 비종속 API(`down()/latency()/…`)로
   일반화해야 한다. 호출부가 아직 적어 지금이 가장 저렴하다.
-- **FU-002 — DB 전용 네이밍 일반화.** `dbChaos` Gradle 태스크, `@Tag("DbChaos")`, `DbChaosScenarioTest`,
+- ~~**FU-002 — DB 전용 네이밍 일반화.**~~ ✅ 완료(@ChaosScenario / chaosReport) `dbChaos` Gradle 태스크, `@Tag("DbChaos")`, `DbChaosScenarioTest`,
   `docs/db-chaos-guide.md`가 여전히 DB 한정 이름이다. 확장 시 태그/태스크 전략(도메인별 분리 vs 통합)을
   먼저 정하고 일괄 정리한다.
-- **FU-003 — GapReport 다중 writer 정책.** 현재 전역 static 컬렉터를 `@AfterAll`에서 통째로 덮어쓴다.
+- ~~**FU-003 — GapReport 다중 writer 정책.**~~ ✅ 완료(domain 컬럼 + 파일 병합) 현재 전역 static 컬렉터를 `@AfterAll`에서 통째로 덮어쓴다.
   시나리오 클래스가 둘 이상 되면 나중에 끝난 클래스가 앞선 결과를 덮어쓸 수 있으므로, 도메인 키 또는
   병합/append 계약을 정해야 한다.
 - **FU-004 — REQ-010 자동 검증 강화.** `BuildTaskTest#tagContract`는 `@Tag` 값만 확인하고, `./gradlew test`가

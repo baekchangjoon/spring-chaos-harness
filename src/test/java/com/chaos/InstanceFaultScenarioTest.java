@@ -63,7 +63,9 @@ class InstanceFaultScenarioTest {
             instance.kill();
             long t0 = System.nanoTime();
             instance.restart();
-            boolean recoveredFromKill = awaitBaseline(base, ep, baseline.status(), 120);
+            // 재시작하면 Docker 가 호스트 포트를 새로 할당하므로 base URI 를 다시 읽어야 한다.
+            String baseAfterRestart = stack.baseUri();
+            boolean recoveredFromKill = awaitBaseline(baseAfterRestart, ep, baseline.status(), 120);
             long recoverMs = (System.nanoTime() - t0) / 1_000_000;
             GapReport.add(new GapReport.Cell(t.name(), "INSTANCE", "I2 kill+restart",
                     recoveredFromKill, recoveredFromKill && recoverMs < 60_000,

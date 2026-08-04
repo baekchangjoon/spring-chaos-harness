@@ -41,8 +41,40 @@ public final class GapReport {
         CELLS.add(cell);
     }
 
+    /**
+     * 기존 리포트 파일의 셀을 읽어 현재 셀과 병합한다. 같은 (도메인, 서비스, 시나리오) 키는
+     * 이번 실행 결과가 이긴다. 도메인별로 나눠 실행해도(=JVM 이 달라도) 리포트가 누적된다.
+     */
+    private static List<Cell> mergeWithExisting(Path out, List<Cell> current) {
+        var byKey = new java.util.LinkedHashMap<String, Cell>();
+        if (Files.exists(out)) {
+            try {
+                for (String line : Files.readAllLines(out)) {
+                    if (!line.startsWith("| ") || line.startsWith("|---") || line.startsWith("| 도메인")) {
+                        continue;
+                    }
+                    String[] c = line.split("\\|");
+                    if (c.length < 8) {
+                        continue;
+                    }
+                    Cell cell = new Cell(c[2].trim(), c[1].trim(), c[3].trim(),
+                            c[5].contains("✅"), c[6].contains("✅"), c[7].trim());
+                    byKey.put(key(cell), cell);
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        current.forEach(c -> byKey.put(key(c), c));
+        return new ArrayList<>(byKey.values());
+    }
+
+    private static String key(Cell c) {
+        return c.domain() + "|" + c.service() + "|" + c.scenario();
+    }
+
     public static synchronized void write(Path out) {
-        List<Cell> snapshot = new ArrayList<>(CELLS);
+        List<Cell> snapshot = mergeWithExisting(out, new ArrayList<>(CELLS));
         snapshot.sort(Comparator.comparing(Cell::domain).thenComparing(Cell::service));
 
         StringBuilder sb = new StringBuilder();

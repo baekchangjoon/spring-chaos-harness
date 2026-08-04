@@ -25,15 +25,19 @@ Toxiproxy로 네트워크 장애를, side JDBC로 SQL 병리를 주입한 뒤 HT
 
 **대상 서비스 6개** — spring-petclinic, tainted-spring-{diary, analytics, mindgraph, auth-user, community}
 
-**장애 시나리오 5종** (서비스당)
+**장애 도메인 4종** — 모든 의존성 트래픽이 Toxiproxy를 경유하므로 같은 장애를 어디에나 건다.
 
-| # | 시나리오 | 주입 |
+| 도메인 | 대상 | 시나리오 |
 |---|---|---|
-| S1 | DB down | Toxiproxy proxy disable |
-| S2 | DB 지연 +3s | latency toxic |
-| S3 | 커넥션 리셋 | reset_peer toxic |
-| S4 | 커넥션풀 고갈 | latency + 동시 15요청 |
-| S5 | 일시 장애 후 복구 | disable → enable |
+| **DB** | 6개 서비스 | S1 down · S2 지연+3s · S3 리셋 · S4 커넥션풀 고갈(동시 15req) · S5 복구 |
+| **KAFKA** | Kafka 의존 4개 | S1 · S2 · S3 · S5 |
+| **REDIS** | Redis 의존 2개 | S1 · S2 · S3 · S5 |
+| **INSTANCE** | 대표 3개 | I1 freeze(SIGSTOP 상당) · I2 kill+restart |
+
+`INSTANCE`는 EC2 인스턴스 장애의 **컨테이너 레벨 근사**입니다. 프로세스 프리즈·급사·재기동은
+재현하지만 AZ 단절이나 EBS 성능 저하는 재현하지 못합니다(그 수준은 AWS FIS 영역, 범위 밖).
+
+**SQL 병리**(noisia식) — PostgreSQL: 행 락·데드락·temp-file / MySQL: 행 락·데드락
 
 **하니스 자체 정확성 self-test** — 네트워크 토식 5종(down/latency/reset/timeout/bandwidth),
 SQL 병리(PG: 락·데드락·temp-file / MySQL: 락·데드락), 복구 감지, 결정성(2회 재현),
@@ -72,8 +76,9 @@ PETCLINIC_DIR=/path/to/spring-petclinic ./scripts/build-images.sh petclinic
 ./gradlew test
 
 # 3) 리포트 — 카오스 시나리오 실행 (red 는 발견이지 실패가 아님, non-gating)
-./gradlew dbChaos
-# → docs/resilience-gap-report.md 생성
+./gradlew chaosReport                                       # 전체 도메인
+./gradlew chaosReport --tests 'com.chaos.RedisFaultScenarioTest'  # 도메인별로 나눠 실행 가능
+# → docs/resilience-gap-report.md 생성(도메인별 실행 시 기존 결과에 누적 병합)
 ```
 
 이미지 태그는 `Targets.java`의 `image` 값과 일치해야 합니다(`chaos-<서비스>:local`).
@@ -86,7 +91,7 @@ petclinic은 `spring-boot:build-image`(buildpacks)가 Boot 4.0.0 플러그인의
 이 프로젝트에서 대상 서비스 시나리오의 **red 는 "복원력 격차 발견"** 입니다. 따라서:
 
 - 기본 `test` 태스크는 **게이트**(`HarnessSelfTest` + `Precondition` 태그)만 실행합니다. 이건 항상 green이어야 합니다 — 하니스가 거짓 red/green을 내지 않음을 보장합니다.
-- `dbChaos` 태스크는 **non-gating**(`ignoreFailures = true`)으로 시나리오를 돌려 리포트를 산출합니다.
+- `chaosReport` 태스크는 **non-gating**(`ignoreFailures = true`)으로 시나리오(`@ChaosScenario`)를 돌려 리포트를 산출합니다.
 - 정상상태(baseline) 확립 실패는 배선 버그이므로 `Assumption` 으로 분리해 격차 집계에서 제외합니다.
 
 ## 문서
