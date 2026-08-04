@@ -128,11 +128,14 @@
 - 수용기준:
   - Given 설계·요구사항 확정, When 보강 문서 작성, Then `docs/db-chaos-guide.md`가 존재하고 Drive URL + Evernote GUID가 **최종 보고 메시지 및 `docs/superpowers/requirements/publish-manifest.json`** 에 기록된다.
 
-### REQ-012 — petclinic 이미지 buildpacks 빌드·캐시
+### REQ-012 — petclinic 이미지 빌드·재사용
 - 유형: Functional · 우선순위: Should · 검증 레벨: E2E black-box (Precondition, petclinic)
+- 설명: petclinic은 앱 Dockerfile이 없다. 당초 buildpacks(`spring-boot:build-image`)를 채택했으나
+  **Boot 4.0.0 플러그인의 `'username' must not be null` 오류로 실패**하여, **jar 빌드 후
+  `docker/petclinic/Dockerfile`(temurin:21-jre)로 이미지화**하는 방식으로 대체했다(`scripts/build-images.sh`).
 - 수용기준:
-  - Given petclinic 소스, When 이미지 확보, Then buildpacks 로컬 이미지 태그로 컨테이너 기동해 REQ-001 성립(mysql 프로파일).
-  - Given 이미지가 이미 로컬 존재, When 스위트 재실행, Then 재빌드 없이 재사용(빌드 로그/타임스탬프로 확인).
+  - Given petclinic 소스, When `./scripts/build-images.sh petclinic` 실행, Then `chaos-petclinic:local` 태그로 컨테이너가 기동해 REQ-001이 성립한다(mysql 프로파일).
+  - Given 이미지가 이미 로컬에 존재, When 스위트를 재실행, Then 재빌드 없이 기존 이미지를 재사용한다.
 
 ### REQ-013 — 컨테이너/프로세스 누수 검증 게이트
 - 유형: Non-functional · 우선순위: Must · 검증 레벨: integration
@@ -164,6 +167,26 @@
 | REQ-013 | 컨테이너 누수 0 게이트 | `LeakGateTest#noResidualContainers`(DockerClient 라벨 잔존 0) | integration | 🟢 green |
 
 Coverage(실측): green 17개, 부분 1개(REQ-006f — 서비스-레벨 락 시나리오만 미구현; SQL 병리 자체는 REQ-005로 green). 핵심 파이프라인 전부 green + 6서비스 30셀 리포트 산출.
+
+## 후속 작업 (3벤더 코드리뷰 2026-07-21 결과, 인프라 확장 전 선행)
+
+리뷰에서 "확장 시작 전에 하는 편이 싸다"고 수렴한 항목들이다. 이번 범위에서는 **의도적으로 미실시**하고
+Kafka/Redis/인스턴스 장애 확장(다음 마일스톤) 착수 시점에 처리한다.
+
+- **FU-001 — Faults/ChaosStack의 DB 전용 결합 해소.** 현재 서비스당 Toxiproxy 프록시가 `dbproxy` 하나뿐이고
+  `Faults` API가 `dbDown()/dbLatency()`처럼 DB에 하드코딩돼 있다. Kafka/Redis에 장애를 주입하려면 대상별
+  프록시 생성 + 서비스 env를 프록시 경유로 재배선 + Faults를 대상 비종속 API(`down()/latency()/…`)로
+  일반화해야 한다. 호출부가 아직 적어 지금이 가장 저렴하다.
+- **FU-002 — DB 전용 네이밍 일반화.** `dbChaos` Gradle 태스크, `@Tag("DbChaos")`, `DbChaosScenarioTest`,
+  `docs/db-chaos-guide.md`가 여전히 DB 한정 이름이다. 확장 시 태그/태스크 전략(도메인별 분리 vs 통합)을
+  먼저 정하고 일괄 정리한다.
+- **FU-003 — GapReport 다중 writer 정책.** 현재 전역 static 컬렉터를 `@AfterAll`에서 통째로 덮어쓴다.
+  시나리오 클래스가 둘 이상 되면 나중에 끝난 클래스가 앞선 결과를 덮어쓸 수 있으므로, 도메인 키 또는
+  병합/append 계약을 정해야 한다.
+- **FU-004 — REQ-010 자동 검증 강화.** `BuildTaskTest#tagContract`는 `@Tag` 값만 확인하고, `./gradlew test`가
+  실제로 DbChaos를 제외하는지는 검증하지 못한다(현재는 관측으로만 확인). Gradle TestKit 기반 검증으로 대체 검토.
+- **FU-005 — teardown 실패 경로 테스트.** `ChaosStack.close()`는 개별 예외를 격리하도록 고쳤으나(2026-07-21),
+  `LeakGateTest`는 여전히 정상 종료 경로만 검증한다. stop() 실패를 강제 주입하는 케이스 추가 필요.
 
 > **진행 노트(2026-07-20~21 실행분)**: Docker Engine 29 API 호환(`-Dapi.version=1.44`), 실제 Kafka 제공, mysql:8.0 대체, petclinic jar 이미지 대체로 **6개 관계형 서비스 전부** 스택 기동·S1~S5 시나리오·SQL 병리·네트워크 5종·격차 리포트(30셀, red 1)·누수0 검증. 유일 잔여: REQ-006f 서비스-레벨 락 경합 시나리오(서비스별 seed 데이터 필요 — SQL 병리 정확성은 REQ-005 self-test로 검증됨).
 

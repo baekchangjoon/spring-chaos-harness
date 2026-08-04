@@ -124,7 +124,7 @@ junit.jupiter.execution.parallel.enabled=false
 class DiaryPreconditionTest {
   static final ChaosTarget DIARY = new ChaosTarget("diary", DbKind.POSTGRES, "diary", 8082,
       "/actuator/health", "/actuator/health", Stimulus.HTTP_WRITE,
-      false, null, null, true, false, new ChaosTarget.Dockerfile("/Users/changjoonbaek/workspace_claude-code/tainted-spring-diary"));
+      false, null, null, true, false, new ChaosTarget.Dockerfile("<workspace>/tainted-spring-diary"));
   @Test void health_up_and_baseline_2xx() throws Exception {
     try (ChaosStack s = ChaosStack.forTarget(DIARY)) {
       s.start();
@@ -186,7 +186,7 @@ class HarnessSelfTest {
 ### Task 6: ChaosTarget REGISTRY(6서비스)
 **REQ-IDs:** REQ-001, REQ-012
 **Files:** Modify `support/ChaosTarget.java`(REGISTRY 추가), `support/ChaosStack.java`(MySQL/Redis/WireMock/buildpacks 분기)
-- [ ] **Step 1:** 6개 ChaosTarget 정의(값): community(MySQL,8085,`/internal/posts`,Kafka), analytics(PG,8086,`/internal/analytics/global`,Kafka,SIDE_JDBC_SEED), auth-user(MySQL,8081,`/api/v1/me`,Redis=`SPRING_DATA_REDIS_*`, 로그인 시드), mindgraph(PG,8083,graph read,Redis=`SPRING_REDIS_*`+Kafka+diaryStub), diary(Phase0), petclinic(MySQL,8080,`/vets`,Buildpacks(`/Users/changjoonbaek/github_spring-petclinic/spring-petclinic`,`petclinic-chaos:local`), 프로파일 mysql).
+- [ ] **Step 1:** 6개 ChaosTarget 정의(값): community(MySQL,8085,`/internal/posts`,Kafka), analytics(PG,8086,`/internal/analytics/global`,Kafka,SIDE_JDBC_SEED), auth-user(MySQL,8081,`/api/v1/me`,Redis=`SPRING_DATA_REDIS_*`, 로그인 시드), mindgraph(PG,8083,graph read,Redis=`SPRING_REDIS_*`+Kafka+diaryStub), diary(Phase0), petclinic(MySQL,8080,`/vets`,Buildpacks(`<workspace>/spring-petclinic`,`petclinic-chaos:local`), 프로파일 mysql).
 - [ ] **Step 2:** ChaosStack에 `DbKind.MYSQL` → `MySQLContainer("mysql:9.5")` 분기, Redis(`GenericContainer redis:7`) needsRedis 시 기동 + 확정 키 env, needsDiaryStub 시 WireMock 컨테이너/스텁(`/internal/diaries/{id}/content`), Buildpacks 이미지 빌드(1회, `ImageFromDockerfile` 대신 사전 `mvnw spring-boot:build-image` 호출 헬퍼 + 태그 존재 시 재사용).
 - [ ] **Step 3:** 각 서비스 `precondition_*` 테스트(파라미터화) Run `./gradlew test` Expected: PASS(6서비스)
 - [ ] **Step 4: Commit**

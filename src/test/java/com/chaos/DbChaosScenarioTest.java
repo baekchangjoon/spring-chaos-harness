@@ -54,7 +54,8 @@ class DbChaosScenarioTest {
 
             // S2: latency +3s — 상한 시간 내 종료(빠른 실패), 이상=타임아웃 처리
             stack.faults().dbLatency(3000);
-            Probe s2 = probe(base, ep, 20);
+            // 타임아웃 여유: community 는 실측 18s 로 20s 한계에 근접했다(부하 시 거짓 hang 판정).
+            Probe s2 = probe(base, ep, 40);
             GapReport.add(new GapReport.Cell(t.name(), "S2 latency+3s",
                     s2.responded(), s2.responded() && s2.status() >= 500, s2.evidence(baseline)));
             stack.faults().clearToxics();
@@ -64,7 +65,7 @@ class DbChaosScenarioTest {
             stack.faults().dbResetPeer();
             Probe s3 = probe(base, ep, 15);
             GapReport.add(new GapReport.Cell(t.name(), "S3 reset",
-                    s3.responded(), s3.responded() && s3.status() < 500, s3.evidence(baseline)));
+                    s3.responded(), s3.isHttpStatus() && s3.status() < 500, s3.evidence(baseline)));
             stack.faults().clearToxics();
             awaitBaseline(base, ep, baseline.status(), 30);
 
@@ -96,32 +97,67 @@ class DbChaosScenarioTest {
 
     // --- probe helper ---
 
-    private record Probe(int status, long ms, boolean timedOut) {
+    /** 프로브 결과. status 는 HTTP 상태코드, 또는 TIMEOUT/CONN_ERROR 센티넬. */
+    private record Probe(int status, long ms, boolean timedOut, String errorKind) {
+        static final int TIMEOUT = -1;
+        static final int CONN_ERROR = -2;
+
+        static Probe http(int status, long ms) {
+            return new Probe(status, ms, false, null);
+        }
+
         boolean responded() {
             return !timedOut;
         }
 
+        /** 실제 HTTP 응답을 받았는가(커넥션 에러·타임아웃 센티넬이 아닌가). */
+        boolean isHttpStatus() {
+            return status >= 100;
+        }
+
+        /**
+         * 연결 자체가 거부/차단됐는가 — 서비스가 죽었을 가능성. 빠른 실패(503)와 구분해야
+         * verdict 가 "서비스 크래시"를 "우아한 대응"으로 오분류하지 않는다.
+         */
+        boolean connectionRefused() {
+            return status == CONN_ERROR;
+        }
+
         String evidence(Probe baseline) {
-            return timedOut
-                    ? "무한 hang(>timeout, 무응답), baseline=" + baseline.status
-                    : "status=" + status + " (" + ms + "ms), baseline=" + baseline.status;
+            if (timedOut) {
+                return "무한 hang(>timeout, 무응답), baseline=" + baseline.status;
+            }
+            if (connectionRefused()) {
+                return "연결 실패[" + errorKind + "] (" + ms + "ms) — 서비스 미응답 가능, baseline=" + baseline.status;
+            }
+            return "status=" + status + " (" + ms + "ms), baseline=" + baseline.status;
         }
     }
 
+    /** 프로브 전용 공유 클라이언트. 매 호출 생성 시 selector 스레드가 누적된다. */
+    private static final HttpClient CLIENT = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5)).build();
+
     private static Probe probe(String base, String path, int timeoutSec) {
-        HttpClient c = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
         HttpRequest r = HttpRequest.newBuilder(URI.create(base + path))
                 .timeout(Duration.ofSeconds(timeoutSec)).GET().build();
         long t0 = System.nanoTime();
         try {
-            var resp = c.send(r, BodyHandlers.discarding());
-            return new Probe(resp.statusCode(), (System.nanoTime() - t0) / 1_000_000, false);
+            var resp = CLIENT.send(r, BodyHandlers.discarding());
+            return Probe.http(resp.statusCode(), (System.nanoTime() - t0) / 1_000_000);
         } catch (HttpTimeoutException e) {
-            return new Probe(-1, timeoutSec * 1000L, true); // 무한 hang
-        } catch (Exception e) {
-            // 커넥션 에러(리셋 등)는 hang 이 아니라 "빠른 실패" — 응답한 것으로 간주
-            return new Probe(-2, (System.nanoTime() - t0) / 1_000_000, false);
+            return new Probe(Probe.TIMEOUT, timeoutSec * 1000L, true, "HttpTimeout"); // 무한 hang
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new Probe(Probe.CONN_ERROR, elapsedMs(t0), false, "Interrupted");
+        } catch (java.io.IOException e) {
+            // 연결 거부/리셋 — hang 은 아니지만 HTTP 응답도 아니다. errorKind 로 구분해 기록한다.
+            return new Probe(Probe.CONN_ERROR, elapsedMs(t0), false, e.getClass().getSimpleName());
         }
+    }
+
+    private static long elapsedMs(long startNanos) {
+        return (System.nanoTime() - startNanos) / 1_000_000;
     }
 
     private record PoolResult(int responded, int total, long maxMs) {
@@ -158,18 +194,14 @@ class DbChaosScenarioTest {
     }
 
     private static boolean awaitBaseline(String base, String path, int baselineStatus, int maxSec) {
-        long deadline = System.nanoTime() + maxSec * 1_000_000_000L;
-        while (System.nanoTime() < deadline) {
-            if (probe(base, path, 5).status() == baselineStatus) {
-                return true;
-            }
-            try {
-                Thread.sleep(500);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
+        try {
+            org.awaitility.Awaitility.await()
+                    .atMost(Duration.ofSeconds(maxSec))
+                    .pollInterval(Duration.ofMillis(500))
+                    .until(() -> probe(base, path, 5).status() == baselineStatus);
+            return true;
+        } catch (org.awaitility.core.ConditionTimeoutException e) {
+            return false;
         }
-        return false;
     }
 }

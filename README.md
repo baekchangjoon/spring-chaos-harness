@@ -41,20 +41,32 @@ SQL 병리(PG: 락·데드락·temp-file / MySQL: 락·데드락), 복구 감지
 
 ## 요구 사항
 
-- JDK 21
-- Docker (Docker Desktop 29.x 확인)
-- 대상 서비스 이미지 — 사전 빌드 필요 (아래 참조)
+- **JDK 21**
+- **Docker** (Docker Desktop 29.x에서 확인)
+- **대상 서비스 소스** — 이 하니스는 대상 서비스를 컨테이너로 직접 띄우므로, 각 서비스 레포가
+  **이 저장소와 같은 부모 디렉터리(sibling)** 에 있어야 합니다.
+
+```
+<workspace>/
+├── spring-chaos-harness/     ← 이 저장소
+├── spring-petclinic/         ← https://github.com/spring-projects/spring-petclinic
+├── tainted-spring-diary/
+├── tainted-spring-analytics/
+├── tainted-spring-mindgraph/
+├── tainted-spring-auth-user/
+└── tainted-spring-community/
+```
+
+petclinic이 다른 곳에 있으면 `PETCLINIC_DIR` 로 지정합니다.
+대상 서비스 일부만 있어도 됩니다 — 빌드 스크립트가 없는 서비스는 건너뜁니다(해당 서비스 테스트만 실패).
 
 ## 실행
 
 ```bash
-# 1) 대상 서비스 이미지 빌드 (최초 1회)
-docker build -t chaos-diary:local     ../tainted-spring-diary
-docker build -t chaos-analytics:local ../tainted-spring-analytics
-docker build -t chaos-mindgraph:local ../tainted-spring-mindgraph
-docker build -t chaos-authuser:local  ../tainted-spring-auth-user
-docker build -t chaos-community:local ../tainted-spring-community
-# petclinic 은 jar 빌드 후 이미지화 (buildpacks 는 Boot4 플러그인 이슈로 실패)
+# 1) 대상 서비스 이미지 빌드 (최초 1회, 전체 또는 일부)
+./scripts/build-images.sh                 # 6개 전부
+./scripts/build-images.sh diary community # 일부만
+PETCLINIC_DIR=/path/to/spring-petclinic ./scripts/build-images.sh petclinic
 
 # 2) 게이트 — 하니스 정확성 + 정상상태 확립 (항상 green 이어야 함)
 ./gradlew test
@@ -63,6 +75,11 @@ docker build -t chaos-community:local ../tainted-spring-community
 ./gradlew dbChaos
 # → docs/resilience-gap-report.md 생성
 ```
+
+이미지 태그는 `Targets.java`의 `image` 값과 일치해야 합니다(`chaos-<서비스>:local`).
+petclinic은 `spring-boot:build-image`(buildpacks)가 Boot 4.0.0 플러그인의
+`'username' must not be null` 오류로 실패하므로, 스크립트가 **jar를 빌드한 뒤
+[docker/petclinic/Dockerfile](docker/petclinic/Dockerfile)로 이미지화**합니다.
 
 ## red 는 실패가 아니다
 

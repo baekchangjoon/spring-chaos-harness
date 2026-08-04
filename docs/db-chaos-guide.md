@@ -88,7 +88,7 @@
 
 | 서비스 | DB | 보조 의존성(healthy) | 이미지 |
 |---|---|---|---|
-| spring-petclinic | MySQL/PG/H2(프로파일) | 없음 | buildpacks(`mvnw spring-boot:build-image`) |
+| spring-petclinic | MySQL/PG/H2(프로파일) | 없음 | jar + `docker/petclinic/Dockerfile` |
 | tainted-spring-auth-user | MySQL | Redis | Dockerfile |
 | tainted-spring-community | MySQL | Kafka | Dockerfile |
 | tainted-spring-analytics | PostgreSQL | Kafka | Dockerfile |

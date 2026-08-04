@@ -37,11 +37,14 @@ public final class Targets {
             "/actuator/health", "/actuator/health",
             true, false, null, null, false, "chaos-community:local", "/internal/posts");
 
-    // petclinic: buildpacks 이미지, mysql 프로파일. /vets.html 이 DB(vet 목록)를 조회한다.
+    // petclinic: jar+temurin 이미지, mysql 프로파일.
+    // 주의: /vets.html 은 VetRepository 가 @Cacheable("vets") 라 baseline 프로브가 캐시를 데우면
+    // 이후 DB 장애를 전혀 타지 않아 거짓 pass 가 난다. 캐시되지 않는 /owners(findByLastNameStartingWith)
+    // 를 DB 자극 엔드포인트로 쓴다.
     public static final ChaosTarget PETCLINIC = new ChaosTarget(
             "petclinic", DbKind.MYSQL, "petclinic", "mysql", 8080,
-            "/actuator/health", "/vets.html",
-            false, false, null, null, false, "chaos-petclinic:local", "/vets.html");
+            "/actuator/health", "/owners?lastName=",
+            false, false, null, null, false, "chaos-petclinic:local", "/owners?lastName=");
 
     /** 관계형 DB 대상 전체(6 서비스). */
     public static final List<ChaosTarget> ALL = List.of(

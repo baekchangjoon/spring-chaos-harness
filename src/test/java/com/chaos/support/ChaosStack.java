@@ -172,13 +172,29 @@ public class ChaosStack implements AutoCloseable {
         return target;
     }
 
+    /**
+     * 모든 종료 경로에서 전량 teardown 을 보장한다(REQ-013). 한 컨테이너의 stop() 이 던져도
+     * 나머지 정리를 계속하고, 발생한 예외는 suppressed 로 묶어 마지막에 보고한다.
+     * (Testcontainers stop() 은 실패 시 예외를 재던지므로 순차 호출만으로는 누수가 난다.)
+     */
     @Override
     public void close() {
-        if (service != null) service.stop();
-        if (kafka != null) kafka.stop();
-        if (redis != null) redis.stop();
-        if (toxiproxy != null) toxiproxy.stop();
-        if (db != null) db.stop();
-        net.close();
+        RuntimeException failures = null;
+        for (AutoCloseable resource : new AutoCloseable[]{service, kafka, redis, toxiproxy, db, net}) {
+            if (resource == null) {
+                continue;
+            }
+            try {
+                resource.close();
+            } catch (Exception e) {
+                if (failures == null) {
+                    failures = new IllegalStateException("스택 teardown 중 오류 발생");
+                }
+                failures.addSuppressed(e);
+            }
+        }
+        if (failures != null) {
+            throw failures;
+        }
     }
 }

@@ -2,7 +2,7 @@
 
 - 작성일: 2026-07-20
 - 상태: 설계(brainstorming 산출물) — 3-벤더 리뷰 반영 개정본. 요구사항명세/구현 이전
-- 프로젝트 경로: `/Users/changjoonbaek/workspace_claude-code/spring-chaos-harness` (구 `noisia`에서 rename)
+- 프로젝트 경로: `<workspace>/spring-chaos-harness` (구 `noisia`에서 rename)
 
 ## 1. 배경과 문제
 
@@ -33,7 +33,7 @@
 ## 3. 대상 서비스 지형 (repo 근거)
 
 서비스 디렉터리는 `tainted-spring-<name>` 접두사를 가진다(예: `tainted-spring-auth-user`).
-petclinic은 다른 경로(`/Users/changjoonbaek/github_spring-petclinic/spring-petclinic`)에 있다.
+petclinic은 다른 경로(`<workspace>/spring-petclinic`)에 있다.
 
 | 서비스(디렉터리) | DB | 포트 | 보조 의존성(healthy 제공) | 이미지 확보 | docker 프로파일 datasource(하드코딩) |
 |---|---|---|---|---|---|
@@ -46,7 +46,7 @@ petclinic은 다른 경로(`/Users/changjoonbaek/github_spring-petclinic/spring-
 
 - 대상: **petclinic + 관계형 DB 5개 = 6개 서비스**.
 - **보조 의존성 근거**: community·analytics·mindgraph·diary는 `application-docker.yml`에 `spring.kafka.bootstrap-servers: kafka:29092` + `spring-kafka` 의존 + `@KafkaListener`/publisher를 갖는다(확인: 각 `src/main`; analytics `AnalyticsKafkaListener`, mindgraph `DiaryCreatedConsumer`, diary `DiaryEventListener`). auth-user는 Kafka 없이 Redis만 사용. mindgraph는 Redis+Kafka+diary(HTTP) 모두 의존.
-- **이미지**: 5개 msa 서비스는 루트 `Dockerfile` 존재 → 빌드 가능. **petclinic은 앱 Dockerfile이 없다**(`.devcontainer/Dockerfile`만 존재, `k8s/petclinic.yml`은 prebuilt `dsyer/petclinic` 참조). → petclinic은 `./mvnw spring-boot:build-image`(Cloud Native Buildpacks)로 **소스에서 이미지 빌드**한다(§9 결정성 원칙 부합). prebuilt 태그는 드리프트 위험으로 채택하지 않는다.
+- **이미지**: 5개 msa 서비스는 루트 `Dockerfile` 존재 → 빌드 가능. **petclinic은 앱 Dockerfile이 없다**(`.devcontainer/Dockerfile`만 존재, `k8s/petclinic.yml`은 prebuilt `dsyer/petclinic` 참조). → petclinic은 **소스에서 이미지 빌드**한다(§9 결정성 원칙 부합). prebuilt 태그는 드리프트 위험으로 채택하지 않는다. **갱신(구현 결과)**: 당초 `./mvnw spring-boot:build-image`(Buildpacks)를 채택했으나 Boot 4.0.0 플러그인의 `'username' must not be null` 오류로 실패 → **jar 빌드 + `docker/petclinic/Dockerfile`(temurin:21-jre)** 로 대체했다(`scripts/build-images.sh`).
 - 빌드 도구는 maven(auth-user·community·analytics·mindgraph)과 gradle(diary) 혼재하나, **블랙박스 하니스는 빌드 도구에 무관**(이미지만 소비).
 
 ## 4. 아키텍처 (Testcontainers 자체 소유 하니스)
@@ -146,7 +146,7 @@ petclinic은 다른 경로(`/Users/changjoonbaek/github_spring-petclinic/spring-
 
 ## 9. 결정성 보장
 
-- Testcontainers가 컨테이너 이미지·수명을 고정 → 외부 상태 의존 제거. petclinic 이미지는 buildpacks로 소스에서 빌드 후 **로컬 캐시**(반복 빌드 회피, 재현성 유지).
+- Testcontainers가 컨테이너 이미지·수명을 고정 → 외부 상태 의존 제거. petclinic 이미지는 jar+temurin Dockerfile 로 소스에서 빌드 후 **로컬 캐시**(반복 빌드 회피, 재현성 유지).
 - 장애 주입/복구는 **코드로 명시적 on/off**(Toxiproxy API, side JDBC 트랜잭션) → 타이밍 레이스 최소화.
 - 시간 의존은 Awaitility의 명시적 폴링/타임아웃으로 표현(sleep 금지).
 - SQL 병리는 side 커넥션이 **명시적으로 락을 잡고 해제**하는 결정적 순서(begin → SUT 호출 → assert → rollback)로 구성.
@@ -159,7 +159,7 @@ petclinic은 다른 경로(`/Users/changjoonbaek/github_spring-petclinic/spring-
 | 6개 서비스 이미지 빌드·기동 시간/실패 | **Phase 0 스파이크**: diary(PG)로 이미지 빌드→Kafka healthy 배선→Toxiproxy DB 우회→S1 1개 시나리오 end-to-end를 먼저 못 박는다. 실패 시 in-process 폴백 재논의. |
 | **Kafka 미제공 시 readiness DOWN** | Phase 0에서 healthy KafkaContainer vs `MANAGEMENT_HEALTH_KAFKA_ENABLED=false` 중 필요한 방식을 실검증해 확정. |
 | DB 호스트 하드코딩으로 Toxiproxy 우회 불가 | `SPRING_DATASOURCE_URL/USERNAME/PASSWORD` env 오버라이드(OS env > profile). Phase 0 확인. |
-| petclinic 앱 Dockerfile 부재 | `./mvnw spring-boot:build-image`(buildpacks)로 소스 빌드, 캐시. |
+| petclinic 앱 Dockerfile 부재 | jar 빌드 + `docker/petclinic/Dockerfile` 로 이미지화(`scripts/build-images.sh`), 캐시. |
 | 보조 의존성(Redis/Kafka/diary) 미제공 시 부팅/health 실패 | healthy 컨테이너로 제공(장애 미주입). |
 | 대상 테스트 red를 CI가 "빌드 실패"로 처리 | DbChaos(리포트)와 HarnessSelfTest(게이트)를 태그·task로 분리(§7). |
 | 정상상태 확립 실패가 격차 red로 오집계 | precondition을 Assumption/하드실패로 분리(§7). |
@@ -187,7 +187,7 @@ spring-chaos-harness/
 - petclinic 카오스는 **`mysql` 프로파일**(자격증명 petclinic/petclinic)로 고정한다.
 - **컨테이너 누수 검증**: 스위트는 고유 `test-run` 라벨/Testcontainers 세션으로 격리하고, 종료 후 그 라벨의 잔존 컨테이너/네트워크가 0인지 확인한다(dev-workflow 누수 게이트, REQ-013).
 
-- 스택 규범(JUnit5 + REST Assured + Awaitility + AssertJ + 태그 기반 실행)은 기존 **`/Users/changjoonbaek/workspace_claude-code/tainted-spring-blackbox-tests`**(build.gradle, `@BlackBox` 태그, out-of-process HTTP 구동)의 컨벤션을 계승하되, 컨테이너 수명·장애 제어를 위해 Testcontainers + Toxiproxy를 추가한다.
+- 스택 규범(JUnit5 + REST Assured + Awaitility + AssertJ + 태그 기반 실행)은 기존 **`<workspace>/tainted-spring-blackbox-tests`**(build.gradle, `@BlackBox` 태그, out-of-process HTTP 구동)의 컨벤션을 계승하되, 컨테이너 수명·장애 제어를 위해 Testcontainers + Toxiproxy를 추가한다.
 - 산출 문서(보강 MD, 격차 리포트)는 한국어로 작성하고 Google Drive `Markdown/spring-chaos-harness/` + Evernote에 업로드한다.
 
 ## 12. 완료 정의 (요약)
@@ -203,7 +203,7 @@ spring-chaos-harness/
 Claude Sonnet(design-doc-reviewer) · Gemini 3.5 Flash(High) · Cursor(auto) 3인 교차 리뷰. 전건 수용, 거부 없음.
 
 - **Kafka 보조 의존성 누락(critical, 3인 수렴)**: 수용 → §3 표·§4·§5a·§10 반영. 자체 grep으로 재검증(community·analytics·mindgraph·diary = spring-kafka + KafkaContainer; auth-user 제외).
-- **petclinic 앱 Dockerfile 부재(critical, 3인 수렴)**: 수용 → buildpacks 채택(§3·§9). prebuilt `dsyer/petclinic`은 드리프트로 거부.
+- **petclinic 앱 Dockerfile 부재(critical, 3인 수렴)**: 수용 → 소스 빌드 채택(§3·§9). prebuilt `dsyer/petclinic`은 드리프트로 거부. (구현 시 buildpacks 실패로 jar+temurin 으로 대체 — §3 갱신 참조.)
 - **SQL 병리 MySQL/PG 엔진차(Cursor·Gemini)**: 수용 → Faults 엔진 어댑터 분리(§5), temp-file은 PG 전용(§6).
 - **datasource 오버라이드 불완전(Cursor·Gemini)**: 수용 → §5a env 매트릭스 신설(URL+USER+PW, PG 스킴, Redis 키 차이).
 - **DbChaos 기본 태그 vs red-by-design 충돌(Cursor)**: 수용 → 기본 test=self-test만, DbChaos 별도 task(§7).
