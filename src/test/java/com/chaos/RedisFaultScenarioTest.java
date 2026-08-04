@@ -42,6 +42,7 @@ class RedisFaultScenarioTest {
 
             DependencyScenarios.runNetworkScenarios(stack, t, Dependency.REDIS, "REDIS", baseline);
         }
+        GapReport.flush();
     }
 
     @AfterAll

@@ -25,6 +25,7 @@ dependencies {
     testImplementation 'io.rest-assured:rest-assured:5.5.0'
     testImplementation 'org.awaitility:awaitility:4.2.2'
     testImplementation 'org.assertj:assertj-core:3.26.3'
+    testImplementation 'org.apache.kafka:kafka-clients:3.8.1'
     testImplementation('org.wiremock:wiremock:3.9.2') {
         // fat/shaded 의존이 testcontainers의 docker-java/netty와 충돌하지 않도록 모듈형 사용
         exclude group: 'org.slf4j'

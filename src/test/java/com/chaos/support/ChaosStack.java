@@ -189,6 +189,18 @@ public class ChaosStack implements AutoCloseable {
         return service.getMappedPort(target.port());
     }
 
+    /**
+     * 호스트에서 Kafka 브로커에 직접 접속할 부트스트랩 주소. <b>Toxiproxy 를 거치지 않으므로</b>
+     * 서비스의 Kafka 링크에 장애를 주입한 상태에서도 테스트는 계속 발행할 수 있다
+     * (장애 중 유실 여부와 복구 후 따라잡기를 관측하기 위함).
+     */
+    public String kafkaBootstrapForHost() {
+        if (kafka == null) {
+            throw new IllegalStateException(target.name() + " 대상은 Kafka 를 쓰지 않는다");
+        }
+        return kafka.getBootstrapServers();
+    }
+
     /** 지정 의존성의 네트워크 장애 주입 핸들. 해당 의존성을 쓰지 않는 대상이면 예외. */
     public Faults faults(Dependency dependency) {
         Faults f = faults.get(dependency);

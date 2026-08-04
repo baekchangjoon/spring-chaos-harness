@@ -30,12 +30,16 @@ Toxiproxy로 네트워크 장애를, side JDBC로 SQL 병리를 주입한 뒤 HT
 | 도메인 | 대상 | 시나리오 |
 |---|---|---|
 | **DB** | 6개 서비스 | S1 down · S2 지연+3s · S3 리셋 · S4 커넥션풀 고갈(동시 15req) · S5 복구 |
-| **KAFKA** | Kafka 의존 4개 | S1 · S2 · S3 · S5 |
+| **KAFKA** | Kafka 의존 4개 | S1 · S2 · S3 · S5 + **K1 소비체인 · K2 장애 후 따라잡기**(analytics) |
 | **REDIS** | Redis 의존 2개 | S1 · S2 · S3 · S5 |
-| **INSTANCE** | 대표 3개 | I1 freeze(SIGSTOP 상당) · I2 kill+restart |
+| **INSTANCE** | 대표 3개 | I1 freeze(SIGSTOP) · I2 kill+restart · I3 CPU 5% 스로틀 · I4 메모리 96MB 압박 |
 
-`INSTANCE`는 EC2 인스턴스 장애의 **컨테이너 레벨 근사**입니다. 프로세스 프리즈·급사·재기동은
-재현하지만 AZ 단절이나 EBS 성능 저하는 재현하지 못합니다(그 수준은 AWS FIS 영역, 범위 밖).
+`INSTANCE`는 EC2 인스턴스 장애의 **컨테이너 레벨 근사**입니다(cgroup CPU 쿼터·메모리 상한 조작).
+프로세스 프리즈·급사·재기동·자원 압박은 재현하지만 AZ 단절이나 EBS 성능 저하는 재현하지
+못합니다(그 수준은 AWS FIS 영역, 범위 밖).
+
+`KAFKA` 의 K1/K2 는 HTTP 읽기 경로가 아니라 **실제 소비 파이프라인**(publish → 소비 → 집계 조회)을
+태워서, 브로커 장애 중 발행분이 복구 후 따라잡히는지(유실 vs 재개)를 관측합니다.
 
 **SQL 병리**(noisia식) — PostgreSQL: 행 락·데드락·temp-file / MySQL: 행 락·데드락
 

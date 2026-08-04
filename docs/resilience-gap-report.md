@@ -36,15 +36,23 @@
 | DB | petclinic | S5 recover | pass | ✅ | ✅ | 복구 후 status=200 복귀 |
 | DB | petclinic | S4 pool-exhaust | red | ❌ | — | 동시 15req, 응답 2/15, 최대 30000ms |
 | INSTANCE | auth-user | I1 freeze | pass | ✅ | ✅ | 프리즈 중 무응답, 해제 후 60s 내 복귀 |
-| INSTANCE | auth-user | I2 kill+restart | pass | ✅ | ✅ | 재기동 후 5027ms 만에 복귀 |
+| INSTANCE | auth-user | I2 kill+restart | pass | ✅ | ✅ | 재기동 후 3990ms 만에 복귀 |
+| INSTANCE | auth-user | I3 cpu-throttle 5% | pass | ✅ | ✅ | 5%코어에서 status=200 (190ms), 해제 후 복귀 |
+| INSTANCE | auth-user | I4 memory-pressure 96MB | pass | ✅ | — | OOM-kill 발생, 이후 정상 복귀 |
 | INSTANCE | diary | I1 freeze | pass | ✅ | ✅ | 프리즈 중 무응답, 해제 후 60s 내 복귀 |
-| INSTANCE | diary | I2 kill+restart | pass | ✅ | ✅ | 재기동 후 4305ms 만에 복귀 |
+| INSTANCE | diary | I2 kill+restart | pass | ✅ | ✅ | 재기동 후 4341ms 만에 복귀 |
+| INSTANCE | diary | I3 cpu-throttle 5% | pass | ✅ | ✅ | 5%코어에서 status=200 (494ms), 해제 후 복귀 |
+| INSTANCE | diary | I4 memory-pressure 96MB | pass | ✅ | — | OOM-kill 발생, 이후 정상 복귀 |
 | INSTANCE | petclinic | I1 freeze | pass | ✅ | ✅ | 프리즈 중 무응답, 해제 후 60s 내 복귀 |
-| INSTANCE | petclinic | I2 kill+restart | pass | ✅ | ✅ | 재기동 후 5158ms 만에 복귀 |
+| INSTANCE | petclinic | I2 kill+restart | pass | ✅ | ✅ | 재기동 후 4611ms 만에 복귀 |
+| INSTANCE | petclinic | I3 cpu-throttle 5% | pass | ✅ | ✅ | 5%코어에서 status=200 (4518ms), 해제 후 복귀 |
+| INSTANCE | petclinic | I4 memory-pressure 96MB | pass | ✅ | — | OOM-kill 발생, 이후 정상 복귀 |
 | KAFKA | analytics | S1 down | pass | ✅ | — | status=200 (11ms, 36B), baseline=200 |
 | KAFKA | analytics | S2 latency+3s | pass | ✅ | — | status=200 (9ms, 36B), baseline=200 |
 | KAFKA | analytics | S3 reset | pass | ✅ | ✅ | status=200 (6ms, 36B), baseline=200 |
 | KAFKA | analytics | S5 recover | pass | ✅ | ✅ | 복구 후 status=200 복귀 |
+| KAFKA | analytics | K1 consume-chain | pass | ✅ | ✅ | 발행 1건이 60s 내 집계 반영(totalPoints 0→1) |
+| KAFKA | analytics | K2 catch-up-after-outage | pass | ✅ | ✅ | 장애 중 발행분을 복구 후 90s 내 따라잡음 |
 | KAFKA | community | S1 down | pass | ✅ | — | status=200 (8ms, 2B), baseline=200 |
 | KAFKA | community | S2 latency+3s | pass | ✅ | — | status=200 (14ms, 2B), baseline=200 |
 | KAFKA | community | S3 reset | pass | ✅ | ✅ | status=200 (7ms, 2B), baseline=200 |
@@ -66,4 +74,4 @@
 | REDIS | mindgraph | S3 reset | red | ❌ | — | 무한 hang(>timeout, 무응답), baseline=200 |
 | REDIS | mindgraph | S5 recover | pass | ✅ | ✅ | 복구 후 status=200 복귀 |
 
-합계: 60개 셀, red 9개(격차).
+합계: 68개 셀, red 9개(격차).

@@ -73,6 +73,11 @@ public final class GapReport {
         return c.domain() + "|" + c.service() + "|" + c.scenario();
     }
 
+    /** 표준 경로에 즉시 저장한다. 대상 하나가 끝날 때마다 호출해 중단 시에도 결과를 보존한다. */
+    public static void flush() {
+        write(Path.of("docs/resilience-gap-report.md"));
+    }
+
     public static synchronized void write(Path out) {
         List<Cell> snapshot = mergeWithExisting(out, new ArrayList<>(CELLS));
         snapshot.sort(Comparator.comparing(Cell::domain).thenComparing(Cell::service));

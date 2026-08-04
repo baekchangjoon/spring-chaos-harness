@@ -49,6 +49,68 @@ public class InstanceFaults {
                 .restartContainerCmd(containerId()).exec();
     }
 
+    /**
+     * CPU 압박: cgroup CPU 쿼터를 낮춰 가용 CPU 를 제한한다(CPU steal·과밀 호스트 근사).
+     *
+     * @param percentOfOneCore 1코어 대비 허용 비율(예: 5 → 0.05 코어)
+     */
+    public void throttleCpu(int percentOfOneCore) {
+        long period = 100_000L;
+        DockerClientFactory.instance().client()
+                .updateContainerCmd(containerId())
+                .withCpuPeriod((int) period)
+                .withCpuQuota((int) (period * percentOfOneCore / 100))
+                .exec();
+    }
+
+    /** CPU 쿼터 해제(무제한 복귀). */
+    public void restoreCpu() {
+        DockerClientFactory.instance().client()
+                .updateContainerCmd(containerId())
+                .withCpuQuota(-1)
+                .exec();
+    }
+
+    /**
+     * 메모리 압박: cgroup 메모리 상한을 낮춘다. JVM 사용량을 밑돌면 컨테이너가 OOM-kill 된다
+     * (인스턴스 메모리 부족 근사). 되돌리려면 {@link #restoreMemory()}.
+     *
+     * @param megabytes 메모리 상한(MB)
+     */
+    public void limitMemory(long megabytes) {
+        long bytes = megabytes * 1024 * 1024;
+        DockerClientFactory.instance().client()
+                .updateContainerCmd(containerId())
+                .withMemory(bytes)
+                .withMemorySwap(bytes) // swap 까지 같은 값 → 스왑으로 회피 불가
+                .exec();
+    }
+
+    /** 압박 해제 시 되돌릴 넉넉한 메모리 상한(2GB). */
+    private static final long RELAXED_MEMORY_BYTES = 2L * 1024 * 1024 * 1024;
+
+    /**
+     * 메모리 상한을 넉넉한 값(2GB)으로 되돌린다.
+     *
+     * <p>Docker update API 에서 {@code memory=0} 은 "무제한"이 아니라 <b>"변경 없음"</b> 이라
+     * 실측상 96MB 제한이 그대로 남고, 그 상태로 재기동하면 JVM 이 부팅 중 다시 OOM 되어
+     * 영원히 살아나지 못한다(거짓 red 의 원인이었다). 그래서 양수 값으로 명시 복원한다.
+     */
+    public void restoreMemory() {
+        DockerClientFactory.instance().client()
+                .updateContainerCmd(containerId())
+                .withMemory(RELAXED_MEMORY_BYTES)
+                .withMemorySwap(RELAXED_MEMORY_BYTES)
+                .exec();
+    }
+
+    /** 컨테이너가 OOM 으로 종료됐는가. */
+    public boolean wasOomKilled() {
+        var state = DockerClientFactory.instance().client()
+                .inspectContainerCmd(containerId()).exec().getState();
+        return Boolean.TRUE.equals(state.getOOMKilled());
+    }
+
     /** 컨테이너가 현재 running 상태인가. */
     public boolean isRunning() {
         return Boolean.TRUE.equals(DockerClientFactory.instance().client()

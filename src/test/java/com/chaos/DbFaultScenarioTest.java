@@ -54,6 +54,7 @@ class DbFaultScenarioTest {
             stack.faults(Dependency.DB).clearToxics();
             awaitBaseline(base, ep, baseline.status(), 30);
         }
+        GapReport.flush();
     }
 
     @AfterAll

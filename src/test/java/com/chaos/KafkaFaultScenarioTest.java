@@ -43,6 +43,7 @@ class KafkaFaultScenarioTest {
 
             DependencyScenarios.runNetworkScenarios(stack, t, Dependency.KAFKA, "KAFKA", baseline);
         }
+        GapReport.flush();
     }
 
     @AfterAll

@@ -70,7 +70,38 @@ class InstanceFaultScenarioTest {
             GapReport.add(new GapReport.Cell(t.name(), "INSTANCE", "I2 kill+restart",
                     recoveredFromKill, recoveredFromKill && recoverMs < 60_000,
                     recoveredFromKill ? "재기동 후 " + recoverMs + "ms 만에 복귀" : "120s 내 복귀 실패"));
+
+            // 재시작 이후 포트가 바뀌었을 수 있으므로 이후 시나리오는 새 URI 를 쓴다.
+            String base2 = stack.baseUri();
+
+            // I3: CPU 압박 — 5% 코어로 조여도 유한 시간 내 응답해야 한다(느려지되 죽지 않음)
+            instance.throttleCpu(5);
+            HttpProbe.Result throttled = probe(base2, ep, 30);
+            instance.restoreCpu();
+            boolean recoveredFromCpu = awaitBaseline(base2, ep, baseline.status(), 60);
+            GapReport.add(new GapReport.Cell(t.name(), "INSTANCE", "I3 cpu-throttle 5%",
+                    throttled.responded() && recoveredFromCpu,
+                    throttled.responded() && throttled.ms() < 10_000 && recoveredFromCpu,
+                    "5%코어에서 " + (throttled.responded()
+                            ? "status=" + throttled.status() + " (" + throttled.ms() + "ms)"
+                            : "무응답") + ", 해제 후 " + (recoveredFromCpu ? "복귀" : "복귀 실패")));
+
+            // I4: 메모리 압박 — 상한을 낮춰 OOM 유발. 죽더라도 재기동으로 복구되어야 한다.
+            instance.limitMemory(96);
+            probe(base2, ep, 20); // 압박 상태에서 한 번 두드려 할당을 유도
+            boolean oom = instance.wasOomKilled();
+            instance.restoreMemory();
+            if (!instance.isRunning()) {
+                instance.restart();
+            }
+            String base3 = stack.baseUri();
+            boolean recoveredFromMem = awaitBaseline(base3, ep, baseline.status(), 120);
+            GapReport.add(new GapReport.Cell(t.name(), "INSTANCE", "I4 memory-pressure 96MB",
+                    recoveredFromMem, recoveredFromMem && !oom,
+                    (oom ? "OOM-kill 발생" : "OOM 없이 견딤") + ", 이후 "
+                            + (recoveredFromMem ? "정상 복귀" : "120s 내 복귀 실패")));
         }
+        GapReport.flush();
     }
 
     @AfterAll
