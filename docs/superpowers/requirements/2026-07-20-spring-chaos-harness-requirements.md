@@ -1,6 +1,6 @@
-# spring-db-chaos-tests 요구사항명세
+# spring-chaos-harness 요구사항명세
 
-> 출처(design spec): docs/superpowers/specs/2026-07-20-spring-db-chaos-tests-design.md
+> 출처(design spec): docs/superpowers/specs/2026-07-20-spring-chaos-harness-design.md
 > 완료 정의(DoD): 커버리지 대상 요구사항(Must + 미연기 Should)이 모두 ≥1개의 통과 수용 테스트를 가짐 (대상 매트릭스 전부 green)
 > 상태: 3-벤더 리뷰(Claude/Gemini/Cursor) 반영 개정본
 

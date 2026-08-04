@@ -1,4 +1,4 @@
-# spring-db-chaos-tests 구현 계획
+# spring-chaos-harness 구현 계획
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -53,7 +53,7 @@ docs/resilience-gap-report.md   # 산출물(생성)
 
 - [ ] **Step 1: settings.gradle 작성**
 ```groovy
-rootProject.name = 'spring-db-chaos-tests'
+rootProject.name = 'spring-chaos-harness'
 ```
 - [ ] **Step 2: build.gradle 작성**
 ```groovy
@@ -236,7 +236,7 @@ class HarnessSelfTest {
 
 ### Task 13: 문서 업로드(REQ-011 close)
 **REQ-IDs:** REQ-011
-- [ ] `docs/db-chaos-guide.md`(작성 완료) + 산출된 gap-report를 Drive `Markdown/spring-db-chaos-tests/` + Evernote 업로드, `publish-manifest.json`에 URL/GUID 기록, 매트릭스 🟢 갱신.
+- [ ] `docs/db-chaos-guide.md`(작성 완료) + 산출된 gap-report를 Drive `Markdown/spring-chaos-harness/` + Evernote 업로드, `publish-manifest.json`에 URL/GUID 기록, 매트릭스 🟢 갱신.
 
 ---
 

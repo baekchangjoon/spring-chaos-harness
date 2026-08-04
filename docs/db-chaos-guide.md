@@ -1,7 +1,7 @@
 # Spring 서비스 DB 장애 대응 카오스 테스트 가이드
 
 > 목적: DB 장애 상황을 **결정적으로 주입**해, 구현한 서비스가 상황에 맞게 대응하는지(그리고 어디가 미비한지) 드러낸다.
-> 이 문서는 개념·도구·방법을 담은 레퍼런스이며, 실제 하니스 설계는 [설계문서](superpowers/specs/2026-07-20-spring-db-chaos-tests-design.md)·[요구사항명세](superpowers/requirements/2026-07-20-spring-db-chaos-tests-requirements.md)를 따른다.
+> 이 문서는 개념·도구·방법을 담은 레퍼런스이며, 실제 하니스 설계는 [설계문서](superpowers/specs/2026-07-20-spring-chaos-harness-design.md)·[요구사항명세](superpowers/requirements/2026-07-20-spring-chaos-harness-requirements.md)를 따른다.
 
 ## 1. 관점: DB가 아니라 "서비스"가 테스트 대상
 

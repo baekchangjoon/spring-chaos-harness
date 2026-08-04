@@ -2,7 +2,7 @@
 
 - 작성일: 2026-07-20
 - 상태: 설계(brainstorming 산출물) — 3-벤더 리뷰 반영 개정본. 요구사항명세/구현 이전
-- 프로젝트 경로: `/Users/changjoonbaek/workspace_claude-code/spring-db-chaos-tests` (구 `noisia`에서 rename)
+- 프로젝트 경로: `/Users/changjoonbaek/workspace_claude-code/spring-chaos-harness` (구 `noisia`에서 rename)
 
 ## 1. 배경과 문제
 
@@ -168,7 +168,7 @@ petclinic은 다른 경로(`/Users/changjoonbaek/github_spring-petclinic/spring-
 ## 11. 산출물과 디렉터리 구조
 
 ```
-spring-db-chaos-tests/
+spring-chaos-harness/
 ├─ build.gradle / settings.gradle    # Java 21, JUnit5, Testcontainers(mysql/postgresql/toxiproxy/kafka),
 │                                     #   REST Assured, Awaitility, AssertJ
 ├─ docs/
@@ -188,7 +188,7 @@ spring-db-chaos-tests/
 - **컨테이너 누수 검증**: 스위트는 고유 `test-run` 라벨/Testcontainers 세션으로 격리하고, 종료 후 그 라벨의 잔존 컨테이너/네트워크가 0인지 확인한다(dev-workflow 누수 게이트, REQ-013).
 
 - 스택 규범(JUnit5 + REST Assured + Awaitility + AssertJ + 태그 기반 실행)은 기존 **`/Users/changjoonbaek/workspace_claude-code/tainted-spring-blackbox-tests`**(build.gradle, `@BlackBox` 태그, out-of-process HTTP 구동)의 컨벤션을 계승하되, 컨테이너 수명·장애 제어를 위해 Testcontainers + Toxiproxy를 추가한다.
-- 산출 문서(보강 MD, 격차 리포트)는 한국어로 작성하고 Google Drive `Markdown/spring-db-chaos-tests/` + Evernote에 업로드한다.
+- 산출 문서(보강 MD, 격차 리포트)는 한국어로 작성하고 Google Drive `Markdown/spring-chaos-harness/` + Evernote에 업로드한다.
 
 ## 12. 완료 정의 (요약)
 

@@ -1,0 +1,93 @@
+# spring-chaos-harness
+
+Spring Boot 서비스가 **인프라 장애 상황에서 실제로 어떻게 대응하는지**를 결정적(deterministic)으로
+검증하는 out-of-process 블랙박스 카오스 테스트 하니스입니다.
+
+테스트 대상은 DB가 아니라 **서비스**입니다. DB·Kafka·Redis 같은 의존성은 장애를 주입하는 지점이고,
+검증하는 것은 서비스의 대응 행동(타임아웃·빠른 실패·폴백·재접속·데이터 무결성)입니다.
+대응이 미비하면 테스트가 red가 되고, 그 red 목록이 산출물인 **복원력 격차 리포트**가 됩니다.
+
+## 무엇을 하는가
+
+Testcontainers가 `대상 서비스 + DB + Toxiproxy + 보조 의존성(Kafka/Redis)`을 직접 띄우고,
+Toxiproxy로 네트워크 장애를, side JDBC로 SQL 병리를 주입한 뒤 HTTP로 서비스를 구동해
+관측된 대응을 판정합니다.
+
+```
+[JUnit5 test] --HTTP--> [service container] --JDBC--> [Toxiproxy] --> [MySQL/PG container]
+                              |                            ^
+              (Redis/Kafka: healthy 제공)      toxic on/off (down/latency/reset/timeout/bandwidth)
+                                                           |
+                        [side JDBC connection] --SQL 병리(락/데드락/temp-file)--> [동일 DB]
+```
+
+## 현재 검증 범위
+
+**대상 서비스 6개** — spring-petclinic, tainted-spring-{diary, analytics, mindgraph, auth-user, community}
+
+**장애 시나리오 5종** (서비스당)
+
+| # | 시나리오 | 주입 |
+|---|---|---|
+| S1 | DB down | Toxiproxy proxy disable |
+| S2 | DB 지연 +3s | latency toxic |
+| S3 | 커넥션 리셋 | reset_peer toxic |
+| S4 | 커넥션풀 고갈 | latency + 동시 15요청 |
+| S5 | 일시 장애 후 복구 | disable → enable |
+
+**하니스 자체 정확성 self-test** — 네트워크 토식 5종(down/latency/reset/timeout/bandwidth),
+SQL 병리(PG: 락·데드락·temp-file / MySQL: 락·데드락), 복구 감지, 결정성(2회 재현),
+태그 분리 계약, 컨테이너 누수 0.
+
+## 요구 사항
+
+- JDK 21
+- Docker (Docker Desktop 29.x 확인)
+- 대상 서비스 이미지 — 사전 빌드 필요 (아래 참조)
+
+## 실행
+
+```bash
+# 1) 대상 서비스 이미지 빌드 (최초 1회)
+docker build -t chaos-diary:local     ../tainted-spring-diary
+docker build -t chaos-analytics:local ../tainted-spring-analytics
+docker build -t chaos-mindgraph:local ../tainted-spring-mindgraph
+docker build -t chaos-authuser:local  ../tainted-spring-auth-user
+docker build -t chaos-community:local ../tainted-spring-community
+# petclinic 은 jar 빌드 후 이미지화 (buildpacks 는 Boot4 플러그인 이슈로 실패)
+
+# 2) 게이트 — 하니스 정확성 + 정상상태 확립 (항상 green 이어야 함)
+./gradlew test
+
+# 3) 리포트 — 카오스 시나리오 실행 (red 는 발견이지 실패가 아님, non-gating)
+./gradlew dbChaos
+# → docs/resilience-gap-report.md 생성
+```
+
+## red 는 실패가 아니다
+
+이 프로젝트에서 대상 서비스 시나리오의 **red 는 "복원력 격차 발견"** 입니다. 따라서:
+
+- 기본 `test` 태스크는 **게이트**(`HarnessSelfTest` + `Precondition` 태그)만 실행합니다. 이건 항상 green이어야 합니다 — 하니스가 거짓 red/green을 내지 않음을 보장합니다.
+- `dbChaos` 태스크는 **non-gating**(`ignoreFailures = true`)으로 시나리오를 돌려 리포트를 산출합니다.
+- 정상상태(baseline) 확립 실패는 배선 버그이므로 `Assumption` 으로 분리해 격차 집계에서 제외합니다.
+
+## 문서
+
+| 문서 | 내용 |
+|---|---|
+| [db-chaos-guide.md](docs/db-chaos-guide.md) | 개념·도구·결정적 카오스 방법 레퍼런스 |
+| [설계](docs/superpowers/specs/2026-07-20-spring-chaos-harness-design.md) | 아키텍처·컴포넌트·장애 카탈로그 |
+| [요구사항명세](docs/superpowers/requirements/2026-07-20-spring-chaos-harness-requirements.md) | REQ-ID·수용기준·추적 매트릭스 |
+| [구현 계획](docs/superpowers/plans/2026-07-20-spring-chaos-harness.md) | Phase별 작업 |
+| [복원력 격차 리포트](docs/resilience-gap-report.md) | 산출물 (서비스 × 시나리오) |
+
+## 환경 주의사항
+
+- **Docker Engine 29**: Testcontainers가 `/v1.32/info` 프로브를 하드코딩하는데 Engine 29의 MinAPIVersion은 1.40이라 400으로 거부됩니다. `build.gradle`이 `-Dapi.version=1.44`를 주입해 우회합니다.
+- **Docker Desktop(macOS)**: 소켓이 `~/.docker/run/docker.sock`이라 자동탐지가 실패할 수 있어, 해당 파일이 있으면 `DOCKER_HOST`를 주입합니다.
+- **MySQL**: `mysql:9.5`는 데이터 디렉터리 초기화 실패가 관측되어 `mysql:8.0`을 사용합니다.
+
+## 라이선스
+
+내부 테스트베드용 개인 프로젝트입니다.
