@@ -1,0 +1,63 @@
+package com.chaos;
+
+import static com.chaos.support.HttpProbe.awaitBaseline;
+import static com.chaos.support.HttpProbe.probe;
+
+import com.chaos.scenario.DependencyScenarios;
+import com.chaos.support.ChaosScenario;
+import com.chaos.support.ChaosStack;
+import com.chaos.support.ChaosTarget;
+import com.chaos.support.Dependency;
+import com.chaos.support.GapReport;
+import com.chaos.support.HttpProbe;
+import com.chaos.support.Targets;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/**
+ * DB 장애 시나리오(S1~S5) — 서비스당 스택 1회 기동 후 연속 실행.
+ * S1/S2/S3/S5 는 공통 러너, S4(커넥션풀 고갈)는 DB 고유 시나리오다.
+ */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class DbFaultScenarioTest {
+
+    static List<ChaosTarget> targets() {
+        return Targets.ALL;
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("targets")
+    @ChaosScenario
+    void scenarios(ChaosTarget t) {
+        try (ChaosStack stack = ChaosStack.forTarget(t)) {
+            stack.start();
+            String base = stack.baseUri();
+            String ep = t.dbEndpoint();
+
+            HttpProbe.Result baseline = probe(base, ep, 10);
+            // 정상상태 확립 실패는 배선 문제 → 격차 집계 제외(Assumption).
+            Assumptions.assumeTrue(baseline.responded(), t.name() + " baseline 확립 실패");
+
+            DependencyScenarios.runNetworkScenarios(stack, t, Dependency.DB, "DB", baseline);
+
+            // S4: 커넥션풀 고갈 — DB 고유(Hikari 기본 10 + 여유로 동시 15). 무한 대기 금지
+            stack.faults(Dependency.DB).latency(2000);
+            HttpProbe.PoolResult s4 = HttpProbe.concurrent(base, ep, 15, 30);
+            GapReport.add(new GapReport.Cell(t.name(), "DB", "S4 pool-exhaust",
+                    s4.allResponded(), s4.allResponded() && s4.maxMs() < 15000,
+                    "동시 15req, 응답 " + s4.responded() + "/15, 최대 " + s4.maxMs() + "ms"));
+            stack.faults(Dependency.DB).clearToxics();
+            awaitBaseline(base, ep, baseline.status(), 30);
+        }
+    }
+
+    @AfterAll
+    void writeReport() {
+        GapReport.write(Path.of("docs/resilience-gap-report.md"));
+    }
+}

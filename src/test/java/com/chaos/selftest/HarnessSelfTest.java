@@ -29,7 +29,7 @@ class HarnessSelfTest {
             stack.start();
             probeAssertOk(stack); // 정상상태 확인
 
-            stack.faults().dbDown();
+            stack.faults().down();
             assertThatThrownBy(() -> probeSelect(stack)).isInstanceOf(Exception.class);
         }
     }
@@ -39,10 +39,10 @@ class HarnessSelfTest {
     void dbRecoverRestoresConnection() {
         try (ChaosStack stack = ChaosStack.forTarget(Targets.DIARY)) {
             stack.start();
-            stack.faults().dbDown();
+            stack.faults().down();
             assertThatThrownBy(() -> probeSelect(stack)).isInstanceOf(Exception.class);
 
-            stack.faults().dbRecover();
+            stack.faults().recover();
             await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(500))
                     .untilAsserted(() -> probeAssertOk(stack));
         }
@@ -53,7 +53,7 @@ class HarnessSelfTest {
     void dbLatencyDelaysProbe() {
         try (ChaosStack stack = ChaosStack.forTarget(Targets.DIARY)) {
             stack.start();
-            stack.faults().dbLatency(1500);
+            stack.faults().latency(1500);
             long startNanos = System.nanoTime();
             try {
                 probeSelect(stack);
@@ -70,9 +70,9 @@ class HarnessSelfTest {
     void dbResetPeerCausesError() {
         try (ChaosStack stack = ChaosStack.forTarget(Targets.DIARY)) {
             stack.start();
-            stack.faults().dbResetPeer();
+            stack.faults().resetPeer();
             assertThatThrownBy(() -> probeSelect(stack)).isInstanceOf(Exception.class);
-            stack.faults().dbRecover();
+            stack.faults().recover();
         }
     }
 
@@ -81,9 +81,9 @@ class HarnessSelfTest {
     void dbTimeoutCausesError() {
         try (ChaosStack stack = ChaosStack.forTarget(Targets.DIARY)) {
             stack.start();
-            stack.faults().dbTimeout(1000);
+            stack.faults().timeout(1000);
             assertThatThrownBy(() -> probeSelect(stack)).isInstanceOf(Exception.class);
-            stack.faults().dbRecover();
+            stack.faults().recover();
         }
     }
 
@@ -93,7 +93,7 @@ class HarnessSelfTest {
         try (ChaosStack stack = ChaosStack.forTarget(Targets.DIARY)) {
             stack.start();
             long baseMs = timeLargeQuery(stack);
-            stack.faults().dbBandwidthLimit(50); // 50 KB/s
+            stack.faults().bandwidthLimit(50); // 50 KB/s
             long limitedMs = timeLargeQuery(stack);
             stack.faults().clearToxics();
             assertThat(limitedMs).as("대역폭 제한 시 최소 1s 이상 느려짐")
@@ -107,9 +107,9 @@ class HarnessSelfTest {
         try (ChaosStack stack = ChaosStack.forTarget(Targets.DIARY)) {
             stack.start();
             for (int i = 0; i < 2; i++) {
-                stack.faults().dbDown();
+                stack.faults().down();
                 assertThatThrownBy(() -> probeSelect(stack)).isInstanceOf(Exception.class);
-                stack.faults().dbRecover();
+                stack.faults().recover();
                 await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(500))
                         .untilAsserted(() -> probeAssertOk(stack));
             }

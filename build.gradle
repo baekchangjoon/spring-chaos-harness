@@ -44,7 +44,7 @@ ext.dockerEnv = desktopSock.exists()
            'DOCKER_API_VERSION': '1.44']
         : ['DOCKER_API_VERSION': '1.44']
 
-// 기본 게이트: SelfTest + Precondition 만 (DbChaos red-by-design 제외)
+// 기본 게이트: SelfTest + Precondition 만 (ChaosScenario red-by-design 제외)
 test {
     dockerEnv.each { k, v -> environment(k, v) }
     // docker-java 가 프로브에 쓰는 API 버전. Docker Engine 29(MinAPIVersion 1.40)가
@@ -62,12 +62,12 @@ test {
 }
 
 // 리포트 산출(non-gating): red-by-design 시나리오는 빌드를 실패시키지 않음
-tasks.register('dbChaos', Test) {
+tasks.register('chaosReport', Test) {
     dockerEnv.each { k, v -> environment(k, v) }
     systemProperty 'api.version', '1.44'
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
-    useJUnitPlatform { includeTags('DbChaos') }
+    useJUnitPlatform { includeTags('ChaosScenario') }
     outputs.upToDateWhen { false }
     ignoreFailures = true
     testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full' }
