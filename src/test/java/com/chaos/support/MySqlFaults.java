@@ -25,4 +25,20 @@ public final class MySqlFaults extends SqlFaults {
             st.execute("SET SESSION innodb_lock_wait_timeout = " + Math.max(1, seconds));
         }
     }
+
+    // MySQL 은 LOCK TABLES 가 비트랜잭셔널 — autocommit 상태에서 잡고 UNLOCK TABLES 로 해제.
+    @Override
+    protected void beginTableLock(Connection c, String table) throws SQLException {
+        c.setAutoCommit(true);
+        try (Statement st = c.createStatement()) {
+            st.execute("LOCK TABLES " + table + " WRITE");
+        }
+    }
+
+    @Override
+    protected void endTableLock(Connection c) throws SQLException {
+        try (Statement st = c.createStatement()) {
+            st.execute("UNLOCK TABLES");
+        }
+    }
 }

@@ -53,6 +53,38 @@ class DbFaultScenarioTest {
                     "동시 15req, 응답 " + s4.responded() + "/15, 최대 " + s4.maxMs() + "ms"));
             stack.faults(Dependency.DB).clearToxics();
             awaitBaseline(base, ep, baseline.status(), 30);
+
+            // S6: 서비스-레벨 락 경합 — 대상 테이블에 배타 락 보유 중 서비스 엔드포인트가
+            // 무한 hang 없이 응답하는가(락/statement 타임아웃으로 5xx 빠른 실패가 이상 신호).
+            if (t.lockTable() != null) {
+                // 프로브 verdict 는 락 보유 중에 확정하고, 락 해제(close) 실패가 그 verdict 를
+                // 덮어쓰지 않도록 분리한다.
+                HttpProbe.Result s6 = null;
+                AutoCloseable lock = null;
+                try {
+                    lock = stack.sqlFaults().holdTableLock(t.lockTable());
+                    s6 = probe(base, ep, 15);
+                } catch (Exception e) {
+                    GapReport.add(new GapReport.Cell(t.name(), "DB", "S6 table-lock",
+                            false, false, "락 주입 오류: " + e.getClass().getSimpleName()));
+                } finally {
+                    if (lock != null) {
+                        try {
+                            lock.close();
+                        } catch (Exception ignored) {
+                            // 락 해제 실패는 프로브 verdict 를 훼손하지 않는다(best-effort)
+                        }
+                    }
+                }
+                if (s6 != null) {
+                    GapReport.add(new GapReport.Cell(t.name(), "DB", "S6 table-lock",
+                            s6.responded(), s6.isHttpStatus() && s6.status() >= 500, s6.evidence(baseline)));
+                }
+                awaitBaseline(base, ep, baseline.status(), 30);
+            } else {
+                GapReport.add(new GapReport.Cell(t.name(), "DB", "S6 table-lock",
+                        true, false, "N/A: health 엔드포인트(특정 테이블 미조회)"));
+            }
         }
         GapReport.flush();
     }

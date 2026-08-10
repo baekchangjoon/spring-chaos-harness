@@ -42,9 +42,14 @@ public abstract class SqlFaults {
      */
     public AutoCloseable holdRowLock(int id) throws SQLException {
         Connection holder = connections.get();
-        holder.setAutoCommit(false);
-        try (Statement st = holder.createStatement()) {
-            st.execute("SELECT id FROM chaos_lock_probe WHERE id = " + id + " FOR UPDATE");
+        try {
+            holder.setAutoCommit(false);
+            try (Statement st = holder.createStatement()) {
+                st.execute("SELECT id FROM chaos_lock_probe WHERE id = " + id + " FOR UPDATE");
+            }
+        } catch (SQLException e) {
+            closeQuietly(holder); // closeable 반환 전 실패 시 커넥션 누수 방지
+            throw e;
         }
         return () -> {
             try {
@@ -78,6 +83,40 @@ public abstract class SqlFaults {
     protected abstract void setLockTimeout(Connection c, int seconds) throws SQLException;
 
     /**
+     * 지정 테이블에 배타 락을 보유하는 side 연결을 연다(S6 서비스-레벨 락 경합).
+     * PG: 트랜잭션 내 {@code LOCK TABLE ... ACCESS EXCLUSIVE}. close 시 해제된다.
+     */
+    public AutoCloseable holdTableLock(String table) throws SQLException {
+        Connection c = connections.get();
+        try {
+            beginTableLock(c, table);
+        } catch (SQLException e) {
+            closeQuietly(c); // closeable 반환 전 실패 시 커넥션 누수 방지
+            throw e;
+        }
+        return () -> {
+            try {
+                endTableLock(c);
+            } finally {
+                c.close();
+            }
+        };
+    }
+
+    protected void beginTableLock(Connection c, String table) throws SQLException {
+        c.setAutoCommit(false);
+        try (Statement st = c.createStatement()) {
+            // 홀더가 락 획득에 무한 대기하지 않도록 유계(서비스가 in-flight 락을 쥔 드문 경우 대비).
+            st.execute("SET lock_timeout = '10s'");
+            st.execute("LOCK TABLE " + table + " IN ACCESS EXCLUSIVE MODE");
+        }
+    }
+
+    protected void endTableLock(Connection c) throws SQLException {
+        c.rollback();
+    }
+
+    /**
      * 두 트랜잭션이 상호 반대 순서로 두 행을 잠가 데드락을 유발한다(엔진 무관).
      * 데드락 감지는 자동이며 한쪽 트랜잭션이 예외로 abort 된다.
      *
@@ -86,24 +125,37 @@ public abstract class SqlFaults {
     public boolean induceDeadlock() throws Exception {
         ensureProbeTable();
         Connection a = connections.get();
-        Connection b = connections.get();
-        a.setAutoCommit(false);
-        b.setAutoCommit(false);
+        Connection b;
+        try {
+            b = connections.get();
+        } catch (SQLException e) {
+            closeQuietly(a); // 두 번째 커넥션 확보 실패 시 첫 커넥션 누수 방지
+            throw e;
+        }
         java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
         try {
+            a.setAutoCommit(false);
+            b.setAutoCommit(false);
             update(a, 1); // A 가 행1 잠금
             update(b, 2); // B 가 행2 잠금
             var fa = pool.submit(() -> victim(a, 2)); // A 가 행2 요청
             var fb = pool.submit(() -> victim(b, 1)); // B 가 행1 요청 → 데드락
-            boolean deadlock = fa.get(20, java.util.concurrent.TimeUnit.SECONDS)
+            return fa.get(20, java.util.concurrent.TimeUnit.SECONDS)
                     | fb.get(20, java.util.concurrent.TimeUnit.SECONDS);
-            return deadlock;
         } finally {
             pool.shutdownNow();
             safeRollback(a);
             safeRollback(b);
-            a.close();
-            b.close();
+            closeQuietly(a); // a.close() 예외가 b.close() 를 막지 않도록 격리
+            closeQuietly(b);
+        }
+    }
+
+    private static void closeQuietly(Connection c) {
+        try {
+            c.close();
+        } catch (SQLException ignored) {
+            // best-effort
         }
     }
 
