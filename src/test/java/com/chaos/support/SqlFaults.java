@@ -106,6 +106,8 @@ public abstract class SqlFaults {
     protected void beginTableLock(Connection c, String table) throws SQLException {
         c.setAutoCommit(false);
         try (Statement st = c.createStatement()) {
+            // 홀더가 락 획득에 무한 대기하지 않도록 유계(서비스가 in-flight 락을 쥔 드문 경우 대비).
+            st.execute("SET lock_timeout = '10s'");
             st.execute("LOCK TABLE " + table + " IN ACCESS EXCLUSIVE MODE");
         }
     }
