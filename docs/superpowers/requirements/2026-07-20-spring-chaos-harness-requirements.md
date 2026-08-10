@@ -157,7 +157,7 @@
 | REQ-006c | S3 reset 완주 | `DbChaosScenarioTest#scenarios`(S3, 6서비스) | E2E | 🟢 green |
 | REQ-006d | S4 pool 고갈 완주 | `DbChaosScenarioTest#scenarios`(S4, 6서비스) | E2E | 🟢 green |
 | REQ-006e | S5 recover 완주 | `DbChaosScenarioTest#scenarios`(S5, 6서비스) | E2E | 🟢 green |
-| REQ-006f | S6 lock/deadlock 완주 | SQL 병리 정확성은 REQ-005로 검증. 서비스-레벨 락 경합 시나리오는 서비스별 seed 필요 → 미구현 | E2E | 🟡 부분 |
+| REQ-006f | S6 lock/deadlock 완주 | `DbFaultScenarioTest`(S6 table-lock, lockTable 보유 서비스). 발견: analytics/community/petclinic 락 경합시 무한 hang(락/쿼리 타임아웃 부재) | E2E | 🟢 green |
 | REQ-007 | 정상상태 실패 vs 격차 red 분리 | `DbChaosScenarioTest`(baseline Assumption) + `BuildTaskTest`(태그 분리) | E2E/int | 🟢 green |
 | REQ-008 | 격차 리포트 산출 | `GapReport` + `DbChaosScenarioTest#writeReport` → docs/resilience-gap-report.md(30셀) | integration | 🟢 green |
 | REQ-009 | 결정성(재현) | `HarnessSelfTest#verdictsReproducibleAcrossRuns`(주입/복구 2회 재현) | E2E | 🟢 green |
@@ -166,7 +166,7 @@
 | REQ-012 | petclinic 이미지 | jar+temurin 이미지(buildpacks는 Boot4 플러그인 버그로 실패→대체), mysql 프로파일 기동 | E2E | 🟢 green |
 | REQ-013 | 컨테이너 누수 0 게이트 | `LeakGateTest#noResidualContainers`(DockerClient 라벨 잔존 0) | integration | 🟢 green |
 
-Coverage(실측): green 17개, 부분 1개(REQ-006f — 서비스-레벨 락 시나리오만 미구현; SQL 병리 자체는 REQ-005로 green). 핵심 파이프라인 전부 green + 6서비스 30셀 리포트 산출.
+Coverage(실측): DB 파이프라인(REQ-001~013) **green 18/18 (100%)** — REQ-006f(S6 서비스-레벨 락) 구현·green 포함. (인프라 확장 REQ-014~016은 별도 추적.)
 
 ## 인프라 확장 (2026-07-21 완료) — REQ-014~016
 

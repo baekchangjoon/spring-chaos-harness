@@ -15,27 +15,27 @@ public final class Targets {
     public static final ChaosTarget DIARY = new ChaosTarget(
             "diary", DbKind.POSTGRES, "diary", "docker", 8082,
             "/actuator/health", "/actuator/health",
-            true, false, null, null, false, "chaos-diary:local", "/actuator/health");
+            true, false, null, null, false, "chaos-diary:local", "/actuator/health", null);
 
     public static final ChaosTarget ANALYTICS = new ChaosTarget(
             "analytics", DbKind.POSTGRES, "analytics", "docker", 8086,
             "/actuator/health", "/actuator/health",
-            true, false, null, null, false, "chaos-analytics:local", "/internal/analytics/global");
+            true, false, null, null, false, "chaos-analytics:local", "/internal/analytics/global", "mood_point");
 
     public static final ChaosTarget MINDGRAPH = new ChaosTarget(
             "mindgraph", DbKind.POSTGRES, "mindgraph", "docker", 8083,
             "/actuator/health", "/actuator/health",
-            true, true, "SPRING_REDIS_HOST", "SPRING_REDIS_PORT", true, "chaos-mindgraph:local", "/actuator/health");
+            true, true, "SPRING_REDIS_HOST", "SPRING_REDIS_PORT", true, "chaos-mindgraph:local", "/actuator/health", null);
 
     public static final ChaosTarget AUTH_USER = new ChaosTarget(
             "auth-user", DbKind.MYSQL, "authuser", "docker", 8081,
             "/actuator/health", "/actuator/health",
-            false, true, "SPRING_DATA_REDIS_HOST", "SPRING_DATA_REDIS_PORT", false, "chaos-authuser:local", "/actuator/health");
+            false, true, "SPRING_DATA_REDIS_HOST", "SPRING_DATA_REDIS_PORT", false, "chaos-authuser:local", "/actuator/health", null);
 
     public static final ChaosTarget COMMUNITY = new ChaosTarget(
             "community", DbKind.MYSQL, "community", "docker", 8085,
             "/actuator/health", "/actuator/health",
-            true, false, null, null, false, "chaos-community:local", "/internal/posts");
+            true, false, null, null, false, "chaos-community:local", "/internal/posts", "post");
 
     // petclinic: jar+temurin 이미지, mysql 프로파일.
     // 주의: /vets.html 은 VetRepository 가 @Cacheable("vets") 라 baseline 프로브가 캐시를 데우면
@@ -44,7 +44,7 @@ public final class Targets {
     public static final ChaosTarget PETCLINIC = new ChaosTarget(
             "petclinic", DbKind.MYSQL, "petclinic", "mysql", 8080,
             "/actuator/health", "/owners?lastName=",
-            false, false, null, null, false, "chaos-petclinic:local", "/owners?lastName=");
+            false, false, null, null, false, "chaos-petclinic:local", "/owners?lastName=", "owners");
 
     /** 관계형 DB 대상 전체(6 서비스). */
     public static final List<ChaosTarget> ALL = List.of(

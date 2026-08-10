@@ -22,6 +22,9 @@ package com.chaos.support;
  * @param dbEndpoint       DB 를 실제로 건드리는 GET 엔드포인트(시나리오 자극용).
  *                         business GET 이 seed/auth 를 요구하는 서비스는 /actuator/health
  *                         (DataSourceHealthIndicator 가 DB 검증 쿼리를 수행)로 대체.
+ * @param lockTable        S6(서비스-레벨 락 경합)에서 배타 락을 걸 테이블. dbEndpoint 가 읽는
+ *                         테이블(community=post, analytics=mood_point, petclinic=owners).
+ *                         health 엔드포인트 서비스는 특정 테이블을 조회하지 않으므로 null(S6 N/A).
  */
 public record ChaosTarget(
         String name,
@@ -37,7 +40,8 @@ public record ChaosTarget(
         String redisPortKey,
         boolean needsDiaryStub,
         String image,
-        String dbEndpoint) {
+        String dbEndpoint,
+        String lockTable) {
 
     public String jdbcScheme() {
         return db == DbKind.POSTGRES ? "postgresql" : "mysql";
