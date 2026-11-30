@@ -120,15 +120,31 @@ class HarnessConfigTest {
                   BANDWIDTH: unsupported
             """;
 
+    /** 같은 이름의 대상을 하나 더 넣는 치환 문자열(이름 중복 오류용). */
+    static final String DUPLICATE_TARGET = """
+            targets:
+              - name: petclinic
+                image: x
+                port: 1
+                profile: p
+                health: /h
+                baseline: /b
+                stimulus: /s
+                db: { kind: mysql, schema: s }
+              - name: petclinic""";
+
+    /** kafkaChain 블록(payloadTemplate 치환 검증용). */
+    static final String KAFKA_CHAIN_BLOCK = """
+                dependencies: { kafka: true }
+                kafkaChain: { topic: t, payloadTemplate: '{"id":"${chaos.uuid}","at":"${chaos.now}"}', resultPath: /r, jsonPath: n }
+            """;
+
     static Stream<Arguments> semanticErrors() {
         return Stream.of(
                 Arguments.of(VALID.replace("targets: [petclinic], injectors", "targets: [ghost], injectors"), "runs[0].targets[0]"),
                 Arguments.of(VALID.replace("domains: [DB]", "domains: [REDIS]"), "runs[0].domains"),
                 Arguments.of(VALID.replace("injectors: [toxiproxy]", "injectors: [nope]"), "runs[0].injectors[0]"),
-                Arguments.of(VALID.replace("targets:\n  - name: petclinic",
-                        "targets:\n  - name: petclinic\n    image: x\n    port: 1\n    profile: p\n    health: /h\n"
-                                + "    baseline: /b\n    stimulus: /s\n    db: { kind: mysql, schema: s }\n  - name: petclinic"),
-                        "targets[1].name"),
+                Arguments.of(VALID.replace("targets:\n  - name: petclinic", DUPLICATE_TARGET), "targets[1].name"),
                 Arguments.of(VALID.replace("  toxiproxy: { type: toxiproxy }\n",
                         "  toxiproxy: { type: toxiproxy }\n" + CMD_ALL_UNSUPPORTED), "injectors.cmd.faults.TIMEOUT"),
                 Arguments.of(VALID.replace("domains: [DB] }", "domains: [DB], wiring: { KAFKA: direct } }"), "runs[0].wiring.KAFKA"),
@@ -204,10 +220,7 @@ class HarnessConfigTest {
     @Test
     @DisplayName("REQ-020: payloadTemplate 의 ${chaos.uuid} 는 렌더링마다 새 값")
     void payloadTemplateUuid() throws IOException {
-        HarnessConfig cfg = load(VALID.replace("    db: { kind",
-                "    dependencies: { kafka: true }\n"
-                        + "    kafkaChain: { topic: t, payloadTemplate: '{\"id\":\"${chaos.uuid}\",\"at\":\"${chaos.now}\"}',"
-                        + " resultPath: /r, jsonPath: n }\n    db: { kind"));
+        HarnessConfig cfg = load(VALID.replace("    db: { kind", KAFKA_CHAIN_BLOCK + "    db: { kind"));
         KafkaChainConfig kc = cfg.target("petclinic").kafkaChain();
         String a = kc.renderPayload();
         String b = kc.renderPayload();
