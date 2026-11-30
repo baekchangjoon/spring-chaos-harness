@@ -200,4 +200,30 @@ class ImageFreshnessTest {
         assertThat(Proc.run(null, List.of("docker", "images", "-q", "--filter",
                 "label=test-run=" + ChaosStack.RUN_ID)).out()).as("테스트 이미지 잔존").isEmpty();
     }
+
+    @Test
+    @DisplayName("REQ-083: 변형 이미지의 chaos.base.id 가 현재 기본 이미지 ID 와 다르면 '기본 이미지 바뀜'으로 stale")
+    void variantStaleWhenBaseChanged() throws IOException {
+        Path r = repo();
+        TargetConfig base = dockerBuild(r, null);
+        build(base);
+        Path vdir = Files.createDirectories(tmp.resolve("variant" + SEQ.incrementAndGet()));
+        Files.writeString(vdir.resolve("Dockerfile"), "FROM alpine:3.20\n");
+        TargetConfig t = new TargetConfig(base.name(), base.image(), base.port(), base.profile(), base.health(),
+                base.baseline(), base.stimulus(), base.db(), base.env(), base.dependencies(), base.kafkaChain(),
+                base.source(), base.visibility(), Map.of("v", new com.chaos.config.VariantConfig(vdir.resolve("Dockerfile").toString())));
+        String variantImage = com.chaos.support.VariantImages.resolve(t.image(), "v");
+        Map<String, String> baseLabels = ImageFreshness.labels(t.image());
+        sh(vdir, "docker", "build", "-q", "--label", "test-run=" + ChaosStack.RUN_ID,
+                "--label", ImageBuilder.REVISION + "=" + baseLabels.get(ImageBuilder.REVISION),
+                "--label", "chaos.dirty=false", "--label", "chaos.ref=main", "--label", "chaos.variant=v",
+                "--label", "chaos.base.id=sha256:dead",
+                "--label", "chaos.dockerfile.sha=" + ImageBuilder.sha256(vdir.resolve("Dockerfile")),
+                "-t", variantImage, vdir.toString());
+        assertThat(ImageFreshness.checkVariant(t, "v", tmp).reasons()).anyMatch(x -> x.contains("기본 이미지 바뀜"));
+        TargetConfig missing = new TargetConfig(t.name(), t.image(), t.port(), t.profile(), t.health(), t.baseline(),
+                t.stimulus(), t.db(), t.env(), t.dependencies(), t.kafkaChain(), t.source(), t.visibility(),
+                Map.of("w", new com.chaos.config.VariantConfig(vdir.resolve("Dockerfile").toString())));
+        assertThat(ImageFreshness.checkVariant(missing, "w", tmp).reasons()).anyMatch(x -> x.contains("이미지 없음"));
+    }
 }

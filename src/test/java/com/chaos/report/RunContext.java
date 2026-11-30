@@ -24,6 +24,9 @@ public final class RunContext {
 
     private static RunContext newCurrent() {
         String id = newRunId();
+        // 강제 종료(Ctrl-C/SIGTERM) 경로에서도 이 실행의 도구 보조 컨테이너를 지운다(REQ-073). 1회만 등록한다.
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> com.chaos.support.HelperSweeper.sweepRunHelpers(id),
+                "chaos-helper-sweep"));
         return new RunContext(id, null, new FileJournal(buildChaosDir().resolve(id).resolve("journal.jsonl")));
     }
 

@@ -71,6 +71,15 @@ public class ChaosStack implements AutoCloseable {
     private GenericContainer<?> redis;
     private org.testcontainers.kafka.ConfluentKafkaContainer kafka;
     private GenericContainer<?> service;
+    private final String stackId = StackVars.newStackId(RUN_ID);
+    private String serviceVariant; // 주입기가 요구한 변형(REQ-068). null = 기본 이미지
+    private boolean strictImages = com.chaos.image.ImageFreshness.strictFromSystem();
+    private com.chaos.image.StrictImageGate.Freshness freshness; // null = 실제 검사
+
+    /** Pumba 가 대상 netns 에 띄우는 tc 보조 이미지(스윕 대상, REQ-073). Task 9 에서 tools.lock 조회로 바뀐다. */
+    static String pumbaTcImage() {
+        return "ghcr.io/alexei-led/pumba-alpine-nettools";
+    }
 
     private ChaosStack(TargetConfig target, DbKind dbKind, String schema, Map<Dependency, Wiring> wiring,
                        FaultInjector injector) {
@@ -104,7 +113,31 @@ public class ChaosStack implements AutoCloseable {
         };
     }
 
+    /** 테스트용: 노후 게이트의 strict 여부와 검사 함수를 바꾼다. */
+    public ChaosStack withImageGate(boolean strict, com.chaos.image.StrictImageGate.Freshness f) {
+        this.strictImages = strict;
+        this.freshness = f;
+        return this;
+    }
+
+    /** DB 컨테이너를 띄웠는가(게이트가 기동 전에 막는지 확인용). */
+    public boolean dbStarted() {
+        return db != null;
+    }
+
+    public String stackId() {
+        return stackId;
+    }
+
     public void start() {
+        // 변형 이미지는 customize 에서 정해지므로 게이트용으로 미리 기여를 모은다(실제 기여는 아래에서 다시 받는다)
+        if (target != null) {
+            SpecImpl probe = new SpecImpl();
+            if (injector != null) {
+                injector.customize(probe);
+            }
+            com.chaos.image.StrictImageGate.check(target, probe.variant, ConfigLoader.rootDir(), strictImages, freshness);
+        }
         recordRunId();
         db = newDbContainer();
         db.withNetwork(net).withNetworkAliases(StackWiring.alias(Dependency.DB)).withLabel("test-run", RUN_ID);
@@ -157,9 +190,21 @@ public class ChaosStack implements AutoCloseable {
         }
     }
 
+    /** 대상 env 뒤에 주입기 기여 env 를 적용하고 ${chaos.target.profile} 을 치환한다(REQ-069). */
+    public static Map<String, String> serviceEnvFor(TargetConfig t, Map<String, String> contributed) {
+        return ServiceEnv.compute(t.env(), t.profile(), new com.chaos.config.ServiceContribution(null, contributed));
+    }
+
+    /** 실제로 띄우는 서비스 이미지 이름(변형이면 -&lt;variant&gt;). */
+    public String serviceImage() {
+        return serviceVariant == null ? target.image() : VariantImages.resolve(target.image(), serviceVariant);
+    }
+
     private GenericContainer<?> newServiceContainer(SpecImpl spec) {
-        GenericContainer<?> s = new GenericContainer<>(DockerImageName.parse(target.image()))
+        serviceVariant = spec.variant;
+        GenericContainer<?> s = new GenericContainer<>(DockerImageName.parse(serviceImage()))
                 .withNetwork(net)
+                .withNetworkAliases("service")
                 .withLabel("test-run", RUN_ID)
                 .withLogConsumer(new org.testcontainers.containers.output.Slf4jLogConsumer(
                         org.slf4j.LoggerFactory.getLogger("svc." + target.name())))
@@ -179,8 +224,7 @@ public class ChaosStack implements AutoCloseable {
         if (target.dependencies().kafka()) {
             s.withEnv("SPRING_KAFKA_BOOTSTRAP_SERVERS", "toxiproxy:" + StackWiring.proxyPort(Dependency.KAFKA));
         }
-        target.env().forEach(s::withEnv);
-        spec.env.forEach(s::withEnv);
+        serviceEnvFor(target, spec.env).forEach(s::withEnv);
         spec.binds.forEach((h, c) -> s.withFileSystemBind(h, c, BindMode.READ_WRITE));
         if (!spec.caps.isEmpty()) {
             s.withCreateContainerCmdModifier(cmd -> cmd.getHostConfig()
@@ -371,19 +415,35 @@ public class ChaosStack implements AutoCloseable {
 
             @Override
             public Map<String, String> vars(Dependency dep) {
-                Map<String, String> v = new HashMap<>();
-                v.put("dep.container", containerId(StackWiring.alias(dep)));
-                v.put("dep.host", StackWiring.alias(dep));
-                v.put("dep.port", String.valueOf(switch (dep) {
+                int depPort = switch (dep) {
                     case DB -> dbPort();
                     case KAFKA -> StackWiring.proxyPort(Dependency.KAFKA);
                     case REDIS -> 6379;
-                }));
-                if (service != null) {
-                    v.put("service.container", service.getContainerId());
+                };
+                return StackVars.compute(containerId(StackWiring.alias(dep)), StackWiring.alias(dep), depPort,
+                        service == null ? null : service.getContainerId(), service == null ? null : target.port(),
+                        RUN_ID, stackId);
+            }
+
+            @Override
+            public java.util.Set<Dependency> dependencies() {
+                java.util.Set<Dependency> s = java.util.EnumSet.noneOf(Dependency.class);
+                for (Dependency d : Dependency.values()) {
+                    if (uses(d)) {
+                        s.add(d);
+                    }
                 }
-                v.put("run.id", RUN_ID);
-                return v;
+                return s;
+            }
+
+            @Override
+            public String stackId() {
+                return stackId;
+            }
+
+            @Override
+            public String targetName() {
+                return target == null ? null : target.name();
             }
         };
     }
@@ -394,10 +454,32 @@ public class ChaosStack implements AutoCloseable {
     @Override
     public void close() {
         RuntimeException failures = null;
-        List<AutoCloseable> order = new ArrayList<>();
+        // ① 주입기 close(cleanup 훅) → ② 스택 컨테이너 ID 수집 → ③④ 보조 컨테이너 스윕 → ⑤ 나머지(설계 6.3)
         if (injector != null) {
-            order.add(injector);
+            try {
+                injector.close();
+            } catch (Exception e) {
+                failures = new IllegalStateException("스택 teardown 중 오류 발생");
+                failures.addSuppressed(e);
+            }
         }
+        List<String> ids = new ArrayList<>();
+        for (GenericContainer<?> c : java.util.Arrays.asList(service, db, redis, kafka, toxiproxy)) {
+            if (c != null && c.getContainerId() != null) {
+                ids.add(c.getContainerId());
+            }
+        }
+        try {
+            if (db != null) {
+                HelperSweeper.sweep(stackId, ids, pumbaTcImage());
+            }
+        } catch (RuntimeException e) {
+            if (failures == null) {
+                failures = new IllegalStateException("스택 teardown 중 오류 발생");
+            }
+            failures.addSuppressed(e);
+        }
+        List<AutoCloseable> order = new ArrayList<>();
         order.add(service);
         order.addAll(extras.values());
         order.addAll(java.util.Arrays.asList(kafka, redis, toxiproxy, db, net));
@@ -448,6 +530,16 @@ public class ChaosStack implements AutoCloseable {
         @Override
         public Wiring wiring(Dependency dep) {
             return ChaosStack.this.wiring(dep);
+        }
+
+        String variant;
+
+        @Override
+        public void serviceImageVariant(String name) {
+            if (variant != null && !variant.equals(name)) {
+                throw new IllegalStateException("서비스 변형 충돌: " + variant + " vs " + name);
+            }
+            variant = name;
         }
     }
 }
