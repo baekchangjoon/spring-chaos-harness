@@ -154,4 +154,16 @@ class GapReportTest {
         String md = ReportRenderer.render(new CellStore(), Set.of(), Map.of(), Set.of(), META, Optional.of("원인 조사"));
         assertThat(md).endsWith("## 메모\n\n원인 조사\n");
     }
+
+    @Test
+    @DisplayName("변화 절의 기준선 표기는 기준선 셀의 runId·harnessSha 에서 가져온다")
+    void baselineLabelFromCells() {
+        Cell b = new Cell("baseline-2027-01-01", "toxiproxy", Wiring.PROXIED, Domain.DB, "petclinic", ScenarioId.S1,
+                "S1 down", Verdict.RED, false, false, "x", "unknown", "unknown", "abc9999", "t");
+        CellStore store = new CellStore();
+        store.merge(List.of(b));
+        String md = ReportRenderer.render(store, Set.of("petclinic"), Map.of(b.key(), b), Set.of(b.key()), META,
+                Optional.empty());
+        assertThat(md).contains("기준선 `baseline-2027-01-01`(abc9999) 대비");
+    }
 }

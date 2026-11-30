@@ -39,6 +39,7 @@ public final class ImageBuilder {
         if (!Files.isDirectory(src.dir())) {
             return new BuildResult(t.name(), BuildResult.Status.FAILED, "소스 디렉터리 없음: " + src.dir());
         }
+        Path tempCtx = null;
         try {
             GitState git = GitState.of(src.dir());
             List<String> argv = new ArrayList<>(List.of("docker", "build",
@@ -60,6 +61,7 @@ public final class ImageBuilder {
                 }
                 Path jar = findArtifact(src.dir(), src.artifact());
                 ctx = Files.createTempDirectory("chaos-img-");
+                tempCtx = ctx;
                 Files.copy(jar, ctx.resolve("app.jar"));
                 Files.copy(dockerfile, ctx.resolve("Dockerfile"));
             } else {
@@ -73,6 +75,19 @@ public final class ImageBuilder {
                     : new BuildResult(t.name(), BuildResult.Status.FAILED, "docker build 실패: " + tail(b.out()));
         } catch (RuntimeException | IOException e) {
             return new BuildResult(t.name(), BuildResult.Status.FAILED, e.getMessage());
+        } finally {
+            deleteRecursively(tempCtx);
+        }
+    }
+
+    private static void deleteRecursively(Path dir) {
+        if (dir == null) {
+            return;
+        }
+        try (Stream<Path> s = Files.walk(dir)) {
+            s.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        } catch (IOException e) {
+            System.err.println("임시 빌드 컨텍스트 삭제 실패: " + dir);
         }
     }
 

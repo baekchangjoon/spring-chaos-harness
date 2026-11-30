@@ -6,6 +6,8 @@ import static com.chaos.support.HttpProbe.probe;
 
 import com.chaos.config.KafkaChainConfig;
 import com.chaos.injector.FaultHandle;
+import com.chaos.injector.FaultInjector;
+import com.chaos.injector.RestoreFailedException;
 import com.chaos.injector.FaultKind;
 import com.chaos.injector.Verification;
 import com.chaos.injector.FaultSpec;
@@ -87,26 +89,56 @@ class KafkaChainScenarioTest {
                     "INVALID(소비 체인이 정상 동작하지 않아 K2 판정 불가)", img, rev, ctx));
             return out;
         }
+        // K2 도 ScenarioRunner 와 같은 주입 규칙을 따른다(N/S, 주입 실패, 미검증 표식, 원복 실패)
+        FaultInjector inj = stack.injector();
+        if (!inj.supported(Dependency.KAFKA).contains(FaultKind.DOWN_REFUSE)) {
+            out.add(ScenarioRunner.cell(unit, ScenarioId.K2, Verdict.NS, false, false,
+                    "N/S: " + inj.name() + " 은(는) DOWN_REFUSE 미지원", img, rev, ctx));
+            return out;
+        }
         long before = value(stack, kc);
-        boolean consumedWhileDown;
         long t0 = System.nanoTime();
-        FaultHandle h = stack.injector().inject(FaultSpec.down(Dependency.KAFKA));
-        long injectMs = (System.nanoTime() - t0) / 1_000_000;
-        Verification va = h.verifyActive();
+        FaultHandle h;
         try {
-            publish(stack, kc);
-            consumedWhileDown = await(stack, kc, before + 1, 15);
+            h = inj.inject(FaultSpec.down(Dependency.KAFKA));
+        } catch (RuntimeException e) {
+            out.add(ScenarioRunner.cell(unit, ScenarioId.K2, Verdict.INVALID, false, false,
+                    "INVALID(주입 실패: " + e.getMessage() + ")", img, rev, ctx));
+            return out;
+        }
+        long injectMs = (System.nanoTime() - t0) / 1_000_000;
+        Verification va = Verification.UNVERIFIED;
+        boolean consumedWhileDown = false;
+        boolean restored = true;
+        long recoverMs = 0;
+        try {
+            va = h.verifyActive();
+            if (va != Verification.INACTIVE) {
+                publish(stack, kc);
+                consumedWhileDown = await(stack, kc, before + 1, 15);
+            }
         } finally {
             long r0 = System.nanoTime();
-            h.close();
-            ScenarioRunner.recordInjection(ctx, stack.injector(), unit.target().name(), ScenarioId.K2,
-                    FaultKind.DOWN_REFUSE, injectMs, (System.nanoTime() - r0) / 1_000_000, va,
-                    stack.injector().verifyClean(Dependency.KAFKA), null);
+            try {
+                h.close();
+            } catch (RestoreFailedException e) {
+                restored = false;
+            }
+            recoverMs = (System.nanoTime() - r0) / 1_000_000;
+            ScenarioRunner.recordInjection(ctx, inj, unit.target().name(), ScenarioId.K2, FaultKind.DOWN_REFUSE,
+                    injectMs, recoverMs, va, restored ? inj.verifyClean(Dependency.KAFKA) : Verification.ACTIVE,
+                    restored ? null : "restore failed");
         }
-        boolean caughtUp = await(stack, kc, before + 1, 90);
+        if (va == Verification.INACTIVE) {
+            out.add(ScenarioRunner.cell(unit, ScenarioId.K2, Verdict.INVALID, false, false,
+                    "INVALID(주입 실패: verifyActive=INACTIVE)", img, rev, ctx));
+            return out;
+        }
+        boolean caughtUp = restored && await(stack, kc, before + 1, 90);
+        String mark = (va == Verification.UNVERIFIED ? " (주입 미검증)" : "") + (restored ? "" : " restore-failed");
         out.add(cell(unit, ScenarioId.K2, caughtUp, caughtUp && !consumedWhileDown,
-                caughtUp ? "장애 중 발행분을 복구 후 90s 내 따라잡음"
-                        : "복구 후 90s 내 미반영 — 이벤트 유실 가능(" + kc.jsonPath() + "=" + value(stack, kc) + ")",
+                (caughtUp ? "장애 중 발행분을 복구 후 90s 내 따라잡음"
+                        : "복구 후 90s 내 미반영 — 이벤트 유실 가능(" + kc.jsonPath() + "=" + value(stack, kc) + ")") + mark,
                 img, rev, ctx));
         return out;
     }

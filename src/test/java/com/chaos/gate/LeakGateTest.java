@@ -6,7 +6,7 @@ import static org.awaitility.Awaitility.await;
 import com.chaos.config.ConfigLoader;
 import com.chaos.config.HarnessConfig;
 import com.chaos.config.TargetConfig;
-import com.chaos.injector.Injectors;
+import com.chaos.injector.ToxiproxyInjector;
 import com.chaos.support.ChaosStack;
 import com.chaos.support.HarnessSelfTestTag;
 import java.time.Duration;
@@ -21,7 +21,7 @@ import org.testcontainers.DockerClientFactory;
 class LeakGateTest {
 
     @Test
-    @DisplayName("REQ-049: 스택 close 후 test-run 라벨 컨테이너·네트워크 잔존 0")
+    @DisplayName("REQ-049: 스택 close 후 test-run 라벨 컨테이너·네트워크·이미지 잔존 0")
     void noResidualContainers() {
         HarnessConfig cfg = ConfigLoader.loadDefault();
         TargetConfig t;
@@ -31,7 +31,7 @@ class LeakGateTest {
         } else {
             t = cfg.publicTargets().get(0);
         }
-        try (ChaosStack stack = ChaosStack.forTarget(t, Map.of(), Injectors.create("toxiproxy", cfg))) {
+        try (ChaosStack stack = ChaosStack.forTarget(t, Map.of(), new ToxiproxyInjector("toxiproxy"))) {
             stack.start();
             assertThat(containers()).isGreaterThan(0);
             assertThat(networks()).isGreaterThan(0);
@@ -39,6 +39,7 @@ class LeakGateTest {
         await().atMost(Duration.ofSeconds(15)).pollInterval(Duration.ofMillis(500)).untilAsserted(() -> {
             assertThat(containers()).as("컨테이너 잔존").isZero();
             assertThat(networks()).as("네트워크 잔존").isZero();
+            assertThat(images()).as("이미지 잔존").isZero();
         });
     }
 
@@ -48,6 +49,11 @@ class LeakGateTest {
 
     private static long containers() {
         return DockerClientFactory.instance().client().listContainersCmd().withShowAll(true)
+                .withLabelFilter(label()).exec().size();
+    }
+
+    private static long images() {
+        return DockerClientFactory.instance().client().listImagesCmd()
                 .withLabelFilter(label()).exec().size();
     }
 

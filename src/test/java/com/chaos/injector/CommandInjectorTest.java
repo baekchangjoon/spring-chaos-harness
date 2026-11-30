@@ -126,4 +126,21 @@ class CommandInjectorTest {
         assertThatThrownBy(() -> inj.inject(latency))
                 .isInstanceOf(UnsupportedFaultException.class);
     }
+
+    @Test
+    @DisplayName("REQ-031: inject 가 타임아웃이면 recover 를 best-effort 로 실행하고 verifyClean 이 그 장애를 기준으로 확인한다")
+    void injectTimeoutRunsRecoverAndTracksFault() throws Exception {
+        Path marker = tmp.resolve("recovered");
+        Path state = tmp.resolve("state");
+        Files.writeString(state, "true");
+        CommandInjector inj = injector(new FaultCommandConfig(
+                List.of("sh", "-c", "sleep 30"), List.of("sh", "-c", "touch " + marker + "; printf false > " + state),
+                List.of("cat", state.toString()), "true", 1));
+        FaultSpec spec = FaultSpec.blackhole(Dependency.DB);
+        assertThatThrownBy(() -> inj.inject(spec)).isInstanceOf(CommandTimeoutException.class);
+        assertThat(marker).exists();
+        assertThat(inj.verifyClean(Dependency.DB)).isEqualTo(Verification.INACTIVE);
+        Files.writeString(state, "true");
+        assertThat(inj.verifyClean(Dependency.DB)).as("타임아웃된 장애도 추적한다").isEqualTo(Verification.ACTIVE);
+    }
 }

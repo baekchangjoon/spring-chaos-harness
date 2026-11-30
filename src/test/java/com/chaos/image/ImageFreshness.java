@@ -30,8 +30,14 @@ public final class ImageFreshness {
             System.out.println("[freshness] " + t.name() + ": source 미지정/미존재로 점검 생략");
             return new Report(t.name(), List.of(), true);
         }
-        Map<String, String> labels = labels(t.image());
         List<String> reasons = new ArrayList<>();
+        Map<String, String> labels;
+        try {
+            labels = labels(t.image());
+        } catch (com.github.dockerjava.api.exception.NotFoundException e) {
+            reasons.add("이미지 없음: " + t.image() + " (buildImages 를 먼저 실행한다)");
+            return new Report(t.name(), reasons, false);
+        }
         String rev = labels.get(ImageBuilder.REVISION);
         if (rev == null) {
             reasons.add("라벨 없음(buildImages 로 빌드하지 않은 이미지)");
@@ -75,13 +81,10 @@ public final class ImageFreshness {
         return Boolean.parseBoolean(System.getProperty("chaos.strictImages", "false"));
     }
 
+    /** 이미지 라벨. 이미지가 없으면 NotFoundException, 그 밖의 Docker 오류는 그대로 던진다(오진 방지). */
     static Map<String, String> labels(String image) {
-        try {
-            Map<String, String> l = DockerClientFactory.instance().client().inspectImageCmd(image).exec()
-                    .getConfig().getLabels();
-            return l == null ? Map.of() : l;
-        } catch (RuntimeException e) {
-            return Map.of();
-        }
+        Map<String, String> l = DockerClientFactory.instance().client().inspectImageCmd(image).exec()
+                .getConfig().getLabels();
+        return l == null ? Map.of() : l;
     }
 }

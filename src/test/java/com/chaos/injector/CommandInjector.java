@@ -74,9 +74,22 @@ public class CommandInjector implements FaultInjector {
         FaultCommandConfig fc = cfg.faults().getOrDefault(spec.kind(), Optional.empty())
                 .orElseThrow(() -> new UnsupportedFaultException(name, spec.kind(), spec.dependency()));
         Map<String, String> vars = vars(spec);
-        Result r = run(Substitution.chaosVars(fc.inject(), vars), fc.timeoutSeconds());
+        Result r;
+        try {
+            r = run(Substitution.chaosVars(fc.inject(), vars), fc.timeoutSeconds());
+        } catch (RuntimeException e) {
+            // 타임아웃 등으로 중간에 끊긴 inject 는 일부 효과가 남았을 수 있다 — 추적하고 best-effort 원복
+            lastInjected.put(spec.dependency(), spec);
+            try {
+                run(Substitution.chaosVars(fc.recover(), vars), fc.timeoutSeconds());
+            } catch (RuntimeException ignored) {
+                // 원래 예외를 보고하는 것이 우선
+            }
+            throw e;
+        }
         lastOutputHead = r.head;
         if (r.exit != 0) {
+            lastInjected.put(spec.dependency(), spec);
             // 일부 효과가 남았을 수 있으므로 best-effort 원복(계획 Review Focus 4)
             try {
                 run(Substitution.chaosVars(fc.recover(), vars), fc.timeoutSeconds());

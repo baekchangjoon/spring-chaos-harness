@@ -53,11 +53,15 @@ def chaosSysProps = ['chaos.config': chaosConfig, 'chaos.root': projectDir.absol
                      'chaos.strictImages': (project.findProperty('chaos.strictImages') ?: 'false').toString()]
 
 // 누수 점검 범위(build/chaos/run-ids.txt)는 Gradle 빌드 1회마다 새로 시작한다(계획 개정 1 I13).
-gradle.taskGraph.whenReady { graph ->
-    if (graph.hasTask(':test') || graph.hasTask(':chaosReport')) {
-        def ids = file('build/chaos/run-ids.txt')
-        if (ids.exists()) {
-            ids.delete()
+// 실제로 실행될 때(doFirst)만 비운다 — 설정 오류로 test 가 시작도 못 하면 직전 실행의 범위를 지우지 않는다.
+def resetRunIds = { task ->
+    task.doFirst {
+        if (!project.ext.has('chaosRunIdsReset')) {
+            project.ext.chaosRunIdsReset = true
+            def ids = file('build/chaos/run-ids.txt')
+            if (ids.exists()) {
+                ids.delete()
+            }
         }
     }
 }
@@ -170,6 +174,7 @@ tasks.register('writeTaskNames') {
 
 // 기본 게이트: SelfTest + Precondition + Unit (ChaosScenario red-by-design 제외)
 test {
+    resetRunIds(delegate)
     dependsOn 'validateChaosConfig', 'writeTaskNames'
     finalizedBy 'verifyGateCoverage'
     systemProperties chaosSysProps
@@ -190,6 +195,7 @@ test {
 
 // 리포트 산출(non-gating): red-by-design 시나리오는 빌드를 실패시키지 않음
 tasks.register('chaosReport', Test) {
+    resetRunIds(delegate)
     dependsOn 'validateChaosConfig'
     finalizedBy 'renderReport'
     systemProperties chaosSysProps

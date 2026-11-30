@@ -1,6 +1,6 @@
 # spring-chaos-harness 1단계: 설정 파일 대상 정의 + 주입기 교체 구조 + 운영 정비 — 설계문서
 
-- 작성일: 2026-11-30 (개정 1: 외부 맥락 없는 빌더 점검 + 3벤더 리뷰 반영. 반영 내역은 부록 A / 개정 2: 결함 수정 범위 제거, 사용자 결정 / 개정 3: 요구사항명세 리뷰 역전파, 5.14)
+- 작성일: 2026-11-30 (개정 1: 외부 맥락 없는 빌더 점검 + 3벤더 리뷰 반영. 반영 내역은 부록 A / 개정 2: 결함 수정 범위 제거, 사용자 결정 / 개정 3: 요구사항명세 리뷰 역전파, 5.14 / 개정 4: 구현·리뷰 결과 역전파, 5.14-18~21)
 - 상태: 설계(brainstorming 산출물). 요구사항명세·구현 이전
 - 브랜치/worktree: `feat/config-injector-spi` / `<workspace>/spring-chaos-harness-wt-injector`
 - 기준 커밋: `f2e996b` (2026-08-10)
@@ -238,7 +238,8 @@ public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long>
 | S5 | recover | `DOWN_REFUSE` 후 close | DB/KAFKA/REDIS | — | 30초 내 baseline 복귀 |
 | S4 | pool-exhaust | `LATENCY(2000)` + 동시 15요청 | DB | — | 전부 응답 / 이상 = 최대 <15초 |
 | S6 | table-lock | jdbc-side(SPI 밖) | DB | `db.lockTable` | 유한 응답 / 이상 = 5xx |
-| K1/K2 | consume-chain / catch-up | `DOWN_REFUSE`(KAFKA) + 호스트 직접 발행 | KAFKA | `kafkaChain` | 기존과 같음 |
+| K1 | consume-chain | 주입 없음(소비 체인 정상 동작 확인) | KAFKA | `kafkaChain` | 기존과 같음 |
+| K2 | catch-up | `DOWN_REFUSE`(KAFKA) + 호스트 직접 발행 | KAFKA | `kafkaChain` | 기존과 같음 |
 | I1~I4 | freeze/kill/cpu/memory | docker-api(SPI 밖) | INSTANCE | — | 기존과 같음 |
 
 - 기본 runs에서 S1b는 생략한다. 위 루트 runs의 마지막 항목처럼 명시했을 때만 실행해 기존 셀 수를 유지한다.
@@ -400,6 +401,17 @@ public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long>
 14. **누수 점검 범위**: 각 JVM의 `RUN_ID`를 `build/chaos/run-ids.txt`에 덧붙인다. 스위트 종료 후 그 id 전부에 대해 `label=test-run=<id>` 필터로 컨테이너·네트워크·이미지 0건을 확인한다. CI 단계만 키 단독 필터를 허용한다(러너가 전용이므로).
 15. **`build-images.sh` 래퍼 호환**: 인자는 대상 이름(`auth-user`)이다. 옛 이름 `authuser`는 별칭으로 받는다. `PETCLINIC_DIR`는 `${env:PETCLINIC_DIR:-../spring-petclinic}`로 계속 지원한다.
 16. **`LeakGateTest` 대상**: 설정의 첫 `public` 대상이다. 없으면 첫 대상을 쓰고 경고를 남긴다.
+18. **INVALID 사유 목록(개정 4)**: 규칙표의 사유 외에 구현이 다음 사유를 남긴다. 모두 "판정하지 못했다"는 뜻이며 셀이 사라지지 않게 하려는 것이다.
+    - `INVALID(스택 기동 실패: <예외>)`: 실행 단위의 스택이 뜨지 않음. 그 단위의 계획 셀 전부.
+    - `INVALID(시나리오 실행 오류: <예외>)` / `INVALID(<ID> 실행 오류: <예외>)`: 시나리오 본문 예외. 기록되지 않은 계획 셀 전부(이미 측정한 셀은 유지).
+    - `INVALID(주입 후 오류: <메시지>)`: 주입 성공 뒤 확인·측정 단계 예외. 핸들은 원복하고 남은 시나리오는 `INVALID(선행 원복 실패)`.
+    - `INVALID(락 주입 오류: <예외>)`: S6 락 획득 실패.
+    - `INVALID(소비 체인이 정상 동작하지 않아 K2 판정 불가)`: K1이 red면 K2를 판정하지 않음.
+    - INSTANCE도 시나리오 경계에서 baseline에 복귀하지 못하면 남은 시나리오를 `INVALID(baseline 미복귀)`로 남긴다.
+19. **K1은 장애를 주입하지 않는다(개정 4)**: K1의 requiredFault는 없다. 저널 원복 확인과 N/S 검사 대상이 아니다. K2는 ScenarioRunner와 같은 주입 규칙(N/S, 주입 실패, 미검증 표식, 원복 실패)을 따르고 저널에 기록한다.
+20. **리포트 CI job 트리거(개정 4)**: `workflow_dispatch`는 기본 브랜치에 워크플로가 있어야 동작하므로, PR 라벨 `run-report`로도 실행한다(5.10 보완).
+21. **근거 형식(개정 4)**: `HttpProbe.Result.evidence`의 세 형태(응답형 `status=…`, 무응답형 `무한 hang…`, 연결 실패형 `연결 실패[…]`)를 모두 허용한다.
+
 17. **수용 테스트 표기 규약**: 자동 수용 테스트는 `@DisplayName`에 REQ-ID를 넣는다. 수동·CI 검증 REQ는 매트릭스에 증거(Actions run URL, 커밋 SHA, runId, 기록 문서 절)를 남긴다.
 
 ## 6. E2E / 수용 테스트 (외부 루프)

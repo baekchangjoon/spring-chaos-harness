@@ -129,8 +129,9 @@ public final class RunContext {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        RunMetaIo.write(dir(), new RunMeta(runId, root.relativize(cfg.file()).toString(), harnessSha(),
-                RunPlanner.skipped(cfg)));
+        List<String> skipped = RunPlanner.skipped(cfg);
+        skipped.forEach(s -> System.out.println("[chaos] 생략: " + s));
+        RunMetaIo.write(dir(), new RunMeta(runId, root.relativize(cfg.file()).toString(), harnessSha(), skipped));
     }
 
     static String git(String... args) {

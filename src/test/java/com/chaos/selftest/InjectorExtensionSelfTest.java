@@ -7,7 +7,7 @@ import com.chaos.config.ConfigLoader;
 import com.chaos.config.HarnessConfig;
 import com.chaos.config.TargetConfig;
 import com.chaos.config.Wiring;
-import com.chaos.injector.Injectors;
+import com.chaos.injector.ToxiproxyInjector;
 import com.chaos.support.ChaosStack;
 import com.chaos.support.Dependency;
 import com.chaos.support.HarnessSelfTestTag;
@@ -56,7 +56,7 @@ class InjectorExtensionSelfTest {
     void directWiringDb() {
         HarnessConfig cfg = ConfigLoader.loadDefault();
         try (ChaosStack stack = ChaosStack.forTarget(gateTarget(cfg), Map.of(Dependency.DB, Wiring.DIRECT),
-                Injectors.create("toxiproxy", cfg))) {
+                new ToxiproxyInjector("toxiproxy"))) {
             stack.start();
             assertThat(stack.context().wiring(Dependency.DB)).isEqualTo(Wiring.DIRECT);
             assertThat(Arrays.stream(env(stack.context().containerId("service")))
