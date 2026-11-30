@@ -375,7 +375,6 @@ public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long>
 
 ## 7. 빌더 재량
 - 클래스·패키지 이름, YAML 필드의 세부 이름(의미는 5.2 표로 고정), 내부 리팩터링 범위.
-- 강화 설정의 구체값(실측으로 조정하되, 부작용은 리포트로 확인).
 - 저널·리포트 Markdown의 세부 형식, `runId` 형식.
 - CI의 Docker API 버전 분기, 캐시 전략.
 
@@ -384,7 +383,6 @@ public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long>
 - **Toxiproxy 상시 경유가 비교를 오염**할 수 있다. 완화책으로 `directWiring`(DB·REDIS)과 셀의 `wiring` 열을 둔다. Kafka direct 배선은 2단계 과제다.
 - **HOST 주입(2단계 `tc` 등)의 잔존**은 컨테이너 라벨 기반 누수 게이트로 잡히지 않는다. 2단계에서 HOST 주입기용 원복 게이트(`verifyClean`의 호스트 측 구현과 스위트 종료 시 점검)가 필요하다.
 - **CI 시간**: 공개 게이트만으로 수 분이 걸리고, tainted를 포함하면 10분 이상이다. `chaosReport`는 수동 job으로 분리했다.
-- **강화본이 "정답"이라는 오해**: 타임아웃 값은 SLO에 따라 다르다. 문서에 명시한다.
 - **command 어댑터의 보안**: 설정 파일이 임의 명령을 실행한다. 신뢰 경계 안의 테스트 도구임을 README에 명시하고, argv 배열과 치환 화이트리스트로 위험을 줄인다.
 - **리뷰 공백**: 3벤더 리뷰 중 GPT 슬롯은 kiro 월 사용량 한도로 `gpt-oss-120b`로 대체됐고, 그 결과는 대부분 "미구현 = 결함"이라는 오판이라 기각했다. 실질 리뷰는 Claude Fable과 Gemini 4 Argon 두 벤더다.
 
