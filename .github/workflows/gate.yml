@@ -36,6 +36,8 @@ jobs:
           cache-dependency-path: spring-chaos-harness/*.gradle*
       - name: 이미지 빌드 + 게이트(strict 노후 점검)
         run: ./gradlew buildImages test -Pchaos.config=config/ci-public.yaml -Pchaos.strictImages=true
+      - name: 비교 설정 검증(2단계, REQ-100)
+        run: ./gradlew validateChaosConfig -Pchaos.config=config/compare-petclinic.yaml
       - name: 빌드 계약 검증
         run: scripts/verify-build-contracts.sh
       - name: 게이트가 docs 를 바꾸지 않음
