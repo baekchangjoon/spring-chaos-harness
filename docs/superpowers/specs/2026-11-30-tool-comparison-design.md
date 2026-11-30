@@ -74,7 +74,7 @@
 
 | 변경 | 내용 | 1단계 계약 영향 |
 |---|---|---|
-| injectionPoint 설정화 | command 주입기가 `injectionPoint`·`unit`을 설정에서 받는다(지금은 CONTAINER_RUNTIME 하드코딩) | 기존 command 설정에 두 필드 추가 필요(D-10과 같은 처리) |
+| injectionPoint 설정화 | command 주입기가 `injectionPoint`·`unit`·`verifyMode`를 설정에서 받는다(지금은 CONTAINER_RUNTIME 하드코딩). SPI에 `unit()`·`verifyMode()` 추가, Toxiproxy는 고정값 | 기존 command 설정에 두 필드 추가 필요(D-10과 같은 처리) |
 | 서비스 기여 | command 주입기가 `customize()`로 서비스 이미지 변형·env를 기여 | `StackSpec.serviceImageVariant(String)` 추가 |
 | 준비·정리 훅 | command 주입기에 `prepare`·`cleanup`(scope: stack|dependency) argv, `StackContext.dependencies()` 추가 | 저널에 `source=prepare|cleanup` 행(소요는 `injectMs` 재사용) |
 | 자체 검증 분리 | 서비스 변수를 쓰는 주입기는 infraOnly self-test 대신 서비스 스택 self-test(별도 태그)를 돈다 | **REQ-020 개정**: argv 허용 변수에 `service.port`·`stack.id` 추가, env 전용 컨텍스트(`target.profile`) 추가, "서비스 변수 금지"는 `selfTest: infra` 주입기에 한정(`service.container`·`service.port` 모두 검사). **REQ-024~026 개정**: infra self-test는 `selfTest: infra` 주입기만, FaultKind 7종(CALL_ERROR는 infra 대상 아님) |
@@ -159,7 +159,7 @@ injectors:
 - `selfTest: service` 주입기는 로드 단계의 infraOnly 변수 검사(`validateForInfraOnly`)에서 빠진다. `selfTest: infra`(기본)인 주입기는 지금처럼 `${chaos.service.*}`를 쓸 수 없다. 서비스 변수를 쓰면서 `selfTest: infra`면 로드 오류.
 - `service.imageVariant`: 그 주입기와 짝지어진 실행 단위의 대상이 해당 `variants`를 선언하지 않았으면 **로드 단계 오류**. `CommandInjector.customize()`가 `StackSpec.serviceImageVariant(name)`을 부르고, `ChaosStack`이 `target.variants`에서 이미지 이름을 해석한다. 주입기는 스택당 하나라 기여 충돌은 생기지 않는다.
 - `service.env`: 대상 `env`보다 뒤에 적용한다. 값에는 env 전용 치환 컨텍스트(`${chaos.target.profile}`만 허용)를 쓴다. `Substitution`에 세 번째 컨텍스트를 추가한다.
-- `prepare`: `onStackStarted`에서 실행한다. `scope: stack`이면 1회(허용 변수: `service.*`, `run.id`, `stack.id`), `scope: dependency`면 **스택이 가진 의존성(DB/REDIS/KAFKA)마다** 1회(그 의존성의 `vars(dep)` 전부 허용). 용도: `blade prepare jvm` attach(stack), ChaosBlade 사이드카 생성(dependency). 실패하면 그 실행 단위의 SPI 셀은 모두 `INVALID(준비 실패)`. 근거: 첫 주입 소요에 일회성 준비가 섞이면 주입 소요 비교가 오도된다(D-19).
+- `prepare`: `onStackStarted`에서 실행한다. 실패해도 예외를 던지지 않고 `prepareFailure()`로 보관하며 스택 기동은 계속된다(ScenarioRunner가 SPI 셀만 INVALID로, S0는 측정). `scope: stack`이면 1회(허용 변수: `service.*`, `run.id`, `stack.id`), `scope: dependency`면 **스택이 가진 의존성(DB/REDIS/KAFKA)마다** 1회(그 의존성의 `vars(dep)` 전부 허용). 용도: `blade prepare jvm` attach(stack), ChaosBlade 사이드카 생성(dependency). 실패하면 그 실행 단위의 SPI 셀은 모두 `INVALID(준비 실패)`. 근거: 첫 주입 소요에 일회성 준비가 섞이면 주입 소요 비교가 오도된다(D-19).
 - `cleanup`: `close()`에서 prepare와 같은 `scope` 규칙으로 실행한다(`dependency`면 스택의 의존성 전부). 타임아웃 `hookTimeoutSeconds`, 재시도 1회, 실패는 경고 로그와 저널 행으로 남기고 예외는 던지지 않는다.
 - prepare/cleanup 저널 행: `source=prepare|cleanup`, `kind=null`, `scenarioId=null`, `domain`=의존성 범위면 그 도메인, 소요는 `injectMs` 필드. `JournalSummary`와 `ReportVerifier`의 셀 매칭은 `source=report` 행만 쓴다.
 - **최종 정리 스윕(순서 고정)**: `ChaosStack.close()`는 ① 주입기 `close()`(cleanup) → ② 스택 컨테이너 ID 수집 → ③ Pumba tc 보조 컨테이너 스윕: `--filter ancestor=<tools.lock의 tc-image>` 중 `NetworkMode`가 ②의 ID(`container:<id>`)인 것만 → ④ `chaos.stack=<stackId>` 라벨 컨테이너 `docker rm -f` → ⑤ 서비스·의존성 close 순서다. `chaos.stack` 라벨은 어댑터가 띄우는 보조 컨테이너에만 단다. CTK 컨테이너(Testcontainers)는 `test-run`만 단다. 스윕은 이미 없는 컨테이너를 무시한다. 스윕 로직은 `HelperSweeper.sweep(stackId, stackContainerIds, tcImage)`로 분리해 테스트에서 이미지를 바꿔 넣을 수 있게 한다. JVM 강제 종료 대비로 `RunContext`가 shutdown hook에서 `test-run=<runId>` + `chaos.helper=true` 라벨 컨테이너를 제거한다. amd64 smoke에서는 Pumba가 tc 보조 컨테이너를 스스로 지웠다(③은 실패 경로 대비).
@@ -198,6 +198,7 @@ ChaosBlade tarball과 도구 이미지는 `scripts/fetch-tools.sh`가 받는다(
 - 이름: 기본 이미지 저장소 이름에 `-<variant>`(`chaos-petclinic-cm4sb:local`).
 - `buildImages`는 기본 이미지 다음에 변형을 만든다. 빌드 인자 `BASE_IMAGE`, 컨텍스트는 Dockerfile 디렉터리.
 - 출처 라벨: `ImageBuilder`가 기본 이미지의 `org.opencontainers.image.revision`·`chaos.dirty`·`chaos.ref`를 읽어 변형 빌드에 `--label`로 다시 단다(멀티스테이지 최종 스테이지는 라벨을 상속하지 않기 때문). 추가로 `chaos.variant=<name>`, `chaos.base.id=<기본 이미지 ID>`, `chaos.dockerfile.sha`(변형 Dockerfile).
+- 노후 검사 실행 지점: `ServicePreconditionTest`가 기본·변형 모두 검사하고, strict일 때 `serviceSelfTest`·`chaosReport`는 스택이 쓰는 서비스 이미지를 기동 전에 `enforce`한다(현재 `buildImages`는 노후 검사를 하지 않는다).
 - 노후 감지(`ImageFreshness`): 변형 이미지 없음 → 기존 "이미지 없음" 사유 재사용, Dockerfile sha 불일치 → 기존 사유 재사용, **`chaos.base.id` ≠ 현재 기본 이미지 ID → 새 사유 "기본 이미지 바뀜"** 1개 추가. `-Pchaos.strictImages`에서 실패.
 - `docker/petclinic-cm4sb/Dockerfile`: `FROM ${BASE_IMAGE}`, jar 4개(`chaos-monkey-spring-boot-4.0.0`, `spring-instrument-7.0.1`, `spring-boot-restclient-4.0.0`, `spring-boot-http-client-4.0.0`)를 Maven Central에서 `ADD --checksum=sha256:…`로 `/app/chaos-lib/`에, ENTRYPOINT를 `java -cp app.jar -Dloader.path=/app/chaos-lib org.springframework.boot.loader.launch.PropertiesLauncher`로.
 - `docker/petclinic-cbjvm/Dockerfile`: `FROM ${BASE_IMAGE} AS base` → `FROM eclipse-temurin:21-jdk@sha256:<tools.lock 고정>`, `WORKDIR /app`, `COPY --from=base /app/app.jar`, `ARG TARGETARCH`로 tarball URL과 sha256을 고른다(arm64/amd64 두 쌍을 Dockerfile에 고정, `RUN` 단계에서 `sha256sum -c`로 확인 — `ADD --checksum`은 인자별 분기가 어려워서). `/opt/chaosblade`에 풀고 `EXPOSE`·`ENTRYPOINT`를 다시 선언.

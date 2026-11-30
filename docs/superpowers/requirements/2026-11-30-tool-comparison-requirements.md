@@ -1,7 +1,7 @@
 # spring-chaos-harness 2단계(단독 호스트 장애주입 도구 실측 비교) 요구사항명세
 
 > 출처(design spec): [docs/superpowers/specs/2026-11-30-tool-comparison-design.md](../specs/2026-11-30-tool-comparison-design.md) (개정 3, 사용자 지시에 따라 자율 승인 — 결정 기록 D-A)
-> 개정 1(2026-11-30): 3벤더 리뷰(Claude Fable 21건, GPT 슬롯 대체 Claude Sonnet 17건) 반영. 처리 내역은 부록 A.
+> 개정 1(2026-11-30): 3벤더 리뷰(Claude Fable 21건, GPT 슬롯 대체 Claude Sonnet 17건, Gemini 4 Argon 부분 응답 4건 + Gemini 3.8 Flash 6건) 반영. 처리 내역은 부록 A.
 > 선행 명세: [2026-11-30 1단계 명세](2026-11-30-config-injector-requirements.md)(REQ-017~064). 이 문서는 **REQ-065부터** 정의한다. ID는 재사용하지 않는다.
 > 완료 정의(DoD): 커버리지 대상 요구사항(Must + 미연기 Should) 전부가 1개 이상의 통과 수용 테스트를 갖는다. "기존 REQ 개정"의 1단계 REQ도 개정된 수용기준으로 green이어야 한다. 문서의 Drive·Evernote 업로드는 DoD 절차 항목이다(REQ 아님).
 
@@ -21,11 +21,12 @@
 
 ### REQ-065 — command 주입기는 주입 지점·주입 단위·확인 방식을 설정에서 받는다
 - 유형: Functional / 우선순위: Must
-- 설명: `injectionPoint`(InjectionPoint enum), `unit`(문자열), `verifyMode`(`independent`|`self-reported`)는 command 주입기의 필수 필드다.
+- 설명: `injectionPoint`(InjectionPoint enum), `unit`(문자열), `verifyMode`(`independent`|`self-reported`)는 command 주입기의 필수 필드다. SPI `FaultInjector`에 `unit()`·`verifyMode()`를 추가하고, `ToxiproxyInjector`는 고정값(`TCP 스트림(프록시)`, `independent`)을 돌려준다.
 - 수용기준:
   - Given 세 필드를 가진 command 주입기, When 로드 후 `Injectors.create`, Then `injectionPoint()`가 설정값을 돌려주고, `InjectorMeta`에 unit·verifyMode가 기록되며, 그 주입기의 저널 행 `verifyMode`가 설정값이다.
   - Given 셋 중 하나가 빠진 command 주입기, When 로드, Then `injectors.<name>.<필드>` 경로를 담은 오류가 난다.
   - Given enum에 없는 `injectionPoint` 또는 `verifyMode` 값, Then 허용값을 담은 오류가 난다.
+  - Given `toxiproxy` 주입기, Then `unit()`=`TCP 스트림(프록시)`, `verifyMode()`=`independent`이고 저널 행에도 그대로 남는다.
 - 검증 레벨: unit
 
 ### REQ-066 — `CALL_ERROR` 장애 종류가 있고 command 주입기는 이를 명시해야 한다
@@ -51,7 +52,7 @@
   - Given 기본 이미지 `chaos-petclinic:local`과 변형 `cm4sb`, When `VariantImages.resolve`, Then `chaos-petclinic-cm4sb:local`이다(태그·레지스트리 포함 이름도 저장소 부분에만 붙는다).
   - Given 실행 단위의 대상이 그 변형을 선언하지 않은 설정, When 로드, Then `runs[i]`와 주입기 이름을 담은 오류가 난다.
   - Given `selfTestTarget` 대상이 변형을 선언하지 않았거나 그런 대상이 없는 설정, When 로드, Then `injectors.<name>.selfTestTarget` 경로 오류가 난다.
-  - Given 서비스 self-test 실행, Then 그 셀·기록의 서비스 이미지 ID가 변형 이미지의 ID다.
+  - Given 서비스 self-test 실행, Then 기동된 서비스 컨테이너의 이미지 ID가 변형 이미지 ID와 같다. And `compareReport`가 만든 그 주입기 셀의 `imageId`가 변형 이미지 ID다.
 - 검증 레벨: unit + integration(`ServiceInjectorSelfTest`)
 
 ### REQ-069 — `service.env`는 대상 env 뒤에 적용되고 `${chaos.target.profile}`만 치환한다
@@ -75,7 +76,8 @@
   - Given `scope: stack`, When 스택 기동, Then argv가 1회 실행되고 `source=prepare` 저널 행 1개(소요는 `injectMs`, `kind`·`scenarioId` null)가 남는다.
   - Given `scope: dependency`와 의존성 [DB], Then 1회. [DB, REDIS]면 2회(각 행의 `domain` 기록).
   - Given `scope: stack` 훅 argv에 `${chaos.dep.port}`, When 로드, Then 오류.
-  - Given prepare가 non-zero, When 리포트 실행, Then 그 단위의 SPI 시나리오 셀은 모두 `INVALID(준비 실패: …)`, S0 셀은 정상 측정되고, cleanup·스윕은 실행된다.
+  - 생명주기: `CommandInjector.onStackStarted`는 prepare 실패 시 예외를 던지지 않고 실패 사유를 `prepareFailure()`(Optional)로 보관한다. 스택 기동은 계속된다. `ScenarioRunner`는 시나리오마다 `env.injector().prepareFailure()`를 확인한다.
+  - Given prepareFailure가 있는 가짜 주입기, When `ScenarioRunner.run`, Then SPI 시나리오 셀은 모두 `INVALID(준비 실패: …)`이고 inject는 불리지 않으며, S0 셀은 정상 측정된다. When 스택 close, Then cleanup·스윕이 실행된다.
   - Given 자손 `sleep`을 남기는 prepare가 `hookTimeoutSeconds`(테스트 2초)를 넘김, Then 준비 실패로 처리되고 자손 프로세스가 5초 안에 사라진다.
 - 검증 레벨: unit
 
@@ -110,8 +112,9 @@
   - Given `report` 없는 설정, Then 셀 저장소 `docs/reports/gap-cells.json`, gap 리포트·저널 요약 렌더링 켜짐, 저널 사본 꺼짐(1단계 동작).
   - Given `report: {cellStore: docs/reports/compare-cells.json, gapReport: false, keepJournals: true}`, When `RenderReportCli`, Then 임시 디렉터리의 gap 리포트·저널 요약 파일 해시가 바뀌지 않는다. When `RunContext.finish`, Then 셀은 그 저장소에만 병합되고 저널이 `docs/reports/compare-journals/<runId>.jsonl`로 복사된다.
   - Given `gapReport: false` 설정, When `verifyReport`, Then 저널 요약 부재(`docs/injector-journal/<inj>.md`)는 위반이 아니다.
-  - Given 비교 셀 저장소 설정, When `verifyReport`, Then 비교 검사를 한다: ① 계획된 모든 셀 키가 이번 runId로 저장소에 있다 ② 셀과 attempts 어디에도 INVALID가 없다 ③ 반복 n인 SPI 셀(NS 제외)의 attempts 수 = n ④ CTK 실행 조건이 충족된 설정이면 `ctk-results.json`의 runId가 이번 실행이고 실험 3개가 있으며 모두 `residual: clean`. 하나라도 어기면 non-zero.
-- 검증 레벨: unit(`RenderReportCliTest`, `RunContextTest`, `ReportVerifierTest`) + E2E(REQ-094)
+  - Given 비교 셀 저장소 설정, When `verifyReport`, Then 비교 검사를 한다(범위는 **이번 runId의 계획 셀**, 저장소의 다른 실행 셀은 보지 않는다): ① 계획된 모든 셀 키가 이번 runId로 저장소에 있다 ② 그 셀과 attempts에 INVALID가 없다 ③ 반복 n인 SPI 셀(NS 제외)의 attempts 수 = n ④ `keepJournals: true`면 `docs/reports/compare-journals/<runId>.jsonl`이 있다 ⑤ CTK 실행 조건이 충족된 설정이면 `ctk-results.json`의 runId가 이번 실행이고 실험 3개가 있으며 모두 `residual: clean`. 하나라도 어기면 non-zero.
+  - And 실행 디렉터리의 meta.json에 `cellStore`가 기록되고, `verifyReport`·`renderReport`는 현재 설정의 `cellStore`와 같은 실행 디렉터리 중 최신 것만 고른다(비교 실행 뒤 루트 `renderReport`가 비교 실행을 집어 오지 않게).
+- 검증 레벨: unit(`RenderReportCliTest`, `RunContextTest`, `ReportVerifierTest`, `RunMetaIoTest`) + E2E(REQ-094)
 
 ### B. 시나리오
 
@@ -142,7 +145,7 @@
 ### REQ-079 — 반복 셀의 verdict는 "어느 시도든 RED면 RED, 아니면 최빈값"으로 집계된다
 - 유형: Functional / 우선순위: Must
 - 수용기준:
-  - Given 시도 [PASS, PASS, RED], Then RED. Given [PASS, INVALID, PASS], Then PASS. Given [PASS, INVALID], Then INVALID(동률 순서 INVALID → NA → PASS).
+  - Given [PASS, PASS, RED], Then RED. Given [PASS, INVALID, PASS], Then PASS. Given [PASS, INVALID], Then INVALID(동률 순서 INVALID → NS → NA → PASS, 설계 6.6과 같음).
   - And 셀의 minMet·idealMet·evidence는 집계 verdict와 같은 첫 시도에서, timestamp는 마지막 시도에서 온다.
   - Given 2번째 시도에서 원복 실패(abort), Then 3번째 시도는 돌지 않고 셀 attempts는 2개이며 단위의 남은 시나리오는 1단계 abort 규칙(`INVALID(선행 원복 실패)`)을 따른다.
   - Given gap 저장소 설정, Then 셀 JSON에 `attempts`·`flaky`가 없다(기존 셀 직렬화 불변). Given 비교 저장소 설정, Then 반복 1 셀도 attempts 1개를 갖는다(매트릭스 값의 출처).
@@ -180,7 +183,9 @@
 - 수용기준:
   - Given 변형의 `chaos.base.id` ≠ 현재 기본 이미지 ID, When 노후 검사, Then 사유 "기본 이미지 바뀜"으로 stale이고 strict에서 실패한다.
   - Given 변형 이미지 없음 또는 변형 Dockerfile sha 불일치, Then 기존 사유로 stale이다.
-- 검증 레벨: integration(`ImageFreshnessTest`, HarnessSelfTest)
+  - 실행 지점: `ServicePreconditionTest`는 대상의 기본 이미지와 선언된 모든 변형을 검사한다. `serviceSelfTest`·`chaosReport`(`compareReport` 포함)는 `-Pchaos.strictImages=true`면 스택이 실제로 쓰는 서비스 이미지(기본 또는 변형)를 `ChaosStack.start()` 전에 `ImageFreshness.enforce`로 검사한다. 비교 job은 세 태스크 모두에 strict를 넘긴다.
+  - Given stale 변형 + strict, When `serviceSelfTest`, Then 스택을 띄우지 않고 실패한다.
+- 검증 레벨: integration(`ImageFreshnessTest`, HarnessSelfTest) + unit(`StrictImageGateTest` — strict 속성 전달과 호출 지점)
 
 ### REQ-084 — 도구 버전·체크섬은 `scripts/tools.lock` 한 곳과 일치한다
 - 유형: Non-functional / 우선순위: Must
@@ -305,7 +310,7 @@
 ### REQ-099 — 비교 실행 후 누수가 0이다
 - 유형: Non-functional / 우선순위: Must
 - 수용기준:
-  - CI: Given 비교 job의 `serviceSelfTest` 직후와 `compareReport` 직후 각각, When `scripts/verify-no-leaks.sh --all-labels`, Then 라벨 컨테이너·네트워크 0개이고 새 `--tc-image` 검사(tools.lock의 Pumba tc 이미지 ancestor 컨테이너 0개)도 통과한다.
+  - CI: Given 비교 job의 `serviceSelfTest` 직후와 `compareReport` 직후 각각, When `scripts/verify-no-leaks.sh --all-labels --tc-image`, Then 라벨 컨테이너·네트워크 0개이고 새 `--tc-image` 검사(tools.lock의 Pumba tc 이미지 ancestor 컨테이너 0개)도 통과한다.
   - 로컬: Given 각 Gradle 호출 직후, When `scripts/verify-no-leaks.sh`(run-ids 범위), Then 0개. 로컬에서는 `--all-labels`·`--tc-image`를 쓰지 않는다(공유 호스트의 다른 세션 오탐 방지).
   - And `verify-no-leaks.sh --tc-image`의 양성·음성 대조가 빌드 계약에 있다.
 - 검증 레벨: E2E(CI·로컬 증거) + 빌드 계약
@@ -327,7 +332,7 @@
 
 ### REQ-104 — 새 게이트 테스트 클래스가 게이트 커버리지 목록에 등록된다
 - 유형: Non-functional / 우선순위: Must
-- 수용기준: Given build.gradle `gateExpectedClasses`, Then 이 명세의 `Unit`·`HarnessSelfTest` 테스트 클래스(정규화 이름) — `com.chaos.report.AttemptAggregationTest`, `com.chaos.report.ComparisonRendererTest`, `com.chaos.report.RenderReportCliTest`, `com.chaos.report.RunContextTest`, `com.chaos.support.StackVarsTest`, `com.chaos.support.VariantImagesTest`, `com.chaos.support.ServiceEnvTest`, `com.chaos.support.HelperSweepSelfTest`, `com.chaos.tools.ToolsLockTest`, `com.chaos.tools.AdapterScriptTest`, `com.chaos.ctk.CtkConditionsTest`, `com.chaos.ctk.CtkContainersTest`, `com.chaos.gate.WorkflowContractTest`, `com.chaos.injector.ToxiproxyInjectorTest`, `com.chaos.selftest.SelfTestEnumerationTest` — 가 모두 있고, `verifyGateCoverage`가 0건 실행을 실패로 본다.
+- 수용기준: Given build.gradle `gateExpectedClasses`, Then 이 명세의 `Unit`·`HarnessSelfTest` 테스트 클래스(정규화 이름) — `com.chaos.report.AttemptAggregationTest`, `com.chaos.report.ComparisonRendererTest`, `com.chaos.report.RenderReportCliTest`, `com.chaos.report.RunContextTest`, `com.chaos.support.StackVarsTest`, `com.chaos.support.VariantImagesTest`, `com.chaos.support.ServiceEnvTest`, `com.chaos.support.HelperSweepSelfTest`, `com.chaos.tools.ToolsLockTest`, `com.chaos.tools.AdapterScriptTest`, `com.chaos.ctk.CtkConditionsTest`, `com.chaos.ctk.CtkContainersTest`, `com.chaos.gate.WorkflowContractTest`, `com.chaos.injector.ToxiproxyInjectorTest`, `com.chaos.selftest.SelfTestEnumerationTest`, `com.chaos.report.RunMetaIoTest`, `com.chaos.image.StrictImageGateTest` — 가 모두 있고, `verifyGateCoverage`가 0건 실행을 실패로 본다.
 - 검증 레벨: 빌드 계약(`verifyGateCoverage` 통과)
 
 ### I. 문서
@@ -373,17 +378,17 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-065 | 주입 지점·단위·확인 방식 필수 | `HarnessConfigTest#commandInjectorRequiresPointUnitVerifyMode`, `CommandInjectorTest#injectionPointAndVerifyModeFromConfig` | unit | 🔴 planned |
+| REQ-065 | 주입 지점·단위·확인 방식 필수 | `HarnessConfigTest#commandInjectorRequiresPointUnitVerifyMode`, `CommandInjectorTest#injectionPointAndVerifyModeFromConfig`, `ToxiproxyInjectorTest#unitAndVerifyMode` | unit | 🔴 planned |
 | REQ-066 | CALL_ERROR 명시 의무 | `HarnessConfigTest#callErrorMustBeDeclared`, `ToxiproxyInjectorTest#callErrorUnsupported` | unit | 🔴 planned |
 | REQ-067 | selfTest 규칙·열거 | `HarnessConfigTest#serviceVarsOnlyForServiceSelfTest`, `SelfTestEnumerationTest#infraAndServiceSplit` | unit | 🔴 planned |
 | REQ-068 | 변형 이미지 해석·검증 | `VariantImagesTest#resolve`, `HarnessConfigTest#imageVariantMustExist`, `HarnessConfigTest#selfTestTargetMustExist`, `ServiceInjectorSelfTest`(이미지 ID) | unit+integration | 🔴 planned |
 | REQ-069 | service.env | `ServiceEnvTest#overridesTargetEnvAndSubstitutesProfile`, `HarnessConfigTest#serviceEnvRejectsArgvVars` | unit | 🔴 planned |
 | REQ-070 | 새 변수·스크립트 경로 | `StackVarsTest#servicePortAndStackId`, `CommandInjectorTest#relativeScriptResolvedAgainstRoot` | unit | 🔴 planned |
-| REQ-071 | prepare 훅 | `CommandInjectorTest#prepareScopes`, `HarnessConfigTest#hookScopeVars`, `ScenarioRunnerTest#prepareFailureInvalidatesSpiCells`, `CommandInjectorTest#prepareTimeoutKillsDescendants` | unit | 🔴 planned |
+| REQ-071 | prepare 훅 | `CommandInjectorTest#prepareFailureRecordedNotThrown`, `CommandInjectorTest#prepareScopes`, `HarnessConfigTest#hookScopeVars`, `ScenarioRunnerTest#prepareFailureInvalidatesSpiCells`, `CommandInjectorTest#prepareTimeoutKillsDescendants` | unit | 🔴 planned |
 | REQ-072 | cleanup 훅 | `CommandInjectorTest#cleanupPerDependencyRetriesNeverThrows` | unit | 🔴 planned |
 | REQ-073 | 종료 스윕 | `HelperSweepSelfTest#byStackLabel`, `#tcImageByNetworkMode`, `#shutdownCleanup`, `ServiceInjectorSelfTest`(보조 컨테이너 라벨) | integration | 🔴 planned |
 | REQ-074 | repeat 설정 | `RunPlannerTest#repeatPerScenarioMergedByMax`, `HarnessConfigTest#repeatValidation` | unit | 🔴 planned |
-| REQ-075 | report 설정·비교 검사 | `RunContextTest#reportConfigSelectsStoreAndCopiesJournal`, `RenderReportCliTest#gapReportFalseWritesNothing`, `ReportVerifierTest#journalSummaryNotRequiredWhenGapReportOff`, `ReportVerifierTest#compareChecks` | unit | 🔴 planned |
+| REQ-075 | report 설정·비교 검사 | `RunContextTest#reportConfigSelectsStoreAndCopiesJournal`, `RenderReportCliTest#gapReportFalseWritesNothing`, `ReportVerifierTest#journalSummaryNotRequiredWhenGapReportOff`, `ReportVerifierTest#compareChecksScopedToRun`, `RunMetaIoTest#latestRunDirMatchesCellStore` | unit | 🔴 planned |
 | REQ-076 | S7 | `ScenarioJudgeTest#s7`, `ScenarioRunnerTest#s7CallError`, `ReportVerifierTest#httpEvidenceIncludesS0S7` | unit | 🔴 planned |
 | REQ-077 | S0 | `ScenarioRunnerTest#s0NoInjection` | unit | 🔴 planned |
 | REQ-078 | S0·S7 기본 제외 | `RunPlannerTest#defaultsExcludeS0S7`, `RunPlannerTest#rootConfigReproducesBaselineScope` | unit | 🔴 planned |
@@ -391,7 +396,7 @@
 | REQ-080 | flaky·boundary | `AttemptAggregationTest#flaky`, `#boundaryThresholds` | unit | 🔴 planned |
 | REQ-081 | 저널 키·불변식 | `ScenarioRunnerTest#repeatWritesOneRowPerAttempt`, `ReportVerifierTest#journalMatchesFullCellKeyAndAttempts`, `JournalTest#summaryCountsReportRowsOnly` | unit | 🔴 planned |
 | REQ-082 | 변형 빌드·라벨 | `ImageBuilderTest#variantBuildRelabels`, 로컬 `docker inspect` 증거 | unit+integration | 🔴 planned |
-| REQ-083 | 변형 stale | `ImageFreshnessTest#variantStaleWhenBaseChanged` | integration | 🔴 planned |
+| REQ-083 | 변형 stale·검사 지점 | `ImageFreshnessTest#variantStaleWhenBaseChanged`, `StrictImageGateTest#strictPropagatedAndEnforcedBeforeStart` | integration+unit | 🔴 planned |
 | REQ-084 | tools.lock 정합 | `ToolsLockTest#allPinsMatchLock` | unit | 🔴 planned |
 | REQ-085 | fetchTools | `verify-build-contracts.sh`(fetch-tools 오프라인 단계), 비교 job 로그 | integration+E2E | 🔴 planned |
 | REQ-086 | 서비스 self-test 계약 | `ServiceInjectorSelfTest`, `verify-build-contracts.sh`(태그 제외 단계) | integration | 🔴 planned |
@@ -449,3 +454,12 @@ Coverage: 0/41 green (0%) — target 100% (대상: Must 39 + 미연기 Should 2[
 | Sonnet I13 — 스크립트 로직 단위 테스트 | 반영: `AdapterScriptTest`(WireMock, 가짜 docker) |
 | Sonnet I16 — 경계값 | 반영: REQ-080 |
 | Sonnet I17 — verifyReport 저장소 단위 테스트 | 반영: REQ-075 매트릭스 |
+| Argon I1 — 저널 요약 검사·실행 디렉터리 선택 혼선 | 반영: REQ-075(요약 검사 생략, 사본 존재 검사, meta.json의 cellStore로 실행 디렉터리 선택) |
+| Argon I2 — CTK 실패 신호 | 반영: REQ-075 ⑤, REQ-097 |
+| Argon I3 — strict 노후 검사가 buildImages·compare job에서 실행되지 않음 | 반영: REQ-083 실행 지점(`ServicePreconditionTest` 변형 포함, 스택 기동 전 enforce), 비교 job 세 태스크에 strict |
+| Argon I4, Flash I1 — prepare 실패 생명주기 | 반영: `prepareFailure()` 보관, ScenarioRunner가 SPI만 INVALID(REQ-071) |
+| Flash I2 — toxiproxy의 unit·verifyMode | 반영: SPI 기본 메서드, Toxiproxy 고정값(REQ-065) |
+| Flash I3 — self-test는 셀을 만들지 않음 | 반영: REQ-068 기준 분리 |
+| Flash I4 — 동률 순서 NS 누락 | 반영: REQ-079 |
+| Flash I5 — 비교 검사 범위 | 반영: 이번 runId 계획 셀로 한정(REQ-075) |
+| Flash I6 — 누수 명령 불일치 | 반영: REQ-099 명령 통일 |
