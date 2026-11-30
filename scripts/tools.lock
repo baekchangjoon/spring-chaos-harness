@@ -1,0 +1,16 @@
+# 2단계 도구 버전·체크섬 고정(설계 3장, REQ-084). 이 파일이 유일한 출처다 — Dockerfile·스크립트의 값은 ToolsLockTest 가 대조한다.
+# 출처: ChaosBlade GitHub release checksums.txt, Maven Central(.sha1 대조 후 sha256 계산), docker buildx imagetools inspect.
+# 2026-11-30 수집.
+netshoot.image=nicolaka/netshoot:v0.13@sha256:a20c2531bf35436ed3766cd6cfe89d352b050ccc4d7005ce6400adf97503da1b
+pumba.image=gaiaadm/pumba:1.6.0@sha256:658dc40a84ac9fbf8d3d291b3d8db610ed83cf682ab1cd65a12347bfc7770501
+pumba.tcImage=ghcr.io/alexei-led/pumba-alpine-nettools:latest@sha256:02a82ce2d64796dbf08fd1277c223eae5b9c9610337ddcb8417da01038cb43a6
+curl.image=curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
+ctk.image=chaostoolkit/chaostoolkit:1.21.4@sha256:ff1427c09b029e82796e430d9bf6e127f992da247a27175d64eb1193149e86fe
+temurin.jdk.image=eclipse-temurin:21-jdk@sha256:8ad118b146aa92da815b576441acd6b42b38236797ad0b6edc8c200b85bb0734
+chaosblade.version=1.8.2
+chaosblade.linux_arm64.sha256=ea330a5f4cd6e2b3be822123aa18cf4069cdf694c74463ec61ba0eb472cef3fd
+chaosblade.linux_amd64.sha256=6416d9165d0745a78ebdd85d8e5774c074e7c03a8b67dbf5859c6de1baaaf09a
+cm4sb.jar.sha256=ff2688a052f0c14a1d1c26bc8803bae173f87f97e7f57f96bed23b2cbd343531
+spring-instrument.jar.sha256=4a93d46d1007e39c9f39365fd6e369382c0013b21009b4b1360d0c01abfc98ac
+spring-boot-restclient.jar.sha256=c8d8cde9fdc1f10fb614509da361ffecb1a84d664f5600affbd60d42ce1be610
+spring-boot-http-client.jar.sha256=416707634ed732cedc295f91935d7adeee1a4d351724fab6913683ae011d1dab

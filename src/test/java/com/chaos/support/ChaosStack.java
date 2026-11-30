@@ -76,9 +76,9 @@ public class ChaosStack implements AutoCloseable {
     private boolean strictImages = com.chaos.image.ImageFreshness.strictFromSystem();
     private com.chaos.image.StrictImageGate.Freshness freshness; // null = 실제 검사
 
-    /** Pumba 가 대상 netns 에 띄우는 tc 보조 이미지(스윕 대상, REQ-073). Task 9 에서 tools.lock 조회로 바뀐다. */
-    static String pumbaTcImage() {
-        return "ghcr.io/alexei-led/pumba-alpine-nettools";
+    /** Pumba 가 대상 netns 에 띄우는 tc 보조 이미지(스윕 대상, REQ-073). tools.lock 이 출처다. */
+    public static String pumbaTcImage() {
+        return com.chaos.tools.ToolsLock.pumbaTcImage(ConfigLoader.rootDir());
     }
 
     private ChaosStack(TargetConfig target, DbKind dbKind, String schema, Map<Dependency, Wiring> wiring,

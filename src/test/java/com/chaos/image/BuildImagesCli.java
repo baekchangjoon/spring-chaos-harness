@@ -39,6 +39,14 @@ public final class BuildImagesCli {
             System.out.println(r.status() + "  " + t.name() + " — " + r.message());
             if (r.status() == ImageBuilder.BuildResult.Status.FAILED) {
                 failed.add(t.name());
+            } else if (r.status() == ImageBuilder.BuildResult.Status.OK) {
+                // 변형 이미지는 기본 이미지를 새로 만든 뒤에만 다시 만든다(REQ-082)
+                for (ImageBuilder.BuildResult vr : ImageBuilder.buildVariants(t, cfg.root())) {
+                    System.out.println(vr.status() + "  " + vr.target() + " — " + vr.message());
+                    if (vr.status() == ImageBuilder.BuildResult.Status.FAILED) {
+                        failed.add(vr.target());
+                    }
+                }
             }
         }
         if (!failed.isEmpty()) {
