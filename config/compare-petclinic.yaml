@@ -1,0 +1,217 @@
+# 2단계 비교 설정(설계 6.9) — petclinic DB × 비교 주입기 7종 × S0·S1·S1b·S2·S3·S4·S5·S7.
+# 결과는 비교 셀 저장소(docs/reports/compare-cells.json)에만 쌓이고 gap 리포트·기준선은 건드리지 않는다.
+# 실행: ./gradlew fetchTools buildImages serviceSelfTest compareReport -Pchaos.config=config/compare-petclinic.yaml
+# 이 파일의 command 주입기는 임의 명령을 실행한다 — 신뢰 경계 안에서만 쓴다(README 참고).
+version: 1
+report: { cellStore: docs/reports/compare-cells.json, gapReport: false, keepJournals: true }
+
+targets:
+  - name: petclinic
+    image: chaos-petclinic:local
+    port: 8080
+    profile: mysql
+    health: /actuator/health
+    baseline: /owners?lastName=
+    stimulus: /owners?lastName=
+    db: { kind: mysql, schema: petclinic, lockTable: owners }
+    source:
+      dir: "${env:PETCLINIC_DIR:-../spring-petclinic}"
+      build: dockerfile:docker/petclinic/Dockerfile
+      jarBuild: "./mvnw -q -DskipTests package"
+      artifact: "target/spring-petclinic-*.jar"
+    visibility: public
+    variants:
+      cm4sb: { dockerfile: docker/petclinic-cm4sb/Dockerfile }
+      cbjvm: { dockerfile: docker/petclinic-cbjvm/Dockerfile }
+
+injectors:
+  toxiproxy: { type: toxiproxy }
+  docker-pause:
+    type: command
+    injectionPoint: CONTAINER_RUNTIME
+    unit: "컨테이너 전체 정지(docker pause)"
+    verifyMode: independent
+    tool: "docker CLI(pause)"
+    toolVersion: "Docker Engine"
+    faults:
+      DOWN_BLACKHOLE:
+        inject: [docker, pause, "${chaos.dep.container}"]
+        recover: [docker, unpause, "${chaos.dep.container}"]
+        verify: [docker, inspect, -f, "{{.State.Paused}}", "${chaos.dep.container}"]
+        verifyExpect: "true"
+      DOWN_REFUSE: unsupported
+      LATENCY: unsupported
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
+  netem:
+    type: command
+    injectionPoint: CONTAINER_NETNS
+    unit: "패킷 — 지연은 의존성 인터페이스 전체 egress, 거부·차단은 의존성 포트 수신(iptables). REFUSE 와 RESET 은 같은 규칙"
+    verifyMode: independent
+    selfTest: service
+    tool: "tc/iptables (netshoot)"
+    toolVersion: "netshoot v0.13"
+    faults:
+      DOWN_REFUSE:
+        inject: [scripts/injectors/netem.sh, refuse, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        recover: [scripts/injectors/netem.sh, recover, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/netem.sh, status, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", refuse]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 30
+      DOWN_BLACKHOLE:
+        inject: [scripts/injectors/netem.sh, blackhole, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        recover: [scripts/injectors/netem.sh, recover, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/netem.sh, status, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", blackhole]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 30
+      LATENCY:
+        inject: [scripts/injectors/netem.sh, latency, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", "${chaos.fault.ms}"]
+        recover: [scripts/injectors/netem.sh, recover, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/netem.sh, status, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", latency]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 30
+      RESET:
+        inject: [scripts/injectors/netem.sh, reset, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        recover: [scripts/injectors/netem.sh, recover, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/netem.sh, status, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", reset]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 30
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
+  pumba:
+    type: command
+    injectionPoint: CONTAINER_NETNS
+    unit: "패킷(netem) — 의존성 인터페이스 전체 egress, 블랙홀은 loss 100%"
+    verifyMode: independent
+    selfTest: service
+    tool: "Pumba"
+    toolVersion: "1.6.0"
+    faults:
+      DOWN_REFUSE: unsupported
+      DOWN_BLACKHOLE:
+        inject: [scripts/injectors/pumba.sh, blackhole, "${chaos.dep.container}", "${chaos.run.id}", "${chaos.stack.id}"]
+        recover: [scripts/injectors/pumba.sh, recover, "${chaos.dep.container}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/pumba.sh, status, "${chaos.dep.container}", "${chaos.run.id}", "${chaos.stack.id}", blackhole]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      LATENCY:
+        inject: [scripts/injectors/pumba.sh, latency, "${chaos.dep.container}", "${chaos.run.id}", "${chaos.stack.id}", "${chaos.fault.ms}"]
+        recover: [scripts/injectors/pumba.sh, recover, "${chaos.dep.container}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/pumba.sh, status, "${chaos.dep.container}", "${chaos.run.id}", "${chaos.stack.id}", latency]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
+  chaosblade-net:
+    type: command
+    injectionPoint: CONTAINER_NETNS
+    unit: "패킷 — 지연은 의존성 포트 출발(--local-port), 차단은 의존성 포트 도착(drop)"
+    verifyMode: independent
+    selfTest: service
+    tool: "ChaosBlade network"
+    toolVersion: "1.8.2"
+    prepare: { scope: dependency, argv: [scripts/injectors/chaosblade-net.sh, prepare, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"] }
+    cleanup: { scope: dependency, argv: [scripts/injectors/chaosblade-net.sh, cleanup, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"] }
+    faults:
+      DOWN_REFUSE: unsupported
+      DOWN_BLACKHOLE:
+        inject: [scripts/injectors/chaosblade-net.sh, blackhole, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        recover: [scripts/injectors/chaosblade-net.sh, recover, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/chaosblade-net.sh, status, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", blackhole]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      LATENCY:
+        inject: [scripts/injectors/chaosblade-net.sh, latency, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", "${chaos.fault.ms}"]
+        recover: [scripts/injectors/chaosblade-net.sh, recover, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/chaosblade-net.sh, status, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", latency]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
+  chaosblade-jvm:
+    type: command
+    injectionPoint: IN_PROCESS
+    unit: "JDBC 메서드 호출(ClientPreparedStatement.executeQuery); CALL_ERROR=SQLTransientConnectionException"
+    verifyMode: self-reported
+    selfTest: service
+    tool: "ChaosBlade JVM"
+    toolVersion: "1.8.2"
+    service: { imageVariant: cbjvm }
+    prepare: { scope: stack, argv: [scripts/injectors/chaosblade-jvm.sh, prepare, "${chaos.service.container}"] }
+    faults:
+      DOWN_REFUSE: unsupported
+      DOWN_BLACKHOLE: unsupported
+      LATENCY:
+        inject: [scripts/injectors/chaosblade-jvm.sh, latency, "${chaos.service.container}", "${chaos.fault.ms}"]
+        recover: [scripts/injectors/chaosblade-jvm.sh, recover, "${chaos.service.container}"]
+        verify: [scripts/injectors/chaosblade-jvm.sh, status, "${chaos.service.container}", latency]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR:
+        inject: [scripts/injectors/chaosblade-jvm.sh, error, "${chaos.service.container}"]
+        recover: [scripts/injectors/chaosblade-jvm.sh, recover, "${chaos.service.container}"]
+        verify: [scripts/injectors/chaosblade-jvm.sh, status, "${chaos.service.container}", error]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+  cm4sb:
+    type: command
+    injectionPoint: IN_PROCESS
+    unit: "Spring @Repository 메서드 호출; CALL_ERROR=DataAccessResourceFailureException"
+    verifyMode: self-reported
+    selfTest: service
+    tool: "Chaos Monkey for Spring Boot"
+    toolVersion: "4.0.0"
+    service:
+      imageVariant: cm4sb
+      env:
+        SPRING_PROFILES_ACTIVE: "${chaos.target.profile},chaos-monkey"
+        CHAOS_MONKEY_ENABLED: "false"
+        MANAGEMENT_ENDPOINT_CHAOSMONKEY_ENABLED: "true"
+        MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,chaosmonkey"
+        CHAOS_MONKEY_WATCHER_REPOSITORY: "true"
+    faults:
+      DOWN_REFUSE: unsupported
+      DOWN_BLACKHOLE: unsupported
+      LATENCY:
+        inject: [scripts/injectors/cm4sb.sh, latency, "${chaos.service.container}", "${chaos.service.port}", "${chaos.fault.ms}"]
+        recover: [scripts/injectors/cm4sb.sh, recover, "${chaos.service.container}", "${chaos.service.port}"]
+        verify: [scripts/injectors/cm4sb.sh, status, "${chaos.service.container}", "${chaos.service.port}", latency, "${chaos.fault.ms}"]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR:
+        inject: [scripts/injectors/cm4sb.sh, error, "${chaos.service.container}", "${chaos.service.port}"]
+        recover: [scripts/injectors/cm4sb.sh, recover, "${chaos.service.container}", "${chaos.service.port}"]
+        verify: [scripts/injectors/cm4sb.sh, status, "${chaos.service.container}", "${chaos.service.port}", error]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+
+runs:
+  - { targets: [petclinic], injectors: [toxiproxy, docker-pause], domains: [DB],
+      scenarios: [S0, S1, S1b, S2, S3, S4, S5, S7], repeat: { S1b: 3, S2: 3, S4: 3 } }
+  - { targets: [petclinic], injectors: [netem, pumba, chaosblade-net, chaosblade-jvm, cm4sb], domains: [DB],
+      scenarios: [S0, S1, S1b, S2, S3, S4, S5, S7], repeat: { S1b: 3, S2: 3, S4: 3 }, wiring: { DB: direct } }

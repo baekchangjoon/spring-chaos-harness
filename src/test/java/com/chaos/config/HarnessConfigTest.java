@@ -434,4 +434,14 @@ class HarnessConfigTest {
         assertThat(r.isCompare()).isTrue();
         assertThat(fail("report: { foo: 1 }\n" + VALID).yamlPath()).isEqualTo("report.foo");
     }
+
+    @Test
+    @DisplayName("REQ-065: command 주입기는 선택 필드 tool·toolVersion 을 받는다(비교 매트릭스 표 1)")
+    void toolAndVersionOptional() throws IOException {
+        var c = (CommandInjectorConfig) load(withInjector(DOCKER_PAUSE.replace("verifyMode: independent",
+                "verifyMode: independent\n    tool: \"docker CLI\"\n    toolVersion: \"29\""))).injectors().get("docker-pause");
+        assertThat(c.tool()).isEqualTo("docker CLI");
+        assertThat(c.toolVersion()).isEqualTo("29");
+        assertThat(((CommandInjectorConfig) load(withInjector(DOCKER_PAUSE)).injectors().get("docker-pause")).tool()).isNull();
+    }
 }

@@ -254,7 +254,7 @@ public final class ConfigLoader {
             }
             case "command" -> {
                 keys(n, p, "type", "faults", "injectionPoint", "unit", "verifyMode", "selfTest", "selfTestTarget",
-                        "hookTimeoutSeconds", "service", "prepare", "cleanup");
+                        "hookTimeoutSeconds", "service", "prepare", "cleanup", "tool", "toolVersion");
                 InjectionPoint point = enumOf(InjectionPoint.class, reqText(n, p, "injectionPoint"),
                         p + ".injectionPoint", Map.of());
                 String unit = reqText(n, p, "unit");
@@ -314,7 +314,8 @@ public final class ConfigLoader {
                 }
                 return new CommandInjectorConfig(Map.copyOf(faults), point, unit, vm, st,
                         optText(n, p, "selfTestTarget", null),
-                        optInt(n, p, "hookTimeoutSeconds", CommandInjectorConfig.DEFAULT_HOOK_TIMEOUT), svc, prepare, cleanup);
+                        optInt(n, p, "hookTimeoutSeconds", CommandInjectorConfig.DEFAULT_HOOK_TIMEOUT), svc, prepare, cleanup,
+                        optText(n, p, "tool", null), optText(n, p, "toolVersion", null));
             }
             default -> throw err(p + ".type", "toxiproxy 또는 command 여야 한다: " + type);
         }

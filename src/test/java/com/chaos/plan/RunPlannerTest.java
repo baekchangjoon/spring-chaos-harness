@@ -193,4 +193,31 @@ class RunPlannerTest {
         assertThat(RunPlanner.cells(root())).extracting(PlannedCell::scenario)
                 .doesNotContain(ScenarioId.S0, ScenarioId.S7);
     }
+
+    @Test
+    @DisplayName("REQ-093: 비교 설정 계획은 56셀이고 예상 NS 는 설계 6.1 표의 24키다")
+    void compareConfigPlans56CellsWithExpectedNs() {
+        HarnessConfig cfg = ConfigLoader.load(ROOT.resolve("config/compare-petclinic.yaml"), Map.of(), ROOT);
+        List<PlannedCell> cells = RunPlanner.cells(cfg);
+        assertThat(cells).hasSize(56);
+        Set<String> ns = new HashSet<>();
+        for (PlannedCell pc : cells) {
+            var need = pc.scenario().requiredFault();
+            if (need.isPresent() && !com.chaos.injector.Injectors.create(pc.injector(), cfg)
+                    .supported(com.chaos.support.Dependency.DB).contains(need.get())) {
+                ns.add(pc.injector() + "|" + pc.scenario().id());
+            }
+        }
+        Set<String> expected = new HashSet<>();
+        Map<String, List<String>> table = Map.of(
+                "toxiproxy", List.of("S7"), "netem", List.of("S7"),
+                "pumba", List.of("S1", "S3", "S5", "S7"), "chaosblade-net", List.of("S1", "S3", "S5", "S7"),
+                "chaosblade-jvm", List.of("S1", "S1b", "S3", "S5"), "cm4sb", List.of("S1", "S1b", "S3", "S5"),
+                "docker-pause", List.of("S1", "S2", "S3", "S4", "S5", "S7"));
+        table.forEach((inj, ss) -> ss.forEach(s -> expected.add(inj + "|" + s)));
+        assertThat(expected).hasSize(24);
+        assertThat(ns).isEqualTo(expected);
+        assertThat(cells).filteredOn(c -> !c.injector().equals("toxiproxy") && !c.injector().equals("docker-pause"))
+                .allMatch(c -> c.wiring() == com.chaos.config.Wiring.DIRECT);
+    }
 }

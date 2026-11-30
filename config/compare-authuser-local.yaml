@@ -1,0 +1,128 @@
+# 2단계 로컬 비교 설정(설계 6.9, REQ-103 Could) — auth-user(MySQL, Redis)에서 네트워크 계층 도구 교차 확인.
+# 비공개 대상(tainted 소스 필요)이라 CI 에서는 돌지 않는다. 결과는 같은 비교 셀 저장소에 쌓인다.
+# 실행: ./gradlew fetchTools buildImages serviceSelfTest compareReport -Pchaos.config=config/compare-authuser-local.yaml
+version: 1
+report: { cellStore: docs/reports/compare-cells.json, gapReport: false, keepJournals: true }
+
+targets:
+  - name: auth-user
+    image: chaos-authuser:local
+    port: 8081
+    profile: docker
+    health: /actuator/health
+    baseline: /actuator/health
+    stimulus: /actuator/health
+    db: { kind: mysql, schema: authuser }
+    dependencies:
+      redis: { hostEnv: SPRING_DATA_REDIS_HOST, portEnv: SPRING_DATA_REDIS_PORT }
+    source: { dir: ../tainted-spring-auth-user, build: docker-build }
+    visibility: private
+
+injectors:
+  toxiproxy: { type: toxiproxy }
+  netem:
+    type: command
+    injectionPoint: CONTAINER_NETNS
+    unit: "패킷 — 지연은 의존성 인터페이스 전체 egress, 거부·차단은 의존성 포트 수신(iptables). REFUSE 와 RESET 은 같은 규칙"
+    verifyMode: independent
+    selfTest: service
+    selfTestTarget: auth-user
+    tool: "tc/iptables (netshoot)"
+    toolVersion: "netshoot v0.13"
+    faults:
+      DOWN_REFUSE:
+        inject: [scripts/injectors/netem.sh, refuse, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        recover: [scripts/injectors/netem.sh, recover, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/netem.sh, status, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", refuse]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 30
+      DOWN_BLACKHOLE:
+        inject: [scripts/injectors/netem.sh, blackhole, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        recover: [scripts/injectors/netem.sh, recover, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/netem.sh, status, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", blackhole]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 30
+      LATENCY:
+        inject: [scripts/injectors/netem.sh, latency, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", "${chaos.fault.ms}"]
+        recover: [scripts/injectors/netem.sh, recover, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/netem.sh, status, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", latency]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 30
+      RESET:
+        inject: [scripts/injectors/netem.sh, reset, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        recover: [scripts/injectors/netem.sh, recover, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/netem.sh, status, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", reset]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 30
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
+  pumba:
+    type: command
+    injectionPoint: CONTAINER_NETNS
+    unit: "패킷(netem) — 의존성 인터페이스 전체 egress, 블랙홀은 loss 100%"
+    verifyMode: independent
+    selfTest: service
+    selfTestTarget: auth-user
+    tool: "Pumba"
+    toolVersion: "1.6.0"
+    faults:
+      DOWN_REFUSE: unsupported
+      DOWN_BLACKHOLE:
+        inject: [scripts/injectors/pumba.sh, blackhole, "${chaos.dep.container}", "${chaos.run.id}", "${chaos.stack.id}"]
+        recover: [scripts/injectors/pumba.sh, recover, "${chaos.dep.container}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/pumba.sh, status, "${chaos.dep.container}", "${chaos.run.id}", "${chaos.stack.id}", blackhole]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      LATENCY:
+        inject: [scripts/injectors/pumba.sh, latency, "${chaos.dep.container}", "${chaos.run.id}", "${chaos.stack.id}", "${chaos.fault.ms}"]
+        recover: [scripts/injectors/pumba.sh, recover, "${chaos.dep.container}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/pumba.sh, status, "${chaos.dep.container}", "${chaos.run.id}", "${chaos.stack.id}", latency]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
+  chaosblade-net:
+    type: command
+    injectionPoint: CONTAINER_NETNS
+    unit: "패킷 — 지연은 의존성 포트 출발(--local-port), 차단은 의존성 포트 도착(drop)"
+    verifyMode: independent
+    selfTest: service
+    selfTestTarget: auth-user
+    tool: "ChaosBlade network"
+    toolVersion: "1.8.2"
+    prepare: { scope: dependency, argv: [scripts/injectors/chaosblade-net.sh, prepare, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"] }
+    cleanup: { scope: dependency, argv: [scripts/injectors/chaosblade-net.sh, cleanup, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"] }
+    faults:
+      DOWN_REFUSE: unsupported
+      DOWN_BLACKHOLE:
+        inject: [scripts/injectors/chaosblade-net.sh, blackhole, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        recover: [scripts/injectors/chaosblade-net.sh, recover, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/chaosblade-net.sh, status, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", blackhole]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      LATENCY:
+        inject: [scripts/injectors/chaosblade-net.sh, latency, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", "${chaos.fault.ms}"]
+        recover: [scripts/injectors/chaosblade-net.sh, recover, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/chaosblade-net.sh, status, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", latency]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
+
+runs:
+  - { targets: [auth-user], injectors: [toxiproxy], domains: [DB, REDIS], scenarios: [S1, S1b, S2, S3, S5] }
+  - { targets: [auth-user], injectors: [netem, pumba, chaosblade-net], domains: [DB, REDIS],
+      scenarios: [S1, S1b, S2, S3, S5], wiring: { DB: direct, REDIS: direct } }
