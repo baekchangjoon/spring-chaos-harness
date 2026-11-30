@@ -1,0 +1,54 @@
+{
+  "version": "1.0.0",
+  "title": "petclinic DB 프록시 비활성(Toxiproxy API) — 하니스 S1 대조",
+  "description": "Toxiproxy HTTP API 로 DB 프록시를 끄고 판정 요청이 15초 안에 200 인지 본다.",
+  "steady-state-hypothesis": {
+    "title": "owners responds 200",
+    "probes": [
+      {
+        "type": "probe",
+        "name": "owners-200",
+        "tolerance": 200,
+        "provider": {
+          "type": "http",
+          "url": "http://service:8080/owners?lastName=",
+          "timeout": 15
+        }
+      }
+    ]
+  },
+  "method": [
+    {
+      "type": "action",
+      "name": "proxy-down",
+      "provider": {
+        "type": "http",
+        "method": "POST",
+        "url": "http://toxiproxy:8474/proxies/dbproxy",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "arguments": {
+          "enabled": false
+        }
+      }
+    }
+  ],
+  "rollbacks": [
+    {
+      "type": "action",
+      "name": "proxy-up",
+      "provider": {
+        "type": "http",
+        "method": "POST",
+        "url": "http://toxiproxy:8474/proxies/dbproxy",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "arguments": {
+          "enabled": true
+        }
+      }
+    }
+  ]
+}
