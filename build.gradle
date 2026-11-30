@@ -95,6 +95,26 @@ tasks.register('renderReport', JavaExec) {
     systemProperties chaosSysProps
 }
 
+// 비교 매트릭스(REQ-095): 비교 저장소 → docs/tool-comparison/matrix.md
+tasks.register('renderComparison', JavaExec) {
+    dependsOn 'validateChaosConfig'
+    mustRunAfter 'verifyReport', 'chaosReport'
+    mainClass = 'com.chaos.report.RenderComparisonCli'
+    classpath = sourceSets.test.runtimeClasspath
+    systemProperties chaosSysProps
+}
+
+// 비교 실행(REQ-094) = fetchTools → chaosReport → verifyReport → renderComparison. -Pchaos.config 필수.
+tasks.register('compareReport') {
+    dependsOn 'fetchTools', 'chaosReport', 'verifyReport', 'renderComparison'
+}
+gradle.taskGraph.whenReady { graph ->
+    // 설정 누락이면 의존 태스크(실제 다운로드·루트 chaosReport)가 돌기 전에 멈춘다 — gap 리포트를 덮지 않게
+    if (graph.hasTask(':compareReport') && !project.hasProperty('chaos.config')) {
+        throw new GradleException('compareReport 는 -Pchaos.config 가 필요하다(예: -Pchaos.config=config/compare-petclinic.yaml)')
+    }
+}
+
 // 설정의 source 를 근거로 대상 이미지를 빌드하고 출처 라벨을 붙인다(REQ-044). -Pchaos.targets=a,b
 tasks.register('buildImages', JavaExec) {
     dependsOn 'validateChaosConfig'
@@ -132,6 +152,7 @@ def gateExpectedClasses = [
     'com.chaos.support.HelperSweepSelfTest', 'com.chaos.image.StrictImageGateTest', 'com.chaos.support.ChaosStackEnvTest', 'com.chaos.report.AttemptAggregationTest',
     'com.chaos.report.RunContextTest', 'com.chaos.report.RunMetaIoTest', 'com.chaos.report.RenderReportCliTest',
     'com.chaos.ctk.CtkConditionsTest', 'com.chaos.tools.ToolsLockTest', 'com.chaos.tools.AdapterScriptTest',
+    'com.chaos.ctk.CtkContainersTest', 'com.chaos.report.ComparisonRendererTest',
 ]
 tasks.register('verifyGateCoverage') {
     doLast {
@@ -232,3 +253,6 @@ tasks.register('chaosReport', Test) {
     ignoreFailures = true
     testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full' }
 }
+
+// compareReport 순서: 도구를 받은 뒤 리포트 실행
+tasks.named('chaosReport') { mustRunAfter 'fetchTools' }

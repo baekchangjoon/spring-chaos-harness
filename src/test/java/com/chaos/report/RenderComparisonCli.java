@@ -1,0 +1,80 @@
+package com.chaos.report;
+
+import com.chaos.config.ConfigLoader;
+import com.chaos.config.HarnessConfig;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+/** Gradle renderComparison 진입점(REQ-095·096): 비교 저장소 → docs/tool-comparison/matrix.md. */
+public final class RenderComparisonCli {
+
+    private RenderComparisonCli() {
+    }
+
+    record Inputs(Map<String, List<Journal.JournalEntry>> journals, List<String> missing) {
+    }
+
+    public static void main(String[] args) throws IOException {
+        HarnessConfig cfg = ConfigLoader.loadDefault();
+        Path root = cfg.root();
+        List<Cell> cells = CellStore.load(root.resolve(cfg.report().cellStore())).cells();
+        Inputs in = loadJournals(root, cells);
+        Path ctkFile = root.resolve("docs/reports/ctk-results.json");
+        CtkResults ctk = Files.exists(ctkFile) ? CellStore.MAPPER.readValue(ctkFile.toFile(), CtkResults.class) : null;
+        Path out = root.resolve("docs/tool-comparison/matrix.md");
+        Files.createDirectories(out.getParent());
+        Files.writeString(out, ComparisonRenderer.render(cells, in.journals(), injectorInfos(root), ctk, in.missing()));
+        System.out.println("comparison rendered: " + out);
+    }
+
+    /** config/compare-*.yaml 전부의 주입기 정의(이름이 겹치면 먼저 읽은 것). */
+    static List<InjectorInfo> injectorInfos(Path root) throws IOException {
+        Map<String, InjectorInfo> out = new TreeMap<>();
+        try (Stream<Path> s = Files.list(root.resolve("config"))) {
+            for (Path f : s.filter(p -> p.getFileName().toString().matches("compare-.*\\.yaml")).sorted().toList()) {
+                HarnessConfig c = ConfigLoader.load(f, System.getenv(), root);
+                c.injectors().forEach((n, ic) -> out.putIfAbsent(n, InjectorInfo.of(n, ic, c)));
+            }
+        }
+        return List.copyOf(out.values());
+    }
+
+    /** 셀의 runId 별 저널 사본을 읽고, 없는 것은 목록으로, 참조되지 않는 사본은 지운다(REQ-096). */
+    static Inputs loadJournals(Path root, List<Cell> cells) {
+        Path dir = root.resolve("docs/reports/compare-journals");
+        Set<String> runs = cells.stream().map(Cell::runId).collect(Collectors.toCollection(java.util.TreeSet::new));
+        Map<String, List<Journal.JournalEntry>> journals = new LinkedHashMap<>();
+        List<String> missing = new ArrayList<>();
+        for (String r : runs) {
+            Path f = dir.resolve(r + ".jsonl");
+            if (Files.exists(f)) {
+                journals.put(r, FileJournal.read(f));
+            } else {
+                missing.add(r);
+            }
+        }
+        if (Files.isDirectory(dir)) {
+            try (Stream<Path> s = Files.list(dir)) {
+                for (Path f : s.toList()) {
+                    String n = f.getFileName().toString();
+                    if (n.endsWith(".jsonl") && !runs.contains(n.substring(0, n.length() - 6))) {
+                        Files.delete(f);
+                    }
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        return new Inputs(journals, missing);
+    }
+}
