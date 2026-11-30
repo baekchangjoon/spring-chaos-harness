@@ -13,7 +13,17 @@ public final class Substitution {
 
     /** argv 에서 허용하는 ${chaos.*} 변수. */
     public static final List<String> ARGV_VARS = List.of(
-            "dep.container", "dep.host", "dep.port", "service.container", "fault.ms", "fault.kbps", "run.id");
+            "dep.container", "dep.host", "dep.port", "service.container", "service.port", "fault.ms", "fault.kbps",
+            "run.id", "stack.id");
+
+    /** 서비스 변수(서비스가 있는 스택에서만 값이 있다). */
+    public static final List<String> SERVICE_VARS = List.of("service.container", "service.port");
+
+    /** 의존성 범위 변수(stack 범위 훅에서는 쓸 수 없다). */
+    public static final List<String> DEP_VARS = List.of("dep.container", "dep.host", "dep.port", "fault.ms", "fault.kbps");
+
+    /** service.env 전용 변수. */
+    public static final List<String> ENV_VARS = List.of("target.profile");
 
     /** payloadTemplate 전용 변수. */
     public static final List<String> PAYLOAD_VARS = List.of("uuid", "now");

@@ -138,6 +138,9 @@ command 주입기 정의 예:
 injectors:
   docker-pause:
     type: command
+    injectionPoint: CONTAINER_RUNTIME
+    unit: "컨테이너 전체 정지(docker pause)"
+    verifyMode: independent
     faults:
       DOWN_BLACKHOLE:
         inject:  [docker, pause, "${chaos.dep.container}"]

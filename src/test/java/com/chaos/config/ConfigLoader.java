@@ -1,6 +1,8 @@
 package com.chaos.config;
 
 import com.chaos.injector.FaultKind;
+import com.chaos.injector.InjectionPoint;
+import com.chaos.injector.VerifyMode;
 import com.chaos.plan.ScenarioId;
 import com.chaos.support.DbKind;
 import com.fasterxml.jackson.core.JsonParser;
@@ -57,28 +59,41 @@ public final class ConfigLoader {
         return new ConfigLoader(file, env, root.toAbsolutePath().normalize()).load();
     }
 
-    /** infraOnly self-test 에 쓸 주입기는 서비스 컨테이너 변수를 참조할 수 없다(REQ-020). */
+    /**
+     * infraOnly self-test 에 쓸 주입기(selfTest: infra)는 서비스 변수(service.container, service.port)를 참조할 수
+     * 없다(REQ-020, 2단계 개정 REQ-067). selfTest: service 주입기는 검사하지 않는다.
+     */
     public static void validateForInfraOnly(String name, InjectorConfig cfg) {
-        if (cfg instanceof CommandInjectorConfig cmd) {
-            cmd.faults().forEach((kind, fc) -> fc.ifPresent(c -> {
-                for (List<String> argv : argvs(c)) {
-                    for (String a : argv) {
-                        if (Substitution.tokens(a).contains("chaos.service.container")) {
-                            throw new ConfigException(null, "injectors." + name + ".faults." + kind,
-                                    "infraOnly 스택에는 서비스가 없어 ${chaos.service.container} 를 쓸 수 없다");
+        if (cfg instanceof CommandInjectorConfig cmd && cmd.selfTest() == SelfTestMode.INFRA) {
+            Map<String, List<String>> all = new LinkedHashMap<>();
+            cmd.faults().forEach((kind, fc) -> fc.ifPresent(c -> argvs(c).forEach((f, argv) ->
+                    all.put("injectors." + name + ".faults." + kind + "." + f, argv))));
+            if (cmd.prepare() != null) {
+                all.put("injectors." + name + ".prepare.argv", cmd.prepare().argv());
+            }
+            if (cmd.cleanup() != null) {
+                all.put("injectors." + name + ".cleanup.argv", cmd.cleanup().argv());
+            }
+            all.forEach((path, argv) -> {
+                for (int i = 0; i < argv.size(); i++) {
+                    for (String t : Substitution.tokens(argv.get(i))) {
+                        if (t.startsWith("chaos.") && Substitution.SERVICE_VARS.contains(t.substring(6))) {
+                            throw new ConfigException(null, path + "[" + i + "]",
+                                    "selfTest: infra 주입기는 서비스가 없는 스택에서 검증되므로 ${" + t
+                                            + "} 를 쓸 수 없다(selfTest: service 로 지정)");
                         }
                     }
                 }
-            }));
+            });
         }
     }
 
-    private static List<List<String>> argvs(FaultCommandConfig c) {
-        List<List<String>> l = new ArrayList<>();
-        l.add(c.inject());
-        l.add(c.recover());
+    private static Map<String, List<String>> argvs(FaultCommandConfig c) {
+        Map<String, List<String>> l = new LinkedHashMap<>();
+        l.put("inject", c.inject());
+        l.put("recover", c.recover());
         if (c.verify() != null) {
-            l.add(c.verify());
+            l.put("verify", c.verify());
         }
         return l;
     }
@@ -98,7 +113,7 @@ public final class ConfigLoader {
         if (rootNode == null || rootNode.isMissingNode() || !rootNode.isObject()) {
             throw err("", "설정 파일이 비었거나 최상위가 매핑이 아니다");
         }
-        keys(rootNode, "", "version", "stack", "defaults", "targets", "injectors", "runs");
+        keys(rootNode, "", "version", "stack", "defaults", "targets", "injectors", "runs", "report");
         int version = reqInt(rootNode, "", "version");
 
         HarnessConfig.StackConfig stack = new HarnessConfig.StackConfig(HarnessConfig.StackConfig.DEFAULT_TOXIPROXY);
@@ -134,15 +149,23 @@ public final class ConfigLoader {
             runs.add(run(obj(rn.get(i), "runs[" + i + "]"), "runs[" + i + "]"));
         }
 
+        ReportConfig report = ReportConfig.DEFAULT;
+        if (rootNode.has("report")) {
+            JsonNode r = obj(rootNode.get("report"), "report");
+            keys(r, "report", "cellStore", "gapReport", "keepJournals");
+            report = new ReportConfig(optText(r, "report", "cellStore", ReportConfig.GAP_STORE),
+                    optBool(r, "report", "gapReport", true), optBool(r, "report", "keepJournals", false));
+        }
+
         HarnessConfig cfg = new HarnessConfig(version, stack, defaults, List.copyOf(targets),
-                Map.copyOf(injectors), List.copyOf(runs), file, root);
+                Map.copyOf(injectors), List.copyOf(runs), file, root, report);
         validate(cfg);
         return cfg;
     }
 
     private TargetConfig target(JsonNode n, String p) {
         keys(n, p, "name", "image", "port", "profile", "health", "baseline", "stimulus", "db", "env",
-                "dependencies", "kafkaChain", "source", "visibility");
+                "dependencies", "kafkaChain", "source", "visibility", "variants");
         JsonNode db = obj(req(n, p, "db"), p + ".db");
         keys(db, p + ".db", "kind", "schema", "lockTable");
         DbConfig dbc = new DbConfig(
@@ -205,9 +228,21 @@ public final class ConfigLoader {
                 ? enumOf(Visibility.class, reqText(n, p, "visibility"), p + ".visibility", Map.of("public", "PUBLIC", "private", "PRIVATE"))
                 : Visibility.PUBLIC;
 
+        Map<String, VariantConfig> variants = new LinkedHashMap<>();
+        if (n.has("variants")) {
+            JsonNode vn = obj(n.get("variants"), p + ".variants");
+            for (Iterator<Map.Entry<String, JsonNode>> it = vn.fields(); it.hasNext(); ) {
+                var e = it.next();
+                String vp = p + ".variants." + e.getKey();
+                JsonNode v = obj(e.getValue(), vp);
+                keys(v, vp, "dockerfile");
+                variants.put(e.getKey(), new VariantConfig(reqText(v, vp, "dockerfile")));
+            }
+        }
+
         return new TargetConfig(reqText(n, p, "name"), reqText(n, p, "image"), reqInt(n, p, "port"),
                 reqText(n, p, "profile"), reqText(n, p, "health"), reqText(n, p, "baseline"),
-                reqText(n, p, "stimulus"), dbc, Map.copyOf(envMap), deps, kc, src, vis);
+                reqText(n, p, "stimulus"), dbc, Map.copyOf(envMap), deps, kc, src, vis, Map.copyOf(variants));
     }
 
     private InjectorConfig injector(JsonNode n, String p) {
@@ -218,7 +253,45 @@ public final class ConfigLoader {
                 return new ToxiproxyInjectorConfig();
             }
             case "command" -> {
-                keys(n, p, "type", "faults");
+                keys(n, p, "type", "faults", "injectionPoint", "unit", "verifyMode", "selfTest", "selfTestTarget",
+                        "hookTimeoutSeconds", "service", "prepare", "cleanup");
+                InjectionPoint point = enumOf(InjectionPoint.class, reqText(n, p, "injectionPoint"),
+                        p + ".injectionPoint", Map.of());
+                String unit = reqText(n, p, "unit");
+                String vmRaw = reqText(n, p, "verifyMode");
+                VerifyMode vm = VerifyMode.fromYaml(vmRaw);
+                if (vm == null) {
+                    throw err(p + ".verifyMode", "허용값 밖: " + vmRaw + " (허용: [independent, self-reported])");
+                }
+                SelfTestMode st = n.has("selfTest")
+                        ? enumOf(SelfTestMode.class, reqText(n, p, "selfTest"), p + ".selfTest",
+                        Map.of("infra", "INFRA", "service", "SERVICE"))
+                        : SelfTestMode.INFRA;
+                ServiceContribution svc = null;
+                if (n.has("service")) {
+                    String sp = p + ".service";
+                    JsonNode sn = obj(n.get("service"), sp);
+                    keys(sn, sp, "imageVariant", "env");
+                    Map<String, String> senv = new LinkedHashMap<>();
+                    if (sn.has("env")) {
+                        JsonNode en = obj(sn.get("env"), sp + ".env");
+                        for (Iterator<Map.Entry<String, JsonNode>> it = en.fields(); it.hasNext(); ) {
+                            var e = it.next();
+                            String ep = sp + ".env." + e.getKey();
+                            String v = text(e.getValue(), ep);
+                            for (String t : tokens(v, ep)) {
+                                if (!t.startsWith("chaos.") || !Substitution.ENV_VARS.contains(t.substring(6))) {
+                                    throw err(ep, "service.env 에서 쓸 수 없는 변수 ${" + t + "} (허용: "
+                                            + Substitution.ENV_VARS + ")");
+                                }
+                            }
+                            senv.put(e.getKey(), v);
+                        }
+                    }
+                    svc = new ServiceContribution(optText(sn, sp, "imageVariant", null), Map.copyOf(senv));
+                }
+                HookConfig prepare = n.has("prepare") ? hook(n.get("prepare"), p + ".prepare") : null;
+                HookConfig cleanup = n.has("cleanup") ? hook(n.get("cleanup"), p + ".cleanup") : null;
                 JsonNode f = obj(req(n, p, "faults"), p + ".faults");
                 Map<FaultKind, Optional<FaultCommandConfig>> faults = new EnumMap<>(FaultKind.class);
                 for (Iterator<Map.Entry<String, JsonNode>> it = f.fields(); it.hasNext(); ) {
@@ -239,19 +312,41 @@ public final class ConfigLoader {
                         throw err(p + ".faults." + k, "command 주입기는 모든 FaultKind 를 명시해야 한다(미지원은 unsupported)");
                     }
                 }
-                return new CommandInjectorConfig(Map.copyOf(faults));
+                return new CommandInjectorConfig(Map.copyOf(faults), point, unit, vm, st,
+                        optText(n, p, "selfTestTarget", null),
+                        optInt(n, p, "hookTimeoutSeconds", CommandInjectorConfig.DEFAULT_HOOK_TIMEOUT), svc, prepare, cleanup);
             }
             default -> throw err(p + ".type", "toxiproxy 또는 command 여야 한다: " + type);
         }
     }
 
     private FaultCommandConfig faultCommand(JsonNode n, String p) {
-        keys(n, p, "inject", "recover", "verify", "verifyExpect", "timeoutSeconds");
+        keys(n, p, "inject", "recover", "verify", "verifyExpect", "verifyCleanExpect", "timeoutSeconds");
         List<String> inject = argv(req(n, p, "inject"), p + ".inject");
         List<String> recover = argv(req(n, p, "recover"), p + ".recover");
         List<String> verify = n.has("verify") ? argv(n.get("verify"), p + ".verify") : null;
         return new FaultCommandConfig(inject, recover, verify, optText(n, p, "verifyExpect", null),
-                optInt(n, p, "timeoutSeconds", 30));
+                optInt(n, p, "timeoutSeconds", 30), optText(n, p, "verifyCleanExpect", null));
+    }
+
+    /** prepare/cleanup 훅. stack 범위는 의존성 변수(dep.*, fault.*)를 쓸 수 없다(REQ-071). */
+    private HookConfig hook(JsonNode raw, String p) {
+        JsonNode n = obj(raw, p);
+        keys(n, p, "scope", "argv");
+        HookConfig.Scope scope = enumOf(HookConfig.Scope.class, reqText(n, p, "scope"), p + ".scope",
+                Map.of("stack", "STACK", "dependency", "DEPENDENCY"));
+        List<String> argv = argv(req(n, p, "argv"), p + ".argv");
+        if (scope == HookConfig.Scope.STACK) {
+            for (int i = 0; i < argv.size(); i++) {
+                for (String t : Substitution.tokens(argv.get(i))) {
+                    if (t.startsWith("chaos.") && Substitution.DEP_VARS.contains(t.substring(6))) {
+                        throw err(p + ".argv[" + i + "]", "scope: stack 훅에서는 의존성 변수 ${" + t
+                                + "} 를 쓸 수 없다(scope: dependency 로 지정)");
+                    }
+                }
+            }
+        }
+        return new HookConfig(scope, argv);
     }
 
     private List<String> argv(JsonNode n, String p) {
@@ -277,7 +372,7 @@ public final class ConfigLoader {
     }
 
     private RunConfig run(JsonNode n, String p) {
-        keys(n, p, "targets", "injectors", "domains", "scenarios", "wiring");
+        keys(n, p, "targets", "injectors", "domains", "scenarios", "wiring", "repeat");
         List<String> targets = texts(req(n, p, "targets"), p + ".targets");
         List<String> injectors = n.has("injectors") ? texts(n.get("injectors"), p + ".injectors") : null;
         Set<Domain> domains = EnumSet.noneOf(Domain.class);
@@ -309,8 +404,31 @@ public final class ConfigLoader {
                 wiring.put(dom, wv);
             }
         }
+        Map<ScenarioId, Integer> repeat = new EnumMap<>(ScenarioId.class);
+        if (n.has("repeat")) {
+            JsonNode rp = obj(n.get("repeat"), p + ".repeat");
+            for (Iterator<Map.Entry<String, JsonNode>> it = rp.fields(); it.hasNext(); ) {
+                var e = it.next();
+                String kp = p + ".repeat." + e.getKey();
+                ScenarioId sid;
+                try {
+                    sid = ScenarioId.fromId(e.getKey());
+                } catch (IllegalArgumentException ex) {
+                    throw err(kp, ex.getMessage());
+                }
+                if (!e.getValue().canConvertToInt()) {
+                    throw err(kp, "정수여야 한다");
+                }
+                int cnt = e.getValue().asInt();
+                if (cnt < 1 || cnt > 5) {
+                    throw err(kp, "반복 수는 1~5 여야 한다: " + cnt);
+                }
+                repeat.put(sid, cnt);
+            }
+        }
         return new RunConfig(List.copyOf(targets), injectors == null ? null : List.copyOf(injectors),
-                Set.copyOf(domains), scenarios == null ? null : List.copyOf(scenarios), Map.copyOf(wiring));
+                Set.copyOf(domains), scenarios == null ? null : List.copyOf(scenarios), Map.copyOf(wiring),
+                Map.copyOf(repeat));
     }
 
     // ------------------------------------------------------------- semantic
@@ -319,12 +437,12 @@ public final class ConfigLoader {
         if (cfg.version() != 1) {
             throw err("version", "지원하는 버전은 1 이다: " + cfg.version());
         }
-        // 설정의 모든 주입기는 하니스 self-test(서비스 없는 infraOnly 스택)를 돈다(REQ-020)
+        // selfTest: infra 주입기는 하니스 self-test(서비스 없는 infraOnly 스택)를 돈다(REQ-020, REQ-067)
         cfg.injectors().forEach((name, ic) -> {
             try {
                 validateForInfraOnly(name, ic);
             } catch (ConfigException e) {
-                throw err(e.yamlPath(), "infraOnly 스택에는 서비스가 없어 ${chaos.service.container} 를 쓸 수 없다");
+                throw err(e.yamlPath(), e.detail());
             }
         });
         Set<String> names = new HashSet<>();
@@ -383,6 +501,67 @@ public final class ConfigLoader {
             if (r.wiring().containsKey(Domain.INSTANCE)) {
                 throw err(p + ".wiring.INSTANCE", "INSTANCE 에는 배선 개념이 없다");
             }
+            validateRepeat(cfg, r, p);
+            validateVariants(cfg, r, p);
+        }
+        cfg.injectors().forEach((name, ic) -> validateSelfTestTarget(cfg, name, ic));
+    }
+
+    /** repeat 키는 그 항목의 시나리오여야 하고, 반복(>1)은 비교 저장소에서만 쓴다(REQ-074). */
+    private void validateRepeat(HarnessConfig cfg, RunConfig r, String p) {
+        for (var e : r.repeat().entrySet()) {
+            String kp = p + ".repeat." + e.getKey().id();
+            boolean inRun = r.domains().stream().anyMatch(d -> (r.scenarios() != null ? r.scenarios()
+                    : ScenarioId.defaults(d)).contains(e.getKey()) && e.getKey().domains().contains(d));
+            if (!inRun) {
+                throw err(kp, "이 항목의 시나리오가 아니다: " + e.getKey().id());
+            }
+            if (e.getValue() > 1 && !cfg.report().isCompare()) {
+                throw err(kp, "반복(repeat>1)은 비교 셀 저장소(report.cellStore)에서만 쓸 수 있다");
+            }
+        }
+    }
+
+    /** 서비스 변형을 요구하는 주입기는 짝지어진 대상이 그 변형을 선언해야 한다(REQ-068). */
+    private void validateVariants(HarnessConfig cfg, RunConfig r, String p) {
+        if (r.injectors() == null) {
+            return;
+        }
+        for (String inj : r.injectors()) {
+            String variant = variantOf(cfg.injectors().get(inj));
+            if (variant == null) {
+                continue;
+            }
+            for (String tn : r.targets()) {
+                if (!cfg.target(tn).variants().containsKey(variant)) {
+                    throw err(p, "주입기 " + inj + " 는 변형 이미지 '" + variant + "' 를 요구하는데 대상 " + tn
+                            + " 에 variants." + variant + " 가 없다");
+                }
+            }
+        }
+    }
+
+    private static String variantOf(InjectorConfig ic) {
+        return ic instanceof CommandInjectorConfig c && c.service() != null ? c.service().imageVariant() : null;
+    }
+
+    /** selfTest: service 주입기의 self-test 대상이 있고 필요한 변형을 선언했는지(REQ-068, REQ-086). */
+    private void validateSelfTestTarget(HarnessConfig cfg, String name, InjectorConfig ic) {
+        if (!(ic instanceof CommandInjectorConfig c) || c.selfTest() != SelfTestMode.SERVICE) {
+            return;
+        }
+        String p = "injectors." + name + ".selfTestTarget";
+        TargetConfig t;
+        if (c.selfTestTarget() != null) {
+            t = cfg.targets().stream().filter(x -> x.name().equals(c.selfTestTarget())).findFirst()
+                    .orElseThrow(() -> err(p, "정의되지 않은 대상: " + c.selfTestTarget()));
+        } else {
+            t = cfg.publicTargets().stream().findFirst()
+                    .orElseThrow(() -> err(p, "selfTestTarget 이 없고 visibility: public 대상도 없다"));
+        }
+        String variant = variantOf(ic);
+        if (variant != null && !t.variants().containsKey(variant)) {
+            throw err(p, "self-test 대상 " + t.name() + " 에 variants." + variant + " 가 없다");
         }
     }
 
