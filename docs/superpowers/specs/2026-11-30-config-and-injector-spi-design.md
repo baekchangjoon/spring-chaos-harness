@@ -303,12 +303,12 @@ public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long>
 
 ### 5.10 CI (G4)
 - `.github/workflows/gate.yml`
-  - 트리거: `push`(main), `pull_request`, `workflow_dispatch`.
+  - 트리거: `push`(main), `pull_request`(types: opened, synchronize, reopened, labeled), `workflow_dispatch`.
   - 실행 환경: `ubuntu-latest`, Temurin JDK 21.
   - 체크아웃: 하니스 `path: spring-chaos-harness`, petclinic `path: spring-petclinic`. 작업 디렉터리는 `spring-chaos-harness`(sibling 관계 성립).
   - 단계: `./gradlew buildImages test -Pchaos.config=config/ci-public.yaml -Pchaos.strictImages=true` → `verifyGateCoverage` → `docker ps -a --filter label=test-run` 0 확인.
   - tainted job: `TAINTED_READ_TOKEN`이 있으면 5개 레포를 sibling 경로에 체크아웃하고 루트 설정으로 게이트를 실행한다. 없으면(fork PR 포함) job summary에 "tainted 게이트 건너뜀: 시크릿 없음"을 남긴다.
-  - `chaosReport` job: `workflow_dispatch` 입력으로만 실행한다. 산출물(`build/chaos/**`, 렌더링 리포트)은 artifact로 올린다.
+  - `chaosReport` job: `workflow_dispatch`(입력 `report=true`) 또는 PR 라벨 `run-report`로 실행한다(5.14-20). 산출물(`build/chaos/**`, 렌더링 리포트)은 artifact로 올린다.
 - `sonar.yml`은 JDK 21로 맞춘다.
 - Docker API 버전(`api.version=1.44`)은 CI 첫 실행에서 runner 엔진과 맞는지 확인하고, 맞지 않으면 분기한다(빌더 재량).
 
@@ -361,7 +361,7 @@ public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long>
    - `runs[].injectors`는 domains에 DB/KAFKA/REDIS가 있으면 필수다. INSTANCE만 있으면 지정할 수 없다.
 3. **셀 키와 시나리오 ID**: 키는 `injector|wiring|domain|service|scenarioId`다.
    - `scenarioId`는 `S1`, `S1b`, `S2`~`S6`, `K1`, `K2`, `I1`~`I4` 중 하나이고, 표시 라벨(`S1 down` 등 기준선 표기 유지)은 별도 필드다. S1b 라벨은 `S1b down-blackhole`이다.
-   - SPI 밖 셀은 injector·wiring을 고정한다: S6은 `jdbc-side`/`direct`, INSTANCE는 `docker-api`/`n/a`. S4·K1/K2는 실행 주입기와 배선을 따른다.
+   - SPI 밖 셀은 injector·wiring을 고정한다: S6은 `jdbc-side`/`direct`, INSTANCE는 `docker-api`/`n/a`. S4·K2는 실행 주입기와 배선을 따른다. K1은 주입이 없지만 셀에는 그 단위의 주입기·배선을 그대로 기록한다(키 안정성).
    - 기준선 이관은 라벨의 첫 토큰을 ID로 정규화한다. 출처 고정값은 `wiring`(위 규칙, 나머지는 `proxied`), `imageId=unknown`, `sourceRev=unknown`, `timestamp=2026-08-10T00:00:00Z`다.
    - `source.dir`가 없는 대상의 `sourceRev`는 이미지 라벨 값이고, 라벨도 없으면 `unknown`이다.
 4. **기준선 비교 원본**: 불변 스냅샷 `docs/reports/baseline-2026-08-10.json`(이관기 산출, 이후 수정 금지)이다. 병합 저장소가 아니다. 렌더링 시 다음 전이 표로 분류한다. 현재 설정 외 대상(숨긴 셀)은 변화 절에서 뺀다.
@@ -401,10 +401,11 @@ public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long>
 14. **누수 점검 범위**: 각 JVM의 `RUN_ID`를 `build/chaos/run-ids.txt`에 덧붙인다. 스위트 종료 후 그 id 전부에 대해 `label=test-run=<id>` 필터로 컨테이너·네트워크·이미지 0건을 확인한다. CI 단계만 키 단독 필터를 허용한다(러너가 전용이므로).
 15. **`build-images.sh` 래퍼 호환**: 인자는 대상 이름(`auth-user`)이다. 옛 이름 `authuser`는 별칭으로 받는다. `PETCLINIC_DIR`는 `${env:PETCLINIC_DIR:-../spring-petclinic}`로 계속 지원한다.
 16. **`LeakGateTest` 대상**: 설정의 첫 `public` 대상이다. 없으면 첫 대상을 쓰고 경고를 남긴다.
+17. **수용 테스트 표기 규약**: 자동 수용 테스트는 `@DisplayName`에 REQ-ID를 넣는다. 수동·CI 검증 REQ는 매트릭스에 증거(Actions run URL, 커밋 SHA, runId, 기록 문서 절)를 남긴다.
 18. **INVALID 사유 목록(개정 4)**: 규칙표의 사유 외에 구현이 다음 사유를 남긴다. 모두 "판정하지 못했다"는 뜻이며 셀이 사라지지 않게 하려는 것이다.
     - `INVALID(스택 기동 실패: <예외>)`: 실행 단위의 스택이 뜨지 않음. 그 단위의 계획 셀 전부.
     - `INVALID(시나리오 실행 오류: <예외>)` / `INVALID(<ID> 실행 오류: <예외>)`: 시나리오 본문 예외. 기록되지 않은 계획 셀 전부(이미 측정한 셀은 유지).
-    - `INVALID(주입 후 오류: <메시지>)`: 주입 성공 뒤 확인·측정 단계 예외. 핸들은 원복하고 남은 시나리오는 `INVALID(선행 원복 실패)`.
+    - `INVALID(주입 후 오류: <메시지>)`: 주입 성공 뒤 확인·측정 단계 예외. 핸들은 원복하고 남은 시나리오는 `INVALID(선행 원복 실패)`. 원복이 성공했더라도 스택 상태를 확신할 수 없어 안전하게 중단하며, 근거 문자열은 원복 실패와 같다.
     - `INVALID(락 주입 오류: <예외>)`: S6 락 획득 실패.
     - `INVALID(소비 체인이 정상 동작하지 않아 K2 판정 불가)`: K1이 red면 K2를 판정하지 않음.
     - INSTANCE도 시나리오 경계에서 baseline에 복귀하지 못하면 남은 시나리오를 `INVALID(baseline 미복귀)`로 남긴다.
@@ -412,7 +413,6 @@ public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long>
 20. **리포트 CI job 트리거(개정 4)**: `workflow_dispatch`는 기본 브랜치에 워크플로가 있어야 동작하므로, PR 라벨 `run-report`로도 실행한다(5.10 보완).
 21. **근거 형식(개정 4)**: `HttpProbe.Result.evidence`의 세 형태(응답형 `status=…`, 무응답형 `무한 hang…`, 연결 실패형 `연결 실패[…]`)를 모두 허용한다.
 
-17. **수용 테스트 표기 규약**: 자동 수용 테스트는 `@DisplayName`에 REQ-ID를 넣는다. 수동·CI 검증 REQ는 매트릭스에 증거(Actions run URL, 커밋 SHA, runId, 기록 문서 절)를 남긴다.
 
 ## 6. E2E / 수용 테스트 (외부 루프)
 최상위 실행 수준은 "Testcontainers로 띄운 실제 컨테이너를 HTTP/JDBC로 찌르는 out-of-process 블랙박스"다.
