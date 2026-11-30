@@ -5,8 +5,15 @@ import static io.restassured.RestAssured.given;
 import com.chaos.config.ConfigLoader;
 import com.chaos.config.TargetConfig;
 import com.chaos.injector.Injectors;
+import com.chaos.injector.FaultHandle;
+import com.chaos.injector.FaultSpec;
 import com.chaos.support.ChaosStack;
+import com.chaos.support.Dependency;
+import com.chaos.support.HttpProbe;
 import com.chaos.support.Precondition;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -29,6 +36,26 @@ class ServicePreconditionTest {
             given().baseUri(stack.baseUri())
                     .when().get(target.baseline())
                     .then().statusCode(200);
+        }
+    }
+
+    @Test
+    @Precondition
+    @DisplayName("REQ-062: 공개 대상 스택에서 DB 장애가 프록시를 거쳐 서비스에 도달하고, 원복 후 30초 안에 복귀한다")
+    void dbFaultReachesServiceThroughProxy() {
+        var cfg = ConfigLoader.loadDefault();
+        TargetConfig t = cfg.publicTargets().isEmpty() ? cfg.targets().get(0) : cfg.publicTargets().get(0);
+        try (ChaosStack stack = ChaosStack.forTarget(t, Map.of(), Injectors.create("toxiproxy", cfg))) {
+            stack.start();
+            HttpProbe.Result base = HttpProbe.probe(stack.baseUri(), t.stimulus(), 10);
+            assertThat(base.responded()).isTrue();
+            HttpProbe.Result during;
+            try (FaultHandle h = stack.injector().inject(FaultSpec.down(Dependency.DB))) {
+                during = HttpProbe.probe(stack.baseUri(), t.stimulus(), 15);
+            }
+            assertThat(during.timedOut() || during.status() != base.status())
+                    .as("장애가 서비스 응답에 드러나야 한다: " + during).isTrue();
+            assertThat(HttpProbe.awaitBaseline(stack.baseUri(), t.stimulus(), base.status(), 30)).isTrue();
         }
     }
 }
