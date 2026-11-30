@@ -30,8 +30,9 @@ public final class CtkContainers {
                 // deviated 면 chaos 가 non-zero 로 끝나 one-shot 기동이 실패로 처리되고 컨테이너가 정리된다 —
                 // 셸로 감싸 종료 코드를 0 으로 두고(상태는 저널에 있다) 실제 종료 코드는 로그에 남긴다
                 .withCreateContainerCmdModifier(cmd -> cmd.withEntrypoint(ENTRYPOINT))
-                .withCommand("chaos --log-file " + LOG + " run --rollback-strategy always --journal-path " + JOURNAL
-                        + " /w/" + experimentFile + "; echo chaos-exit=$?")
+                // withCommand(String) 는 공백으로 쪼갠다 — sh -c 에 스크립트 한 덩어리로 넘기려고 배열 1개로 준다
+                .withCommand(new String[]{"chaos --log-file " + LOG + " run --rollback-strategy always --journal-path "
+                        + JOURNAL + " /w/" + experimentFile + "; echo chaos-exit=$?"})
                 .withStartupCheckStrategy(new OneShotStartupCheckStrategy().withTimeout(Duration.ofMinutes(3)));
     }
 }
