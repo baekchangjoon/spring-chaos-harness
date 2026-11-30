@@ -11,7 +11,8 @@ import java.util.Set;
  */
 public enum ScenarioId {
     S1("S1", "S1 down", Set.of(Domain.DB, Domain.KAFKA, Domain.REDIS), FaultKind.DOWN_REFUSE),
-    S1b("S1b", "S1b down-blackhole", Set.of(Domain.DB, Domain.KAFKA, Domain.REDIS), FaultKind.DOWN_BLACKHOLE),
+    // 이름 규칙 예외: 이 이름이 셀 키(scenarioId)와 gap-cells.json 직렬화 값이라 바꾸면 기준선과 키가 깨진다
+    S1b("S1b", "S1b down-blackhole", Set.of(Domain.DB, Domain.KAFKA, Domain.REDIS), FaultKind.DOWN_BLACKHOLE), // NOSONAR java:S115
     S2("S2", "S2 latency+3s", Set.of(Domain.DB, Domain.KAFKA, Domain.REDIS), FaultKind.LATENCY),
     S3("S3", "S3 reset", Set.of(Domain.DB, Domain.KAFKA, Domain.REDIS), FaultKind.RESET),
     S4("S4", "S4 pool-exhaust", Set.of(Domain.DB), FaultKind.LATENCY),
