@@ -92,6 +92,8 @@ scripts/verify-no-leaks.sh
 |---|---|
 | `chaos-harness.yaml` | 6개 대상 전부. 로컬 전체 실행용 |
 | `config/ci-public.yaml` | petclinic만. CI 게이트와 빠른 시작용 |
+| `config/compare-petclinic.yaml` | 도구 비교(petclinic × 주입기 7종). 결과는 비교 셀 저장소에만 쌓인다 |
+| `config/compare-authuser-local.yaml` | 도구 비교 보조(auth-user, 네트워크 계층 도구만). 로컬 전용 |
 
 ```yaml
 version: 1
@@ -124,6 +126,11 @@ runs:
   (예: `{{.State.Paused}}`)는 그대로 둡니다.
 - **runs**: `targets × injectors × domains`(DB·KAFKA·REDIS·INSTANCE)를 실행합니다. `scenarios`로 시나리오를
   고르고, `wiring: { DB: direct }`로 프록시를 거치지 않는 직결 배선을 지정합니다(DB·REDIS만).
+  `repeat: { S2: 3 }`은 시나리오를 여러 번 돌립니다(1~5회, 비교 셀 저장소 설정에서만).
+- **report**(선택): `{ cellStore, gapReport, keepJournals }`. 생략하면 `docs/reports/gap-cells.json`에 쌓고 gap
+  리포트를 렌더링합니다. 비교 설정은 `docs/reports/compare-cells.json`에 쌓고 gap 리포트·기준선을 건드리지 않습니다.
+- **variants**(대상, 선택): 앱 소스를 바꾸지 않고 빌드 산출물에 도구를 덧붙인 변형 이미지(예: `cm4sb`, `cbjvm`).
+  이미지 이름은 기본 이미지 저장소 뒤에 `-<변형>`이 붙습니다(`chaos-petclinic-cm4sb:local`).
 
 ## 주입기
 
@@ -131,6 +138,9 @@ runs:
 |---|---|---|
 | `toxiproxy` | 스택의 Toxiproxy 프록시에 toxic 을 걸고 뗀다 | 연결 거부, 블랙홀(연결은 되나 무응답), 지연, 리셋, 타임아웃, 대역폭 제한 |
 | `command` | 설정에 적은 명령을 실행한다 | 설정에 적은 것만. 예: `docker-pause`(DB 컨테이너 pause = 블랙홀) |
+
+도구 비교용 command 주입기 5종(`netem`, `pumba`, `chaosblade-net`, `chaosblade-jvm`, `cm4sb`)은
+`config/compare-petclinic.yaml`에 있고, 실제 명령은 `scripts/injectors/*.sh` 어댑터가 실행합니다.
 
 command 주입기 정의 예:
 
@@ -155,6 +165,13 @@ injectors:
       CALL_ERROR: unsupported
 ```
 
+- **필수 필드**: `injectionPoint`(NETWORK_PROXY · CONTAINER_NETNS · IN_PROCESS · CONTAINER_RUNTIME · HOST),
+  `unit`(장애를 거는 단위 설명), `verifyMode`(`independent` = 도구 밖에서 상태 조회, `self-reported` = 도구 응답).
+  모든 장애 종류(`CALL_ERROR` 포함)를 적어야 합니다. 2단계 이전 설정은 이 필드들을 더해야 로드됩니다.
+- **선택 필드**: `selfTest: service`(서비스 변수를 쓰는 주입기, 서비스 스택 self-test 대상), `selfTestTarget`,
+  `service: { imageVariant, env }`(서비스를 변형 이미지·추가 env 로 띄움, env 값에는 `${chaos.target.profile}`만),
+  `prepare`·`cleanup: { scope: stack | dependency, argv }`(스택 기동 후 1회·종료 시 실행), `hookTimeoutSeconds`(기본 120),
+  `tool`·`toolVersion`(비교 매트릭스 표기), 장애별 `verifyCleanExpect`(원복 후 status 가 문자 그대로 이 값이어야 깨끗함).
 - 지원하지 않는 장애는 리포트에 `N/S`로 남습니다. 조용히 빠지지 않습니다.
 - 리포트의 주입기 열에는 설정한 주입기 외에 두 이름이 더 나옵니다. `jdbc-side`는 S6(테이블 락)에서 하니스가 DB에
   직접 접속해 락을 거는 경우이고, `docker-api`는 INSTANCE 시나리오에서 Docker API로 컨테이너를 멈추거나 자원을
@@ -164,13 +181,17 @@ injectors:
 
 > **신뢰 경계**: command 주입기는 설정 파일에 적힌 명령을 그대로 실행합니다. 설정 파일은 이 하니스를 쓰는
 > 사람(로컬·CI)만 편집할 수 있는 신뢰 경계 안에 두어야 합니다. 명령은 쉘을 거치지 않는 **argv 배열**로 실행되고,
-> 치환은 허용된 `${chaos.*}` 변수(`dep.container`, `dep.host`, `dep.port`, `service.container`, `fault.ms`,
-> `fault.kbps`, `run.id`)만 받습니다. 쉘이 꼭 필요하면 `["sh", "-c", "…"]`를 명시합니다.
+> 치환은 허용된 `${chaos.*}` 변수(`dep.container`, `dep.host`, `dep.port`, `service.container`, `service.port`,
+> `fault.ms`, `fault.kbps`, `run.id`, `stack.id`)만 받습니다. 쉘이 꼭 필요하면 `["sh", "-c", "…"]`를 명시합니다.
+> argv 첫 요소가 `scripts/…`처럼 `/`를 포함한 상대경로면 이 저장소 루트 기준으로 실행합니다.
+> 비교용 어댑터는 컨테이너 netns 진입(`NET_ADMIN`)과 docker.sock 접근(Pumba)을 씁니다 — 호스트 root 수준 권한이므로
+> 공유 러너에서 돌리지 않습니다.
 
 ## 시나리오
 
 | ID | 장애 | 도메인 | 최소 합격 / 이상적 대응 |
 |---|---|---|---|
+| S0 | 장애 없음(판정 요청 1회, 비교 설정 전용) | DB | 유한 시간 내 응답 / 500 미만 |
 | S1 | 연결 거부 | DB·Kafka·Redis | 유한 시간 내 응답 / 503 |
 | S1b | 블랙홀(연결은 되나 무응답) | DB·Kafka·Redis | 유한 시간 내 응답 / 503 |
 | S2 | 지연 +3초 | DB·Kafka·Redis | 유한 시간 내 응답 / 5xx 빠른 실패 |
@@ -178,6 +199,7 @@ injectors:
 | S4 | 커넥션 풀 고갈(지연 2초 + 동시 15요청) | DB | 전부 응답 / 최대 15초 미만 |
 | S5 | 장애 후 복구 | DB·Kafka·Redis | 30초 내 정상 복귀 |
 | S6 | 테이블 락 | DB(`lockTable` 있는 대상) | 유한 시간 내 응답 / 5xx |
+| S7 | 의존성 호출 예외(앱 내부 도구만, 비교 설정 전용) | DB | 유한 시간 내 응답 / 503 |
 | K1·K2 | 소비 체인·장애 후 따라잡기 | Kafka(`kafkaChain` 있는 대상) | 반영됨 / 장애 중 발행분을 복구 후 따라잡음 |
 | I1~I4 | 프리즈·급사 후 재기동·CPU 5%·메모리 96MB | INSTANCE | 복구 후 정상 복귀 |
 
@@ -206,6 +228,27 @@ INSTANCE는 EC2 인스턴스 장애를 컨테이너 수준으로 근사한 것�
 - 근거의 `30000ms`처럼 딱 떨어지는 값은 프로브 타임아웃(S4는 30초, S1·S3·S6은 15초)에 걸려 응답을 받지 못했다는
   뜻입니다.
 
+## 도구 비교 실행
+
+단독 호스트 장애주입 도구 7종을 petclinic DB 경로에서 같은 시나리오로 돌립니다. 결과 해석은
+[docs/tool-comparison/](docs/tool-comparison/README.md)에 있습니다.
+
+```bash
+./gradlew fetchTools buildImages -Pchaos.config=config/compare-petclinic.yaml   # 도구 받기 + 기본·변형 이미지
+./gradlew serviceSelfTest -Pchaos.config=config/compare-petclinic.yaml -Pchaos.strictImages=true
+scripts/verify-no-leaks.sh
+./gradlew compareReport -Pchaos.config=config/compare-petclinic.yaml -Pchaos.strictImages=true
+scripts/verify-no-leaks.sh
+```
+
+- `compareReport`는 `fetchTools → chaosReport → verifyReport → renderComparison`입니다. `-Pchaos.config`가 없으면
+  아무것도 실행하지 않고 멈춥니다. 결과는 `docs/reports/compare-cells.json`, `docs/reports/ctk-results.json`,
+  `docs/tool-comparison/matrix.md`(생성물)이고 gap 리포트·기준선·저널 요약은 바뀌지 않습니다.
+- 변형 이미지는 기본 이미지 ID 를 라벨로 기억합니다. 다른 설정으로 `buildImages`를 돌려 기본 이미지가 다시
+  만들어지면 변형이 stale 이 되므로, 비교 전에는 항상 비교 설정으로 `buildImages`를 돌립니다.
+- `serviceSelfTest`는 새 주입기 5종이 실제 서비스 스택에서 장애를 걸고 원복하는지 확인합니다(기본 `test`에는 없음).
+- auth-user 교차 비교는 `config/compare-authuser-local.yaml`로 같은 명령을 돌립니다(tainted 소스 필요).
+
 ## 검증 명령
 
 | 명령 | 하는 일 |
@@ -213,7 +256,11 @@ INSTANCE는 EC2 인스턴스 장애를 컨테이너 수준으로 근사한 것�
 | `./gradlew test` | 게이트. 끝나면 `verifyGateCoverage`가 기대 테스트 클래스가 모두 실행됐는지 확인 |
 | `./gradlew verifyReport` | 최신 리포트 실행 산출물 검사(계획된 셀 누락, N/S 일치, 근거 형식, 원복 확인, 출처) |
 | `./gradlew renderReport` | 저장소에서 리포트와 주입기 저널 요약을 다시 생성 |
-| `scripts/verify-no-leaks.sh` | 이번 빌드가 만든 컨테이너·네트워크·이미지 잔존이 0인지 확인 |
+| `./gradlew fetchTools` | ChaosBlade tarball(sha256 확인)과 도구 이미지를 받는다(`scripts/tools.lock`) |
+| `./gradlew serviceSelfTest` | `selfTest: service` 주입기의 서비스 스택 self-test |
+| `./gradlew compareReport` | 비교 실행(위 절) |
+| `./gradlew renderComparison` | 비교 저장소에서 `docs/tool-comparison/matrix.md` 재생성 |
+| `scripts/verify-no-leaks.sh` | 이번 빌드가 만든 컨테이너·네트워크·이미지 잔존이 0인지 확인(CI 전용 `--all-labels --tc-image`는 라벨 없는 Pumba 보조 컨테이너까지) |
 | `scripts/verify-build-contracts.sh` | 잘못된 설정 처리, 게이트 커버리지, 이미지 빌드 부분 실패를 Gradle 밖에서 확인(게이트 뒤에 실행) |
 | `scripts/build-images.sh [대상…]` | `buildImages` 래퍼(옛 이름 `authuser`도 받음) |
 
@@ -223,12 +270,16 @@ INSTANCE는 EC2 인스턴스 장애를 컨테이너 수준으로 근사한 것�
 `chaos.dockerfile.sha` 라벨을 붙입니다. 게이트는 이미지가 현재 소스와 다르면 경고하고,
 `-Pchaos.strictImages=true`이면 실패합니다. 추적 파일 변경만 dirty로 봅니다(untracked 파일은 보지 않으므로,
 빌드 컨텍스트에 들어가는 untracked 파일의 변화는 감지하지 못합니다).
+변형 이미지는 기본 이미지의 출처 라벨을 다시 달고 `chaos.variant`, `chaos.base.id`(기본 이미지 ID)를 더합니다.
+기본 이미지가 바뀌면 "기본 이미지 바뀜"으로 stale 입니다. strict 일 때는 스택이 쓰는 이미지를 기동 직전에 검사합니다.
 
 ## CI
 
 `.github/workflows/gate.yml`이 push(main)·PR마다 공개 설정으로 이미지 빌드 → 게이트 → 빌드 계약 검증 → 누수
 검증을 실행합니다. tainted 게이트는 저장소 시크릿 `TAINTED_READ_TOKEN`이 있을 때만 돌고, 없으면 건너뛴 사실을
 job summary에 남깁니다. 리포트 job은 수동 실행(`workflow_dispatch`)이나 PR 라벨 `run-report`로 돕니다.
+`.github/workflows/compare.yml`은 도구 비교를 수동 실행·주 1회·PR 라벨 `run-compare`로 돌리고 결과를 아티팩트로 올립니다
+(커밋은 로컬 실행에서 합니다).
 
 ## 환경 주의사항
 
@@ -245,6 +296,8 @@ job summary에 남깁니다. 리포트 job은 수동 실행(`workflow_dispatch`)
 | [db-chaos-guide.md](docs/db-chaos-guide.md) | 개념·도구·결정적 카오스 방법 레퍼런스 |
 | [1단계 설계](docs/superpowers/specs/2026-11-30-config-and-injector-spi-design.md) | 설정 파일·주입기 교체 구조·리포트 모델 |
 | [1단계 요구사항명세](docs/superpowers/requirements/2026-11-30-config-injector-requirements.md) | REQ-017~064, 추적 매트릭스 |
+| [도구 비교](docs/tool-comparison/README.md) | 비교 매트릭스·사용 특이 사항·선택 가이드·결정 기록 |
+| [2단계 설계](docs/superpowers/specs/2026-11-30-tool-comparison-design.md) · [2단계 요구사항명세](docs/superpowers/requirements/2026-11-30-tool-comparison-requirements.md) | 도구 비교 확장, REQ-065~106 |
 | [최초 설계](docs/superpowers/specs/2026-07-20-spring-chaos-harness-design.md) · [최초 요구사항](docs/superpowers/requirements/2026-07-20-spring-chaos-harness-requirements.md) | 2026-07 하니스 |
 | [복원력 격차 리포트](docs/resilience-gap-report.md) | 산출물 |
 
