@@ -65,6 +65,42 @@ public final class ImageFreshness {
         return new Report(t.name(), reasons, false);
     }
 
+    /**
+     * 변형 이미지 노후(REQ-083): 기본 이미지 사유를 그대로 물려받고, 변형 이미지 없음 · 기본 이미지 바뀜
+     * (chaos.base.id ≠ 현재 기본 이미지 ID) · 변형 Dockerfile 해시 불일치를 더한다.
+     */
+    public static Report checkVariant(TargetConfig t, String variant, Path harnessRoot) {
+        String image = com.chaos.support.VariantImages.resolve(t.image(), variant);
+        String label = t.name() + "[" + variant + "]";
+        com.chaos.config.VariantConfig vc = t.variants().get(variant);
+        if (vc == null) {
+            return new Report(label, List.of("변형 정의 없음: variants." + variant), false);
+        }
+        Map<String, String> labels;
+        try {
+            labels = labels(image);
+        } catch (com.github.dockerjava.api.exception.NotFoundException e) {
+            return new Report(label, List.of("이미지 없음: " + image + " (buildImages 를 먼저 실행한다)"), false);
+        }
+        List<String> reasons = new ArrayList<>();
+        Report base = check(t, harnessRoot);
+        reasons.addAll(base.reasons());
+        try {
+            String baseId = DockerClientFactory.instance().client().inspectImageCmd(t.image()).exec().getId();
+            if (!baseId.equals(labels.get("chaos.base.id"))) {
+                reasons.add("기본 이미지 바뀜(변형을 다시 빌드한다)");
+            }
+        } catch (com.github.dockerjava.api.exception.NotFoundException e) {
+            reasons.add("기본 이미지 없음: " + t.image());
+        }
+        Path df = Path.of(vc.dockerfile());
+        String now = ImageBuilder.sha256(df.isAbsolute() ? df : harnessRoot.resolve(df));
+        if (!now.equals(labels.get("chaos.dockerfile.sha"))) {
+            reasons.add("Dockerfile 해시 불일치(변형)");
+        }
+        return new Report(label, reasons, false);
+    }
+
     /** strict 면 AssertionError, 아니면 경고만 출력한다. */
     public static void enforce(Report r, boolean strict) {
         if (!r.stale()) {

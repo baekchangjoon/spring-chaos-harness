@@ -79,6 +79,16 @@
 - Task 13 Step 4 참조 정정: E2E는 Task 16(S-I16).
 - Task 18: PR 생성 후 라벨 run URL을 요구사항 매트릭스에 적는 docs 전용 커밋을 명시 단계로(S-I18). 이 커밋은 DocDriftTest만 재확인.
 
+## 개정 2 (Gemini 슬롯 대체 리뷰 8건 반영, 2026-11-30) — 개정 1보다 우선
+
+- **attempts·NS 규칙(I1)**: 비교 저장소의 **측정 셀**(PASS/RED/INVALID/NA, S0 포함)은 attempts ≥1, **NS 셀은 attempts 없음**. Task 8 검사 ③은 NS를 제외한다. `runS0()`은 비교 저장소에서 attempts 1개를 직접 기록한다(`ScenarioRunnerTest#attemptsAlwaysForCompareStore`에 S0 단언). S0은 `viaSpi()==false`이므로 Task 6에서 `grep viaSpi` 소비처(RunPlanner, JournalSummary, ScenarioClassSupport.fillMissing, ScenarioRunner.run, ReportVerifier)를 점검해 S0이 "주입 없음·단위 주입기 셀"로 처리되는지 확인한다(I4).
+- **Task 5b 정식화(I2)** — **REQ-IDs:** REQ-086, REQ-073. Files: Create `selftest/ServiceInjectorSelfTest.java`, `support/ServiceSelfTestTag.java`, `src/test/resources/service-selftest-netem.yaml`; Modify `build.gradle`(`serviceSelfTest` Test 태스크: `includeTags('ServiceSelfTest')`, `resetRunIds`, chaosSysProps·dockerEnv·api.version), `scripts/verify-build-contracts.sh`(게이트 결과 XML에 `ServiceInjectorSelfTest` testcase 0건). 완료 조건: 기본 `test`에서 0건(계약 단계 PASS), `./gradlew serviceSelfTest -Pchaos.config=src/test/resources/service-selftest-netem.yaml`이 어댑터 부재로 **red**임을 확인해 ledger에 기록. Task 12의 Files Create/Modify는 삭제 — Task 12는 전 주입기 green 확인, REQ-088·089 단언 보강, 매트릭스 갱신만.
+- **pumba tc 이미지 교체 책임(I3)**: Task 9 Files에 `support/ChaosStack.java` Modify 추가. `ChaosStack.pumbaTcImage()`는 `ToolsLock.pumbaTcImage(ConfigLoader.rootDir())`를 부른다. `ToolsLockTest#sweepUsesLockedTcImage`(스윕 이미지 저장소 == lock `pumba.tcImage` 저장소).
+- **DocDrift 위치(I5)**: Task 14의 "DocDrift 대상은 Task 16"은 **Task 17**. 경로는 `src/test/java/com/chaos/docs/DocDriftTest.java`. Task 16 Step 4에서 matrix.md 생성 직후 `DocDriftTest#matrixMatchesRender`를 먼저 돌린다.
+- **shutdown hook(I6)**: `HelperSweeper.sweepRunHelpers`는 Docker 미가용 시 예외를 삼키고 즉시 반환한다(구현됨: `RuntimeException | Error` catch). 별도 테스트는 두지 않는다 — Ruling으로 ledger에 기록.
+- **Task 4 시그니처(I7)**: 구현된 형태가 정답 — `CommandInjector(String, CommandInjectorConfig, Path outDir, Path harnessRoot, RunContext run)`, 테스트는 `RunContext.of(...)`.
+- **CTK 전제(I8)**: ChaosStack은 Toxiproxy에 네트워크 별칭 `toxiproxy`를 이미 단다(`ChaosStack.start`). CTK `/out`은 `withTmpFs(Map.of("/out", "rw"))`로 쓰기 가능하게 하고 종료 전 `copyFileFromContainer`로 꺼낸다 — 종료 후에는 tmpfs가 사라지므로 `chaos run` 완료를 로그로 기다린 뒤 복사하고 컨테이너를 멈춘다.
+
 ## 완료 정의(F-I13)
 
 1. 요구사항명세 커버리지 대상 41개 REQ 전부 🟢(각 행의 테스트명이 실제 통과 테스트와 일치), 개정된 1단계 REQ도 green.

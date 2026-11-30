@@ -33,6 +33,11 @@ class ServicePreconditionTest {
     void stack_starts_and_baseline_ok(TargetConfig target) {
         // REQ-046: 이미지 노후 점검(기본 경고, -Pchaos.strictImages=true 면 실패)
         ImageFreshness.enforce(ImageFreshness.check(target, ConfigLoader.rootDir()), ImageFreshness.strictFromSystem());
+        // REQ-083: 선언된 변형 이미지도 같은 기준으로 점검한다
+        for (String v : target.variants().keySet()) {
+            ImageFreshness.enforce(ImageFreshness.checkVariant(target, v, ConfigLoader.rootDir()),
+                    ImageFreshness.strictFromSystem());
+        }
         try (ChaosStack stack = ChaosStack.forTarget(target, Map.of(),
                 new ToxiproxyInjector("toxiproxy"))) {
             stack.start();

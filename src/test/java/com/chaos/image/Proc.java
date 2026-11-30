@@ -6,13 +6,13 @@ import java.nio.file.Path;
 import java.util.List;
 
 /** 외부 명령(git, docker, sh) 실행 결과. */
-record Proc(int exit, String out) {
+public record Proc(int exit, String out) {
 
-    static Proc run(Path dir, List<String> argv) {
+    public static Proc run(Path dir, List<String> argv) {
         return run(dir, argv, java.util.Map.of());
     }
 
-    static Proc run(Path dir, List<String> argv, java.util.Map<String, String> env) {
+    public static Proc run(Path dir, List<String> argv, java.util.Map<String, String> env) {
         try {
             ProcessBuilder pb = new ProcessBuilder(argv).redirectErrorStream(true);
             pb.environment().putAll(env);
@@ -30,7 +30,7 @@ record Proc(int exit, String out) {
         }
     }
 
-    boolean ok() {
+    public boolean ok() {
         return exit == 0;
     }
 }
