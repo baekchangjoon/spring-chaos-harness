@@ -35,15 +35,30 @@ cd spring-chaos-harness
 # 1) 대상 이미지 빌드 (설정의 source 를 근거로 빌드하고 출처 라벨을 붙인다)
 ./gradlew buildImages -Pchaos.config=config/ci-public.yaml
 
-# 2) 게이트 — 하니스 정확성 + 정상상태 확립. 항상 green 이어야 한다
+# 2) 게이트 — 하니스 정확성 + 정상상태 확립. 항상 green 이어야 한다 (약 4분)
 ./gradlew test -Pchaos.config=config/ci-public.yaml
 
-# 3) 리포트 — 장애 시나리오 실행 후 산출물 검사
+# 3) 리포트 — 장애 시나리오 실행 후 산출물 검사 (약 4분)
 ./gradlew chaosReport verifyReport -Pchaos.config=config/ci-public.yaml
+
+# 4) 이번 실행이 만든 컨테이너·네트워크·이미지가 남지 않았는지 확인
+scripts/verify-no-leaks.sh
 ```
 
-결과는 `docs/resilience-gap-report.md`(셀 표와 기준선 대비 변화)와 `docs/injector-journal/<주입기>.md`
-(주입·복구 소요, 실패 건수)에 생깁니다. 실행마다의 원자료는 `build/chaos/<runId>/`에 남습니다.
+2·3단계는 진행 중 출력이 적습니다. 첫 실행은 베이스 이미지를 내려받느라 더 오래 걸립니다.
+
+**결과 확인**
+- `docs/resilience-gap-report.md` 맨 위 `마지막 실행:` 줄이 이번 실행 ID(`build/chaos/` 아래 가장 최근 디렉터리
+  이름)와 같으면 완료입니다. 셀 표에 petclinic 17행이 있고, 3단계는 `verifyReport: OK`로 끝납니다.
+- petclinic은 DB 장애에서 응답하지 못하는 결함이 있어 `red`가 여러 개(S1·S1b·S3·S4·S6) 나옵니다. 빌드는
+  성공으로 끝나는 것이 정상입니다 — `red`는 테스트 실패가 아니라 발견된 결함입니다.
+- 주입기별 주입·복구 소요와 실패 건수는 `docs/injector-journal/<주입기>.md`에, 실행 원자료는
+  `build/chaos/<runId>/`에 남습니다.
+
+> **커밋된 리포트를 덮어씁니다.** 저장소에는 6개 대상 전체 실행 결과가 커밋돼 있습니다. 빠른 시작(petclinic만)을
+> 돌리면 `docs/reports/gap-cells.json`에 petclinic 셀이 병합되고, `docs/resilience-gap-report.md`와
+> `docs/injector-journal/`이 공개 설정 기준으로 다시 만들어집니다(설정에 없는 대상은 "숨긴 셀"로만 셉니다).
+> 원래대로 되돌리려면 `git checkout -- docs/`를 실행합니다.
 
 > petclinic 을 다른 위치에 두었다면 `PETCLINIC_DIR=/path/to/spring-petclinic` 을 지정합니다.
 
@@ -71,6 +86,7 @@ cd spring-chaos-harness
 ## 설정 파일
 
 대상·주입기·실행 범위를 YAML 하나로 정의합니다. Java 코드를 고치지 않고 대상을 추가하거나 뺄 수 있습니다.
+아래 예시는 설명을 위해 줄인 것입니다. 실제 파일(`config/ci-public.yaml`)은 주입기 2개와 실행 항목 4개를 씁니다.
 
 | 파일 | 내용 |
 |---|---|
@@ -136,6 +152,9 @@ injectors:
 ```
 
 - 지원하지 않는 장애는 리포트에 `N/S`로 남습니다. 조용히 빠지지 않습니다.
+- 리포트의 주입기 열에는 설정한 주입기 외에 두 이름이 더 나옵니다. `jdbc-side`는 S6(테이블 락)에서 하니스가 DB에
+  직접 접속해 락을 거는 경우이고, `docker-api`는 INSTANCE 시나리오에서 Docker API로 컨테이너를 멈추거나 자원을
+  조이는 경우입니다. 둘 다 설정으로 바꾸는 주입기가 아니라 하니스에 내장된 수단입니다.
 - `verify`가 있으면 주입 직후와 원복 후 상태를 확인합니다. 원복이 확인되지 않으면 그 실행 단위의 남은
   시나리오는 `INVALID`로 기록되고 실행하지 않습니다.
 
@@ -175,7 +194,13 @@ INSTANCE는 EC2 인스턴스 장애를 컨테이너 수준으로 근사한 것�
 - 리포트의 "기준선 대비 변화" 절은 2026-08-10 결과(`docs/reports/baseline-2026-08-10.json`)와 셀 단위로
   비교합니다(유지·신규 red·해소·판정 불가·미실행 등). 대상 코드를 고치지 않으므로 같은 결함이 다시 검출되는지가
   여기서 드러납니다.
-- 사람이 남길 메모는 `docs/reports/notes.md`에 쓰면 리포트 끝에 붙습니다.
+- 사람이 남길 메모는 `docs/reports/notes.md`에 쓰면 리포트 끝에 붙습니다. 어느 설정으로 렌더링하든 항상 붙습니다.
+- `숨긴 셀 n개(설정 외 대상)`는 저장소에는 있지만 이번 설정에 없는 대상의 셀 수입니다(예: 공개 설정으로 렌더링할
+  때의 tainted 대상 셀).
+- 최소 합격은 "유한 시간 안에 응답했는가"입니다. 그래서 S2(지연 +3초)에서 39초 걸려 200을 받아도 `pass`입니다.
+  빨리 실패했는지는 `이상신호` 열이 보여 줍니다.
+- 근거의 `30000ms`처럼 딱 떨어지는 값은 프로브 타임아웃(S4는 30초, S1·S3·S6은 15초)에 걸려 응답을 받지 못했다는
+  뜻입니다.
 
 ## 검증 명령
 
