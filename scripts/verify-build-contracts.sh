@@ -101,6 +101,13 @@ if CHAOS_CONFIG=build/contract/alias.yaml scripts/build-images.sh authuser >"$WO
    && grep -q "OK  auth-user" "$WORK/out.log"; then pass "build-images.sh 옛 이름 authuser 별칭"; else bad "build-images.sh 별칭"; fi
 docker rmi -f "chaos-contract-alias:$RUN_TAG" >/dev/null 2>&1 || true
 
+# 6) compareReport 는 -Pchaos.config 없이 시작하지 않는다(REQ-094): 의존 태스크도 돌지 않고 docs 불변
+runs_before="$(ls build/chaos 2>/dev/null | wc -l | tr -d ' ')"; before="$(checksum)"
+if ./gradlew -q compareReport >"$WORK/out.log" 2>&1; then bad "compareReport 가 설정 없이 성공"
+elif grep -q "compareReport 는 -Pchaos.config 가 필요하다" "$WORK/out.log" && [[ "$(checksum)" == "$before" ]] \
+     && [[ "$(ls build/chaos 2>/dev/null | wc -l | tr -d ' ')" == "$runs_before" ]]; then pass "compareReport 설정 누락 시 즉시 실패(docs·실행 디렉터리 불변)"
+else bad "compareReport 설정 누락 처리"; cat "$WORK/out.log" >&2; fi
+
 # 5) fetch-tools 오프라인 계약(REQ-085): 가짜 tarball·임시 lock, 실제 build/tools 는 건드리지 않는다
 tools_sum() { { find build/tools -maxdepth 2 2>/dev/null || true; } | sort | shasum | cut -d' ' -f1; }
 tools_before="$(tools_sum)"
