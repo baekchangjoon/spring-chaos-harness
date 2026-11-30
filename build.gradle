@@ -49,7 +49,8 @@ ext.dockerEnv = desktopSock.exists()
 
 // 설정 파일(-Pchaos.config, 기본 chaos-harness.yaml)과 레포 루트를 모든 실행 태스크에 넘긴다.
 def chaosConfig = (project.findProperty('chaos.config') ?: 'chaos-harness.yaml').toString()
-def chaosSysProps = ['chaos.config': chaosConfig, 'chaos.root': projectDir.absolutePath]
+def chaosSysProps = ['chaos.config': chaosConfig, 'chaos.root': projectDir.absolutePath,
+                     'chaos.strictImages': (project.findProperty('chaos.strictImages') ?: 'false').toString()]
 
 // 누수 점검 범위(build/chaos/run-ids.txt)는 Gradle 빌드 1회마다 새로 시작한다(계획 개정 1 I13).
 gradle.taskGraph.whenReady { graph ->
@@ -89,6 +90,16 @@ tasks.register('renderReport', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     systemProperties chaosSysProps
 }
+
+// 설정의 source 를 근거로 대상 이미지를 빌드하고 출처 라벨을 붙인다(REQ-044). -Pchaos.targets=a,b
+tasks.register('buildImages', JavaExec) {
+    dependsOn 'validateChaosConfig'
+    mainClass = 'com.chaos.image.BuildImagesCli'
+    classpath = sourceSets.test.runtimeClasspath
+    systemProperties chaosSysProps
+    systemProperty 'chaos.targets', (project.findProperty('chaos.targets') ?: '').toString()
+}
+tasks.named('test') { mustRunAfter 'buildImages' }
 
 // 리포트 산출물 엄격 검사(게이트 밖, ignoreFailures 없음). 사용: ./gradlew chaosReport verifyReport
 tasks.register('verifyReport', JavaExec) {
