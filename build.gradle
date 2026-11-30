@@ -64,6 +64,22 @@ tasks.register('validateChaosConfig', JavaExec) {
     systemProperties chaosSysProps
 }
 
+// 기준선 이관(일회성): docs/reports/2026-08-10-baseline.md → baseline-2026-08-10.json + gap-cells.json
+tasks.register('migrateBaseline', JavaExec) {
+    dependsOn 'testClasses'
+    mainClass = 'com.chaos.report.BaselineMigrator'
+    classpath = sourceSets.test.runtimeClasspath
+    systemProperties chaosSysProps
+}
+
+// 병합 저장소 → docs/resilience-gap-report.md
+tasks.register('renderReport', JavaExec) {
+    dependsOn 'validateChaosConfig'
+    mainClass = 'com.chaos.report.RenderReportCli'
+    classpath = sourceSets.test.runtimeClasspath
+    systemProperties chaosSysProps
+}
+
 // 기본 게이트: SelfTest + Precondition + Unit (ChaosScenario red-by-design 제외)
 test {
     dependsOn 'validateChaosConfig'
