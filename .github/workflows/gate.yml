@@ -1,0 +1,144 @@
+name: Gate
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    types: [ opened, synchronize, reopened, labeled ]
+  workflow_dispatch:
+    inputs:
+      report:
+        description: "공개 설정으로 chaosReport + verifyReport 실행"
+        type: boolean
+        default: false
+
+jobs:
+  # 공개 설정(petclinic)만으로 게이트 — 비공개 이미지 불필요(REQ-047/050)
+  gate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: spring-chaos-harness
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: spring-chaos-harness
+      - uses: actions/checkout@v4
+        with:
+          repository: baekchangjoon/spring-petclinic
+          ref: main
+          path: spring-petclinic
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: spring-chaos-harness/*.gradle*
+      - name: 이미지 빌드 + 게이트(strict 노후 점검)
+        run: ./gradlew buildImages test -Pchaos.config=config/ci-public.yaml -Pchaos.strictImages=true
+      - name: 빌드 계약 검증
+        run: scripts/verify-build-contracts.sh
+      - name: 게이트가 docs 를 바꾸지 않음
+        run: test -z "$(git status --porcelain -- docs/)" || { git status --porcelain -- docs/; exit 1; }
+      - name: 누수 검증
+        if: always()
+        run: scripts/verify-no-leaks.sh --all-labels
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gate-results
+          path: |
+            spring-chaos-harness/build/chaos/**
+            spring-chaos-harness/build/test-results/**
+
+  # tainted 게이트 — 시크릿이 있을 때만(REQ-051). job 수준 if 로는 secrets 를 볼 수 없어 첫 step 에서 분기한다.
+  tainted:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 시크릿 확인
+        id: check
+        env:
+          T: ${{ secrets.TAINTED_READ_TOKEN }}
+        run: |
+          if [ -z "$T" ]; then
+            echo "tainted 게이트 건너뜀: 시크릿 없음" >> "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.run == 'true'
+        with:
+          path: spring-chaos-harness
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.run == 'true'
+        with:
+          repository: baekchangjoon/spring-petclinic
+          ref: main
+          path: spring-petclinic
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.run == 'true'
+        with: { repository: baekchangjoon/tainted-spring-diary, token: "${{ secrets.TAINTED_READ_TOKEN }}", path: tainted-spring-diary }
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.run == 'true'
+        with: { repository: baekchangjoon/tainted-spring-analytics, token: "${{ secrets.TAINTED_READ_TOKEN }}", path: tainted-spring-analytics }
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.run == 'true'
+        with: { repository: baekchangjoon/tainted-spring-mindgraph, token: "${{ secrets.TAINTED_READ_TOKEN }}", path: tainted-spring-mindgraph }
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.run == 'true'
+        with: { repository: baekchangjoon/tainted-spring-auth-user, token: "${{ secrets.TAINTED_READ_TOKEN }}", path: tainted-spring-auth-user }
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.run == 'true'
+        with: { repository: baekchangjoon/tainted-spring-community, token: "${{ secrets.TAINTED_READ_TOKEN }}", path: tainted-spring-community }
+      - uses: actions/setup-java@v4
+        if: steps.check.outputs.run == 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: 루트 설정 게이트
+        if: steps.check.outputs.run == 'true'
+        working-directory: spring-chaos-harness
+        run: ./gradlew buildImages test -Pchaos.strictImages=true
+      - name: 누수 검증
+        if: steps.check.outputs.run == 'true' && always()
+        working-directory: spring-chaos-harness
+        run: scripts/verify-no-leaks.sh --all-labels
+
+  # 리포트(non-gating, 수동 또는 PR 라벨 run-report) — REQ-052
+  report:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.report) ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-report'))
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: spring-chaos-harness
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: spring-chaos-harness
+      - uses: actions/checkout@v4
+        with:
+          repository: baekchangjoon/spring-petclinic
+          ref: main
+          path: spring-petclinic
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: spring-chaos-harness/*.gradle*
+      - name: 이미지 빌드 + 리포트 + 산출물 검사
+        run: ./gradlew buildImages chaosReport verifyReport -Pchaos.config=config/ci-public.yaml
+      - name: 누수 검증
+        if: always()
+        run: scripts/verify-no-leaks.sh --all-labels
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-results
+          path: |
+            spring-chaos-harness/build/chaos/**
+            spring-chaos-harness/docs/resilience-gap-report.md
+            spring-chaos-harness/docs/injector-journal/**
