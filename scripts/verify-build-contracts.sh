@@ -11,7 +11,9 @@ RUN_TAG="contract-$$-$(date +%s)"
 fail=0
 
 cleanup() {
-  docker images -q --filter "label=test-run=$RUN_TAG" | xargs -r docker rmi -f >/dev/null 2>&1 || true
+  # 이 스크립트가 만든 이미지는 라벨이 아니라 태그로 식별한다(buildImages 는 test-run 라벨을 붙이지 않는다)
+  docker rmi -f "chaos-contract-ok:$RUN_TAG" "chaos-contract-ok:$RUN_TAG-keep" "chaos-contract-alias:$RUN_TAG" \
+    >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT INT TERM

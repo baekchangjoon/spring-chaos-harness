@@ -28,8 +28,8 @@ class JournalTest {
         }
         String md = JournalSummary.render("toxiproxy",
                 new InjectorMeta(InjectionPoint.NETWORK_PROXY, List.of(), List.of(), List.of()), es, "r");
-        assertThat(md).contains("| LATENCY | 10 | 50 | 100 | 5 | 10 | 2 | 0 |");
-        assertThat(md).contains("주입 지점: `NETWORK_PROXY`").contains("대표 사유: boom (2건)");
+        assertThat(md).contains("| LATENCY | 10 | 50 | 100 | 5 | 10 | 2 | 0 |")
+                .contains("주입 지점: `NETWORK_PROXY`").contains("대표 사유: boom (2건)");
     }
 
     @Test

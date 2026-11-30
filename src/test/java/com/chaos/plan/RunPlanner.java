@@ -60,7 +60,8 @@ public final class RunPlanner {
 
     /** kafkaChain 을 가진 대상의 K1/K2 단위. 주입기·배선은 그 대상이 처음 나오는 KAFKA runs 항목을 따른다. */
     public static List<RunUnit> kafkaChainUnits(HarnessConfig cfg) {
-        Map<String, RunUnit> out = new LinkedHashMap<>();
+        Map<String, RunUnit> first = new LinkedHashMap<>();
+        Map<String, Set<ScenarioId>> scenarios = new LinkedHashMap<>();
         for (RunConfig r : cfg.runs()) {
             if (!r.domains().contains(Domain.KAFKA)) {
                 continue;
@@ -71,11 +72,16 @@ public final class RunPlanner {
             for (String tn : r.targets()) {
                 TargetConfig t = cfg.target(tn);
                 if (t.kafkaChain() != null && !sc.isEmpty()) {
-                    out.putIfAbsent(tn, new RunUnit(t, r.injectors().get(0), r.wiringFor(Domain.KAFKA), Domain.KAFKA, sc));
+                    // 주입기·배선은 첫 항목을 따르고, 시나리오는 합집합(plan() 과 같은 병합 규칙)
+                    first.putIfAbsent(tn, new RunUnit(t, r.injectors().get(0), r.wiringFor(Domain.KAFKA), Domain.KAFKA, sc));
+                    scenarios.computeIfAbsent(tn, k -> EnumSet.noneOf(ScenarioId.class)).addAll(sc);
                 }
             }
         }
-        return List.copyOf(out.values());
+        return first.values().stream()
+                .map(u -> new RunUnit(u.target(), u.injector(), u.wiring(), u.domain(),
+                        List.copyOf(scenarios.get(u.target().name()))))
+                .toList();
     }
 
     /** 계획된 전체 셀(일반 단위 + 체인 단위). 같은 키는 처음 것을 유지한다. */
