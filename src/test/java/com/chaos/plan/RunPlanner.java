@@ -42,7 +42,7 @@ public final class RunPlanner {
                 for (Domain d : sorted(r.domains())) {
                     List<ScenarioId> wanted = scenariosFor(r, d);
                     if (d == Domain.INSTANCE) {
-                        add(units, t, DOCKER_API, Wiring.NA, d, wanted);
+                        add(units, t, DOCKER_API, Wiring.NA, d, wanted, r.repeat());
                         continue;
                     }
                     for (String inj : r.injectors()) {
@@ -50,7 +50,7 @@ public final class RunPlanner {
                         if (sc.contains(ScenarioId.S6) && !s6Owner.add(t.name())) {
                             sc.remove(ScenarioId.S6); // 대상당 한 번만
                         }
-                        add(units, t, inj, r.wiringFor(d), d, sc);
+                        add(units, t, inj, r.wiringFor(d), d, sc, r.repeat());
                     }
                 }
             }
@@ -140,10 +140,16 @@ public final class RunPlanner {
     }
 
     private static void add(Map<String, Builder> units, TargetConfig t, String inj, Wiring w, Domain d,
-                            List<ScenarioId> sc) {
+                            List<ScenarioId> sc, Map<ScenarioId, Integer> repeat) {
         Builder b = units.computeIfAbsent(t.name() + "|" + inj + "|" + w.display() + "|" + d,
                 k -> new Builder(t, inj, w, d));
         b.scenarios.addAll(sc);
+        // 같은 단위로 병합되는 runs 항목의 반복 수는 시나리오별 최댓값(REQ-074)
+        repeat.forEach((s, n) -> {
+            if (sc.contains(s)) {
+                b.repeat.merge(s, n, Math::max);
+            }
+        });
     }
 
     private static final class Builder {
@@ -152,6 +158,7 @@ public final class RunPlanner {
         final Wiring wiring;
         final Domain domain;
         final LinkedHashSet<ScenarioId> scenarios = new LinkedHashSet<>();
+        final Map<ScenarioId, Integer> repeat = new java.util.EnumMap<>(ScenarioId.class);
 
         Builder(TargetConfig target, String injector, Wiring wiring, Domain domain) {
             this.target = target;
@@ -161,7 +168,7 @@ public final class RunPlanner {
         }
 
         RunUnit build() {
-            return new RunUnit(target, injector, wiring, domain, List.copyOf(scenarios));
+            return new RunUnit(target, injector, wiring, domain, List.copyOf(scenarios), Map.copyOf(repeat));
         }
     }
 }

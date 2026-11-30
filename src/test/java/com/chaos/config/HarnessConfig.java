@@ -6,7 +6,8 @@ import java.util.Map;
 
 /** 하니스 설정 루트(chaos-harness.yaml). {@link ConfigLoader#load} 로만 만든다. */
 public record HarnessConfig(int version, StackConfig stack, Defaults defaults, List<TargetConfig> targets,
-                            Map<String, InjectorConfig> injectors, List<RunConfig> runs, Path file, Path root) {
+                            Map<String, InjectorConfig> injectors, List<RunConfig> runs, Path file, Path root,
+                            ReportConfig report) {
 
     public record StackConfig(String toxiproxyImage) {
         public static final String DEFAULT_TOXIPROXY = "ghcr.io/shopify/toxiproxy:2.11.0";

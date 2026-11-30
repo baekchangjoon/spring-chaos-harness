@@ -127,7 +127,7 @@ def gateExpectedClasses = [
     'com.chaos.gate.BuildTaskTest', 'com.chaos.gate.LeakGateTest',
     'com.chaos.ServicePreconditionTest', 'com.chaos.image.ImageFreshnessTest',
     'com.chaos.docs.DocDriftTest', 'com.chaos.image.ImageBuilderTest',
-    'com.chaos.injector.ToxiproxyInjectorTest',
+    'com.chaos.injector.ToxiproxyInjectorTest', 'com.chaos.selftest.SelfTestEnumerationTest',
 ]
 tasks.register('verifyGateCoverage') {
     doLast {

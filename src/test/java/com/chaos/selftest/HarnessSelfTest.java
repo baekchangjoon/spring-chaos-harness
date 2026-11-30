@@ -57,7 +57,7 @@ class HarnessSelfTest {
 
     static Stream<Arguments> supportedCases() {
         List<Arguments> out = new ArrayList<>();
-        for (String name : CFG.injectors().keySet()) {
+        for (String name : SelfTestEnumeration.infraInjectors(CFG)) {
             ConfigLoader.validateForInfraOnly(name, CFG.injectors().get(name));
             FaultInjector probe = Injectors.create(name, CFG);
             for (DbKind engine : DbKind.values()) {
@@ -71,7 +71,7 @@ class HarnessSelfTest {
 
     static Stream<Arguments> unsupportedCases() {
         List<Arguments> out = new ArrayList<>();
-        for (String name : CFG.injectors().keySet()) {
+        for (String name : SelfTestEnumeration.infraInjectors(CFG)) {
             FaultInjector probe = Injectors.create(name, CFG);
             for (FaultKind k : FaultKind.values()) {
                 if (!probe.supported(Dependency.DB).contains(k)) {

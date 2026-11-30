@@ -8,6 +8,7 @@ import com.chaos.support.Unit;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -112,12 +113,16 @@ class HarnessConfigTest {
     static final String CMD_ALL_UNSUPPORTED = """
               cmd:
                 type: command
+                injectionPoint: HOST
+                unit: "u"
+                verifyMode: independent
                 faults:
                   DOWN_REFUSE: unsupported
                   DOWN_BLACKHOLE: unsupported
                   LATENCY: unsupported
                   RESET: unsupported
                   BANDWIDTH: unsupported
+                  CALL_ERROR: unsupported
             """;
 
     /** 같은 이름의 대상을 하나 더 넣는 치환 문자열(이름 중복 오류용). */
@@ -166,6 +171,9 @@ class HarnessConfigTest {
     static final String DOCKER_PAUSE = """
               docker-pause:
                 type: command
+                injectionPoint: CONTAINER_RUNTIME
+                unit: "컨테이너 전체 정지"
+                verifyMode: independent
                 faults:
                   DOWN_BLACKHOLE:
                     inject: [docker, pause, "${chaos.dep.container}"]
@@ -242,7 +250,8 @@ class HarnessConfigTest {
         ConfigException e = fail(withInjector(DOCKER_PAUSE.replace(
                 "[docker, pause, \"${chaos.dep.container}\"]", "[docker, pause, \"${chaos.service.container}\"]")));
         assertThat(e.getMessage()).contains("service.container");
-        assertThat(e.yamlPath()).isEqualTo("injectors.docker-pause.faults.DOWN_BLACKHOLE");
+        // 2단계 개정(REQ-067): 경로는 argv 요소까지 가리킨다
+        assertThat(e.yamlPath()).isEqualTo("injectors.docker-pause.faults.DOWN_BLACKHOLE.inject[2]");
     }
 
     @Test
@@ -281,5 +290,148 @@ class HarnessConfigTest {
     void emptyOrNonMappingFileFails() throws IOException {
         fail("");
         fail("- a\n- b\n");
+    }
+
+    // ------------------------------------------------------------ 2단계(REQ-065~075)
+
+    /** 서비스 변수를 쓰는 command 주입기(설계 6.3 형식). __SELF__ 자리에 selfTest 줄을 넣는다. */
+    static final String SVC_CMD = """
+              svc:
+                type: command
+                injectionPoint: IN_PROCESS
+                unit: "메서드 호출"
+                verifyMode: self-reported
+            __SELF__
+                faults:
+                  LATENCY:
+                    inject: [scripts/injectors/x.sh, latency, "${chaos.service.container}", "${chaos.service.port}", "${chaos.fault.ms}"]
+                    recover: [scripts/injectors/x.sh, recover, "${chaos.service.container}"]
+                    verify: [scripts/injectors/x.sh, status, "${chaos.service.container}"]
+                    verifyExpect: active
+                    verifyCleanExpect: clean
+                  DOWN_REFUSE: unsupported
+                  DOWN_BLACKHOLE: unsupported
+                  RESET: unsupported
+                  TIMEOUT: unsupported
+                  BANDWIDTH: unsupported
+                  CALL_ERROR: unsupported
+            """;
+
+    private String svc(String selfLines) {
+        return withInjector(SVC_CMD.replace("__SELF__\n", selfLines));
+    }
+
+    @Test
+    @DisplayName("REQ-065: command 주입기는 injectionPoint·unit·verifyMode 가 필수이고 허용값만 받는다")
+    void commandInjectorRequiresPointUnitVerifyMode() throws IOException {
+        HarnessConfig ok = load(withInjector(DOCKER_PAUSE));
+        var c = (CommandInjectorConfig) ok.injectors().get("docker-pause");
+        assertThat(c.injectionPoint()).isEqualTo(com.chaos.injector.InjectionPoint.CONTAINER_RUNTIME);
+        assertThat(c.unit()).isEqualTo("컨테이너 전체 정지");
+        assertThat(c.verifyMode()).isEqualTo(com.chaos.injector.VerifyMode.INDEPENDENT);
+        for (String f : List.of("injectionPoint", "unit", "verifyMode")) {
+            String broken = DOCKER_PAUSE.lines().filter(l -> !l.trim().startsWith(f + ":"))
+                    .reduce("", (a, b) -> a + b + "\n");
+            assertThat(fail(withInjector(broken)).yamlPath()).isEqualTo("injectors.docker-pause." + f);
+        }
+        ConfigException bad = fail(withInjector(DOCKER_PAUSE.replace("CONTAINER_RUNTIME", "FOO")));
+        assertThat(bad.yamlPath()).isEqualTo("injectors.docker-pause.injectionPoint");
+        assertThat(bad.getMessage()).contains("NETWORK_PROXY");
+        ConfigException badMode = fail(withInjector(DOCKER_PAUSE.replace("verifyMode: independent", "verifyMode: maybe")));
+        assertThat(badMode.getMessage()).contains("self-reported");
+    }
+
+    @Test
+    @DisplayName("REQ-067: selfTest 가 infra(기본)면 서비스 변수를 쓸 수 없고 service 면 쓸 수 있다")
+    void serviceVarsOnlyForServiceSelfTest() throws IOException {
+        assertThat(fail(svc("")).yamlPath()).startsWith("injectors.svc.faults.LATENCY.inject");
+        HarnessConfig cfg = load(svc("    selfTest: service\n"));
+        var c = (CommandInjectorConfig) cfg.injectors().get("svc");
+        assertThat(c.selfTest()).isEqualTo(SelfTestMode.SERVICE);
+        assertThat(c.faults().get(FaultKind.LATENCY).orElseThrow().verifyCleanExpect()).isEqualTo("clean");
+        assertThat(fail(svc("    selfTest: other\n")).yamlPath()).isEqualTo("injectors.svc.selfTest");
+    }
+
+    @Test
+    @DisplayName("REQ-068: imageVariant 는 실행 단위 대상이 그 변형을 선언해야 한다")
+    void imageVariantMustExist() throws IOException {
+        String yaml = svc("    selfTest: service\n    service: { imageVariant: cm4sb }\n")
+                .replace("[petclinic], injectors: [toxiproxy]", "[petclinic], injectors: [svc]");
+        ConfigException e = fail(yaml);
+        assertThat(e.yamlPath()).isEqualTo("runs[0]");
+        assertThat(e.getMessage()).contains("svc").contains("cm4sb");
+        HarnessConfig ok = load(yaml.replace("    db: { kind: mysql, schema: petclinic, lockTable: owners }\n",
+                "    db: { kind: mysql, schema: petclinic, lockTable: owners }\n    variants: { cm4sb: { dockerfile: docker/x/Dockerfile } }\n"));
+        assertThat(ok.target("petclinic").variants()).containsKey("cm4sb");
+    }
+
+    @Test
+    @DisplayName("REQ-068: selfTestTarget 은 존재하고 변형을 선언해야 하며, 없으면 첫 public 대상이 필요하다")
+    void selfTestTargetMustExist() throws IOException {
+        String priv = svc("    selfTest: service\n").replace("    db: { kind: mysql", "    visibility: private\n    db: { kind: mysql");
+        assertThat(fail(priv).yamlPath()).isEqualTo("injectors.svc.selfTestTarget");
+        assertThat(load(priv.replace("    selfTest: service\n", "    selfTest: service\n    selfTestTarget: petclinic\n"))
+                .injectors()).containsKey("svc");
+        assertThat(fail(svc("    selfTest: service\n    selfTestTarget: nope\n")).yamlPath())
+                .isEqualTo("injectors.svc.selfTestTarget");
+        assertThat(fail(svc("    selfTest: service\n    service: { imageVariant: cm4sb }\n")).yamlPath())
+                .isEqualTo("injectors.svc.selfTestTarget");
+    }
+
+    @Test
+    @DisplayName("REQ-069: service.env 는 ${chaos.target.profile} 만 치환 변수로 받는다")
+    void serviceEnvRejectsArgvVars() throws IOException {
+        HarnessConfig ok = load(svc("    selfTest: service\n    service: { env: { P: \"${chaos.target.profile},x\" } }\n"));
+        assertThat(((CommandInjectorConfig) ok.injectors().get("svc")).service().env())
+                .containsEntry("P", "${chaos.target.profile},x");
+        assertThat(fail(svc("    selfTest: service\n    service: { env: { P: \"${chaos.dep.port}\" } }\n")).yamlPath())
+                .isEqualTo("injectors.svc.service.env.P");
+    }
+
+    @Test
+    @DisplayName("REQ-071: 훅 scope 별 허용 변수 — stack 범위는 dep.* 를 쓸 수 없다")
+    void hookScopeVars() throws IOException {
+        String stackDep = "    selfTest: service\n    prepare: { scope: stack, argv: [x, \"${chaos.dep.port}\"] }\n";
+        assertThat(fail(svc(stackDep)).yamlPath()).isEqualTo("injectors.svc.prepare.argv[1]");
+        HarnessConfig ok = load(svc("    selfTest: service\n    hookTimeoutSeconds: 30\n"
+                + "    prepare: { scope: dependency, argv: [x, \"${chaos.dep.port}\"] }\n"
+                + "    cleanup: { scope: stack, argv: [y, \"${chaos.stack.id}\"] }\n"));
+        var c = (CommandInjectorConfig) ok.injectors().get("svc");
+        assertThat(c.prepare().scope()).isEqualTo(HookConfig.Scope.DEPENDENCY);
+        assertThat(c.cleanup().argv()).containsExactly("y", "${chaos.stack.id}");
+        assertThat(c.hookTimeoutSeconds()).isEqualTo(30);
+        assertThat(((CommandInjectorConfig) load(withInjector(DOCKER_PAUSE)).injectors().get("docker-pause"))
+                .hookTimeoutSeconds()).isEqualTo(120);
+    }
+
+    static final String COMPARE_REPORT = "report: { cellStore: docs/reports/compare-cells.json, gapReport: false, keepJournals: true }\n";
+
+    @Test
+    @DisplayName("REQ-074: repeat 는 1~5, 단위 시나리오 키만 허용한다")
+    void repeatValidation() throws IOException {
+        String base = COMPARE_REPORT + VALID.replace("domains: [DB] }", "domains: [DB], scenarios: [S2], repeat: { S2: 3 } }");
+        assertThat(load(base).runs().get(0).repeat()).containsEntry(com.chaos.plan.ScenarioId.S2, 3);
+        assertThat(fail(base.replace("S2: 3", "S2: 0")).yamlPath()).isEqualTo("runs[0].repeat.S2");
+        assertThat(fail(base.replace("S2: 3", "S2: 6")).yamlPath()).isEqualTo("runs[0].repeat.S2");
+        assertThat(fail(base.replace("repeat: { S2: 3 }", "repeat: { S6: 2 }")).yamlPath()).isEqualTo("runs[0].repeat.S6");
+    }
+
+    @Test
+    @DisplayName("REQ-074: gap 저장소 설정에서는 repeat >1 을 거부한다")
+    void repeatRequiresCompareStore() throws IOException {
+        String noReport = VALID.replace("domains: [DB] }", "domains: [DB], scenarios: [S2], repeat: { S2: 3 } }");
+        assertThat(fail(noReport).yamlPath()).isEqualTo("runs[0].repeat.S2");
+    }
+
+    @Test
+    @DisplayName("REQ-075: report 생략 시 gap 저장소 기본값, 비교 값 바인딩, 알 수 없는 키 거부")
+    void reportDefaultsAndCompare() throws IOException {
+        assertThat(load(VALID).report()).isEqualTo(ReportConfig.DEFAULT);
+        ReportConfig r = load(COMPARE_REPORT + VALID).report();
+        assertThat(r.cellStore()).isEqualTo("docs/reports/compare-cells.json");
+        assertThat(r.gapReport()).isFalse();
+        assertThat(r.keepJournals()).isTrue();
+        assertThat(r.isCompare()).isTrue();
+        assertThat(fail("report: { foo: 1 }\n" + VALID).yamlPath()).isEqualTo("report.foo");
     }
 }

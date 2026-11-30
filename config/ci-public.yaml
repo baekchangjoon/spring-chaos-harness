@@ -23,6 +23,9 @@ injectors:
   toxiproxy: { type: toxiproxy }
   docker-pause:
     type: command
+    injectionPoint: CONTAINER_RUNTIME
+    unit: "컨테이너 전체 정지(docker pause)"
+    verifyMode: independent
     faults:
       DOWN_BLACKHOLE:
         inject: [docker, pause, "${chaos.dep.container}"]

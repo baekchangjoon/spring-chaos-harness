@@ -153,4 +153,36 @@ class RunPlannerTest {
                 .extracting(RunUnit::scenarios).isEqualTo(List.of(ScenarioId.K2));
         Files.delete(cfgFile);
     }
+
+    @Test
+    @DisplayName("REQ-074: 같은 단위로 병합되는 runs 항목의 repeat 는 시나리오별 최댓값이다")
+    void repeatPerScenarioMergedByMax() throws IOException {
+        Path f = Files.createTempFile("repeat", ".yaml");
+        Files.writeString(f, """
+                version: 1
+                report: { cellStore: docs/reports/compare-cells.json, gapReport: false, keepJournals: true }
+                targets:
+                  - name: petclinic
+                    image: chaos-petclinic:local
+                    port: 8080
+                    profile: mysql
+                    health: /h
+                    baseline: /b
+                    stimulus: /s
+                    db: { kind: mysql, schema: petclinic }
+                injectors:
+                  toxiproxy: { type: toxiproxy }
+                runs:
+                  - { targets: [petclinic], injectors: [toxiproxy], domains: [DB], scenarios: [S1, S2], repeat: { S2: 2 } }
+                  - { targets: [petclinic], injectors: [toxiproxy], domains: [DB], scenarios: [S2], repeat: { S2: 3 } }
+                """);
+        try {
+            List<RunUnit> units = RunPlanner.plan(ConfigLoader.load(f, Map.of(), ROOT));
+            assertThat(units).hasSize(1);
+            assertThat(units.get(0).repeatOf(ScenarioId.S2)).isEqualTo(3);
+            assertThat(units.get(0).repeatOf(ScenarioId.S1)).isEqualTo(1);
+        } finally {
+            Files.deleteIfExists(f);
+        }
+    }
 }
