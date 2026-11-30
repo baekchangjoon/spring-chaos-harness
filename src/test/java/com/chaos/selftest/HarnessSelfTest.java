@@ -13,6 +13,8 @@ import com.chaos.injector.FaultSpec;
 import com.chaos.injector.Injectors;
 import com.chaos.injector.UnsupportedFaultException;
 import com.chaos.injector.Verification;
+import com.chaos.report.Journal;
+import com.chaos.report.RunContext;
 import com.chaos.support.ChaosStack;
 import com.chaos.support.DbKind;
 import com.chaos.support.Dependency;
@@ -164,14 +166,24 @@ class HarnessSelfTest {
         List<String> shapes = new ArrayList<>();
         assertTimeoutPreemptively(Duration.ofSeconds(30), () -> {
             for (int i = 0; i < 2; i++) {
+                long t0 = System.nanoTime();
                 FaultHandle h = inj.inject(spec(kind));
+                long injectMs = elapsed(t0);
                 Symptom s;
+                Verification va;
+                long r0;
                 try {
-                    assertThat(h.verifyActive()).as("주입 직후 활성").isEqualTo(Verification.ACTIVE);
+                    va = h.verifyActive();
+                    assertThat(va).as("주입 직후 활성").isEqualTo(Verification.ACTIVE);
                     s = probe(stack, query(kind));
                 } finally {
+                    r0 = System.nanoTime();
                     h.close();
                 }
+                RunContext ctx = RunContext.current();
+                ctx.journal().record(new Journal.JournalEntry(ctx.runId(), ctx.harnessSha(), injectorName,
+                        "infraOnly-" + engine, "selftest", kind, injectMs, elapsed(r0), va,
+                        inj.verifyClean(Dependency.DB), s.ok() ? null : s.errorKind(), "selftest"));
                 assertSymptom(kind, s, baseMs);
                 shapes.add(s.shape());
                 assertThat(inj.verifyClean(Dependency.DB)).as("원복 확인").isEqualTo(Verification.INACTIVE);

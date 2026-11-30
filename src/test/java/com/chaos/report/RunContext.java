@@ -20,7 +20,12 @@ import java.util.concurrent.ThreadLocalRandom;
  */
 public final class RunContext {
 
-    private static final RunContext CURRENT = new RunContext(newRunId(), null, Journal.NOOP);
+    private static final RunContext CURRENT = newCurrent();
+
+    private static RunContext newCurrent() {
+        String id = newRunId();
+        return new RunContext(id, null, new FileJournal(buildChaosDir().resolve(id).resolve("journal.jsonl")));
+    }
 
     private final String runId;
     private volatile String harnessSha;
@@ -84,6 +89,19 @@ public final class RunContext {
             Files.writeString(dir().resolve("cells.jsonl"), CellStore.MAPPER.writer()
                     .without(com.fasterxml.jackson.databind.SerializationFeature.INDENT_OUTPUT)
                     .writeValueAsString(cell) + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private final java.util.Map<String, InjectorMeta> injectorMeta = new java.util.TreeMap<>();
+
+    /** 주입기 고정 메타를 build/chaos/&lt;runId&gt;/injectors.json 에 남긴다(저널 요약 머리용). */
+    public synchronized void recordInjectorMeta(String injector, InjectorMeta meta) {
+        injectorMeta.put(injector, meta);
+        try {
+            Files.createDirectories(dir());
+            CellStore.MAPPER.writeValue(dir().resolve("injectors.json").toFile(), injectorMeta);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
