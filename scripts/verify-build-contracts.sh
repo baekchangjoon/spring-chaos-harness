@@ -101,6 +101,18 @@ if CHAOS_CONFIG=build/contract/alias.yaml scripts/build-images.sh authuser >"$WO
    && grep -q "OK  auth-user" "$WORK/out.log"; then pass "build-images.sh 옛 이름 authuser 별칭"; else bad "build-images.sh 별칭"; fi
 docker rmi -f "chaos-contract-alias:$RUN_TAG" >/dev/null 2>&1 || true
 
+# 7) --tc-image 누수 검사 양성·음성 대조(REQ-099): 가짜 tc 이미지(alpine 재태그)로
+docker image tag alpine:3.20 "chaos-contract-tc:$RUN_TAG" >/dev/null
+printf 'pumba.tcImage=chaos-contract-tc:%s\n' "$RUN_TAG" > "$WORK/tc.lock"
+if TOOLS_LOCK="$WORK/tc.lock" scripts/verify-no-leaks.sh --allow-empty --tc-image >"$WORK/out.log" 2>&1; then
+  pass "--tc-image 양성: 보조 컨테이너 없으면 통과"; else bad "--tc-image 양성"; cat "$WORK/out.log" >&2; fi
+tcc="$(docker run -d --label "test-run=$RUN_TAG" "chaos-contract-tc:$RUN_TAG" sleep 60)"
+if TOOLS_LOCK="$WORK/tc.lock" scripts/verify-no-leaks.sh --allow-empty --tc-image >"$WORK/out.log" 2>&1; then
+  bad "--tc-image 음성: 보조 컨테이너가 있는데 통과"
+else grep -q "ancestor=chaos-contract-tc" "$WORK/out.log" && pass "--tc-image 음성: 보조 컨테이너 검출" || bad "--tc-image 음성 메시지"; fi
+docker rm -f "$tcc" >/dev/null 2>&1 || true
+docker rmi -f "chaos-contract-tc:$RUN_TAG" >/dev/null 2>&1 || true
+
 # 6) compareReport 는 -Pchaos.config 없이 시작하지 않는다(REQ-094): 의존 태스크도 돌지 않고 docs 불변
 runs_before="$(ls build/chaos 2>/dev/null | wc -l | tr -d ' ')"; before="$(checksum)"
 if ./gradlew -q compareReport >"$WORK/out.log" 2>&1; then bad "compareReport 가 설정 없이 성공"

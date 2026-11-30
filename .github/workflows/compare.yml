@@ -1,0 +1,62 @@
+name: Compare
+
+# 2단계 도구 비교 실행(설계 6.9, REQ-100). PR 게이트가 아니다 — 수동, 주 1회, PR 라벨 run-compare 일 때만.
+# 새 workflow 는 병합 전에 dispatch 할 수 없으므로 PR 라벨 run 이 병합 전 증거다.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 18 * * 0'   # 매주 월요일 03:00 KST
+  pull_request:
+    types: [ labeled ]
+
+concurrency:
+  group: compare-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    if: >-
+      github.event_name != 'pull_request' || github.event.label.name == 'run-compare'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: spring-chaos-harness
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: spring-chaos-harness
+      - uses: actions/checkout@v4
+        with:
+          repository: baekchangjoon/spring-petclinic
+          ref: main
+          path: spring-petclinic
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: spring-chaos-harness/*.gradle*
+      - name: 도구 받기 + 이미지(기본·변형) 빌드
+        run: ./gradlew fetchTools buildImages -Pchaos.config=config/compare-petclinic.yaml -Pchaos.strictImages=true
+      - name: 서비스 스택 self-test(새 주입기 5종)
+        run: ./gradlew serviceSelfTest -Pchaos.config=config/compare-petclinic.yaml -Pchaos.strictImages=true
+      - name: 누수 검증(self-test 후)
+        if: always()
+        run: scripts/verify-no-leaks.sh --all-labels --tc-image
+      - name: 비교 실행(chaosReport → verifyReport → renderComparison)
+        run: ./gradlew compareReport -Pchaos.config=config/compare-petclinic.yaml -Pchaos.strictImages=true
+      - name: 누수 검증(비교 실행 후)
+        if: always()
+        run: scripts/verify-no-leaks.sh --all-labels --tc-image
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compare-results
+          path: |
+            spring-chaos-harness/docs/tool-comparison/matrix.md
+            spring-chaos-harness/docs/reports/compare-cells.json
+            spring-chaos-harness/docs/reports/ctk-results.json
+            spring-chaos-harness/docs/reports/compare-journals/
+            spring-chaos-harness/build/chaos/
+            spring-chaos-harness/build/test-results/
