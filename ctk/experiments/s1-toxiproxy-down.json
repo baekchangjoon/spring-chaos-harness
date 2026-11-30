@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "title": "petclinic DB 프록시 비활성(Toxiproxy API) — 하니스 S1 대조",
-  "description": "Toxiproxy HTTP API 로 DB 프록시를 끄고 판정 요청이 15초 안에 200 인지 본다.",
+  "description": "Toxiproxy HTTP API 로 DB 프록시를 끄고 판정 요청이 15초 안에 200 인지 본다. 프록시를 끈 직후에는 이미 열린 풀 커넥션이 요청 1건을 더 처리할 수 있어(실측) 3초 기다린 뒤 가설을 본다.",
   "steady-state-hypothesis": {
     "title": "owners responds 200",
     "probes": [
@@ -31,6 +31,9 @@
         "arguments": {
           "enabled": false
         }
+      },
+      "pauses": {
+        "after": 3
       }
     }
   ],

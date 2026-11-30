@@ -70,8 +70,8 @@ class CtkExperimentScenarioTest {
                     c.copyFileFromContainer(CtkContainers.JOURNAL, out.resolve("journal.json").toString());
                     c.copyFileFromContainer(CtkContainers.LOG, out.resolve("chaostoolkit.log").toString());
                     JsonNode j = CellStore.MAPPER.readTree(out.resolve("journal.json").toFile());
-                    status = j.path("status").asText("failed");
-                    rolledBack = j.path("rollbacks").size() > 0;
+                    status = com.chaos.ctk.CtkJournal.status(j);
+                    rolledBack = com.chaos.ctk.CtkJournal.rolledBack(j);
                 } finally {
                     c.stop();
                 }

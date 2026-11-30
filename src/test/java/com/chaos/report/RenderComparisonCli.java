@@ -37,6 +37,15 @@ public final class RenderComparisonCli {
         System.out.println("comparison rendered: " + out);
     }
 
+    /** 커밋된 입력으로 렌더링(부작용 없음 — 고아 사본을 지우지 않는다). DocDriftTest 가 matrix.md 와 대조한다. */
+    public static String renderCommitted(Path root) throws IOException {
+        List<Cell> cells = CellStore.load(root.resolve("docs/reports/compare-cells.json")).cells();
+        Inputs in = loadJournals(root, cells, false);
+        Path ctkFile = root.resolve("docs/reports/ctk-results.json");
+        CtkResults ctk = Files.exists(ctkFile) ? CellStore.MAPPER.readValue(ctkFile.toFile(), CtkResults.class) : null;
+        return ComparisonRenderer.render(cells, in.journals(), injectorInfos(root), ctk, in.missing());
+    }
+
     /** config/compare-*.yaml 전부의 주입기 정의(이름이 겹치면 먼저 읽은 것). */
     static List<InjectorInfo> injectorInfos(Path root) throws IOException {
         Map<String, InjectorInfo> out = new TreeMap<>();
@@ -51,6 +60,10 @@ public final class RenderComparisonCli {
 
     /** 셀의 runId 별 저널 사본을 읽고, 없는 것은 목록으로, 참조되지 않는 사본은 지운다(REQ-096). */
     static Inputs loadJournals(Path root, List<Cell> cells) {
+        return loadJournals(root, cells, true);
+    }
+
+    static Inputs loadJournals(Path root, List<Cell> cells, boolean deleteOrphans) {
         Path dir = root.resolve("docs/reports/compare-journals");
         Set<String> runs = cells.stream().map(Cell::runId).collect(Collectors.toCollection(java.util.TreeSet::new));
         Map<String, List<Journal.JournalEntry>> journals = new LinkedHashMap<>();
@@ -63,7 +76,7 @@ public final class RenderComparisonCli {
                 missing.add(r);
             }
         }
-        if (Files.isDirectory(dir)) {
+        if (deleteOrphans && Files.isDirectory(dir)) {
             try (Stream<Path> s = Files.list(dir)) {
                 for (Path f : s.toList()) {
                     String n = f.getFileName().toString();
