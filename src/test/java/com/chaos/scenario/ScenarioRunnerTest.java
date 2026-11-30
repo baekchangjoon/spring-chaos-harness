@@ -1,0 +1,271 @@
+package com.chaos.scenario;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.chaos.config.DbConfig;
+import com.chaos.config.Dependencies;
+import com.chaos.config.Domain;
+import com.chaos.config.TargetConfig;
+import com.chaos.config.Visibility;
+import com.chaos.config.Wiring;
+import com.chaos.injector.FaultHandle;
+import com.chaos.injector.FaultInjector;
+import com.chaos.injector.FaultKind;
+import com.chaos.injector.FaultSpec;
+import com.chaos.injector.InjectionPoint;
+import com.chaos.injector.RestoreFailedException;
+import com.chaos.injector.Verification;
+import com.chaos.plan.RunUnit;
+import com.chaos.plan.ScenarioId;
+import com.chaos.report.Cell;
+import com.chaos.report.Journal;
+import com.chaos.report.RunContext;
+import com.chaos.report.Verdict;
+import com.chaos.support.DbKind;
+import com.chaos.support.Dependency;
+import com.chaos.support.HttpProbe;
+import com.chaos.support.Unit;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+@Unit
+class ScenarioRunnerTest {
+
+    static final RunContext CTX = RunContext.of("20261130-000000-0000", "sha", Journal.NOOP);
+
+    static TargetConfig target(String lockTable) {
+        return new TargetConfig("svc", "img", 8080, "p", "/h", "/b", "/s",
+                new DbConfig(DbKind.MYSQL, "s", lockTable), Map.of(), Dependencies.NONE, null, null, Visibility.PUBLIC);
+    }
+
+    static RunUnit unit(String lockTable, ScenarioId... s) {
+        return new RunUnit(target(lockTable), "fake", Wiring.PROXIED, Domain.DB, List.of(s));
+    }
+
+    /** 설정 가능한 가짜 주입기. */
+    static final class FakeInjector implements FaultInjector {
+        Set<FaultKind> supported = EnumSet.allOf(FaultKind.class);
+        Verification active = Verification.ACTIVE;
+        Verification clean = Verification.INACTIVE;
+        int failCloseOn = -1; // n 번째 close 에서 실패(1부터)
+        int injects;
+        int closes;
+
+        @Override
+        public String name() {
+            return "fake";
+        }
+
+        @Override
+        public InjectionPoint injectionPoint() {
+            return InjectionPoint.NETWORK_PROXY;
+        }
+
+        @Override
+        public Set<FaultKind> supported(Dependency dep) {
+            return supported;
+        }
+
+        @Override
+        public FaultHandle inject(FaultSpec spec) {
+            injects++;
+            return new FaultHandle() {
+                @Override
+                public Verification verifyActive() {
+                    return active;
+                }
+
+                @Override
+                public void close() {
+                    closes++;
+                    if (closes == failCloseOn) {
+                        throw new RestoreFailedException("boom", null);
+                    }
+                }
+            };
+        }
+
+        @Override
+        public Verification verifyClean(Dependency dep) {
+            return clean;
+        }
+    }
+
+    /** 가짜 환경. baseline 은 200 응답, 시나리오 프로브는 503 응답. */
+    static final class FakeEnv implements ScenarioEnv {
+        final FakeInjector injector;
+        HttpProbe.Result baseline = new HttpProbe.Result(200, 5, false, null, 10);
+        Deque<Boolean> awaits = new ArrayDeque<>();
+        int probes;
+        boolean discarded;
+
+        FakeEnv(FakeInjector injector) {
+            this.injector = injector;
+        }
+
+        @Override
+        public HttpProbe.Result probe(String path, int sec) {
+            probes++;
+            return probes == 1 ? baseline : new HttpProbe.Result(503, 10, false, null, 17);
+        }
+
+        @Override
+        public boolean awaitBaseline(String path, int status, int sec) {
+            return awaits.isEmpty() || awaits.poll();
+        }
+
+        @Override
+        public HttpProbe.PoolResult concurrent(String path, int n, int sec) {
+            return new HttpProbe.PoolResult(n, n, 100);
+        }
+
+        @Override
+        public AutoCloseable holdTableLock(String table) {
+            return () -> { };
+        }
+
+        @Override
+        public FaultInjector injector() {
+            return injector;
+        }
+
+        @Override
+        public String imageId() {
+            return "img-id";
+        }
+
+        @Override
+        public String sourceRev() {
+            return "rev";
+        }
+
+        @Override
+        public void discard() {
+            discarded = true;
+        }
+    }
+
+    static List<Cell> run(RunUnit u, FakeEnv env) {
+        return ScenarioRunner.run(u, env, CTX);
+    }
+
+    @Test
+    @DisplayName("REQ-032: 시나리오가 요구하는 장애를 주입기가 지원하지 않으면 프로브 없이 N/S")
+    void unsupportedRecordsNs() {
+        FakeInjector inj = new FakeInjector();
+        inj.supported = EnumSet.of(FaultKind.DOWN_BLACKHOLE);
+        FakeEnv env = new FakeEnv(inj);
+        List<Cell> cells = run(unit(null, ScenarioId.S1, ScenarioId.S1b), env);
+        assertThat(cells).extracting(Cell::verdict).containsExactly(Verdict.NS, Verdict.PASS);
+        assertThat(inj.injects).isEqualTo(1);
+        assertThat(cells.get(0).evidence()).startsWith("N/S");
+    }
+
+    @Test
+    @DisplayName("REQ-033: lockTable 이 없으면 S6 은 N/A(pass 아님)")
+    void notApplicableRecordsNa() {
+        List<Cell> cells = run(unit(null, ScenarioId.S6), new FakeEnv(new FakeInjector()));
+        assertThat(cells).singleElement().satisfies(c -> {
+            assertThat(c.verdict()).isEqualTo(Verdict.NA);
+            assertThat(c.injector()).isEqualTo("jdbc-side");
+        });
+    }
+
+    @Test
+    @DisplayName("REQ-034: 주입 직후 INACTIVE 면 프로브 없이 INVALID(주입 실패), 그래도 close 한다")
+    void injectionInactiveRecordsInvalid() {
+        FakeInjector inj = new FakeInjector();
+        inj.active = Verification.INACTIVE;
+        FakeEnv env = new FakeEnv(inj);
+        List<Cell> cells = run(unit(null, ScenarioId.S1), env);
+        assertThat(cells).singleElement().satisfies(c -> {
+            assertThat(c.verdict()).isEqualTo(Verdict.INVALID);
+            assertThat(c.evidence()).contains("주입 실패");
+        });
+        assertThat(env.probes).as("baseline 1회만").isEqualTo(1);
+        assertThat(inj.closes).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("REQ-034: UNVERIFIED 면 판정하고 근거에 (주입 미검증)")
+    void unverifiedAppendsMarker() {
+        FakeInjector inj = new FakeInjector();
+        inj.active = Verification.UNVERIFIED;
+        List<Cell> cells = run(unit(null, ScenarioId.S1), new FakeEnv(inj));
+        assertThat(cells.get(0).verdict()).isEqualTo(Verdict.PASS);
+        assertThat(cells.get(0).evidence()).endsWith("(주입 미검증)");
+    }
+
+    @Test
+    @DisplayName("REQ-035: 원복 실패면 측정 셀은 유지 + restore-failed, 남은 시나리오는 INVALID, 스택 폐기")
+    void restoreFailureKeepsMeasuredAndInvalidatesRest() {
+        FakeInjector inj = new FakeInjector();
+        inj.failCloseOn = 2;
+        FakeEnv env = new FakeEnv(inj);
+        List<Cell> cells = run(unit(null, ScenarioId.S1, ScenarioId.S2, ScenarioId.S3, ScenarioId.S5), env);
+        assertThat(cells).extracting(Cell::verdict)
+                .containsExactly(Verdict.PASS, Verdict.PASS, Verdict.INVALID, Verdict.INVALID);
+        assertThat(cells.get(1).evidence()).endsWith("restore-failed");
+        assertThat(cells.get(2).evidence()).isEqualTo("INVALID(선행 원복 실패)");
+        assertThat(inj.injects).isEqualTo(2);
+        assertThat(env.discarded).isTrue();
+    }
+
+    @Test
+    @DisplayName("REQ-035: verifyClean UNVERIFIED 인데 baseline 미복귀면 원복 실패와 같이 처리")
+    void unverifiedCleanWithoutBaselineTreatedAsRestoreFailure() {
+        FakeInjector inj = new FakeInjector();
+        inj.clean = Verification.UNVERIFIED;
+        FakeEnv env = new FakeEnv(inj);
+        env.awaits.add(false);
+        List<Cell> cells = run(unit(null, ScenarioId.S1, ScenarioId.S2), env);
+        assertThat(cells.get(0).evidence()).endsWith("restore-failed");
+        assertThat(cells.get(1).evidence()).isEqualTo("INVALID(선행 원복 실패)");
+        assertThat(env.discarded).isTrue();
+    }
+
+    @Test
+    @DisplayName("REQ-036: 주입 잔존은 없는데 baseline 미복귀면 남은 시나리오는 INVALID(baseline 미복귀)")
+    void baselineNotRecoveredInvalidatesRest() {
+        FakeInjector inj = new FakeInjector();
+        FakeEnv env = new FakeEnv(inj);
+        env.awaits.add(false);
+        List<Cell> cells = run(unit(null, ScenarioId.S1, ScenarioId.S2), env);
+        assertThat(cells.get(0).evidence()).doesNotContain("restore-failed");
+        assertThat(cells.get(1).evidence()).isEqualTo("INVALID(baseline 미복귀)");
+        assertThat(env.discarded).isTrue();
+    }
+
+    @Test
+    @DisplayName("REQ-061: baseline 확립 실패면 계획된 모든 셀이 INVALID(baseline 실패)")
+    void baselineFailureRecordsInvalid() {
+        FakeInjector inj = new FakeInjector();
+        FakeEnv env = new FakeEnv(inj);
+        env.baseline = new HttpProbe.Result(HttpProbe.Result.TIMEOUT, 10000, true, "HttpTimeout", 0);
+        List<Cell> cells = run(unit("t", ScenarioId.S1, ScenarioId.S6), env);
+        assertThat(cells).extracting(Cell::verdict).containsOnly(Verdict.INVALID);
+        assertThat(cells).extracting(Cell::evidence).containsOnly("INVALID(baseline 실패)");
+        assertThat(inj.injects).isZero();
+    }
+
+    @Test
+    @DisplayName("셀은 계획 규칙의 injector/wiring 과 출처 메타를 갖는다")
+    void cellsCarryProvenance() {
+        List<Cell> cells = run(unit("t", ScenarioId.S1, ScenarioId.S6), new FakeEnv(new FakeInjector()));
+        assertThat(cells.get(0).injector()).isEqualTo("fake");
+        assertThat(cells.get(1).injector()).isEqualTo("jdbc-side");
+        assertThat(cells).allSatisfy(c -> {
+            assertThat(c.runId()).isEqualTo(CTX.runId());
+            assertThat(c.imageId()).isEqualTo("img-id");
+            assertThat(c.sourceRev()).isEqualTo("rev");
+            assertThat(c.harnessSha()).isEqualTo("sha");
+            assertThat(c.timestamp()).isNotBlank();
+        });
+    }
+}
