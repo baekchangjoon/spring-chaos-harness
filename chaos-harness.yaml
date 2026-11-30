@@ -1,0 +1,115 @@
+# spring-chaos-harness 루트 설정 — 6개 대상 전부(로컬 전체 실행).
+# 값은 2026-08-10(f2e996b) Targets.java 와 같다(기준선 셀과 비교 가능하게).
+# 상대경로는 이 파일 위치와 무관하게 하니스 레포 루트 기준이다.
+# 이 파일의 command 주입기는 임의 명령을 실행한다 — 신뢰 경계 안에서만 쓴다(README 참고).
+version: 1
+
+targets:
+  - name: diary
+    image: chaos-diary:local
+    port: 8082
+    profile: docker
+    health: /actuator/health
+    baseline: /actuator/health
+    stimulus: /actuator/health
+    db: { kind: postgres, schema: diary }
+    dependencies: { kafka: true }
+    source: { dir: ../tainted-spring-diary, build: docker-build }
+    visibility: private
+
+  - name: analytics
+    image: chaos-analytics:local
+    port: 8086
+    profile: docker
+    health: /actuator/health
+    baseline: /actuator/health
+    stimulus: /internal/analytics/global
+    db: { kind: postgres, schema: analytics, lockTable: mood_point }
+    dependencies: { kafka: true }
+    kafkaChain:
+      topic: diary.created
+      payloadTemplate: '{"eventId":"${chaos.uuid}","userId":"chaos-user","diaryId":"${chaos.uuid}","primaryEmotion":"JOY","energyScore":7,"occurredAt":"${chaos.now}"}'
+      resultPath: /internal/analytics/global
+      jsonPath: totalPoints
+    source: { dir: ../tainted-spring-analytics, build: docker-build }
+    visibility: private
+
+  - name: mindgraph
+    image: chaos-mindgraph:local
+    port: 8083
+    profile: docker
+    health: /actuator/health
+    baseline: /actuator/health
+    stimulus: /actuator/health
+    db: { kind: postgres, schema: mindgraph }
+    env: { SERVICES_DIARY_URL: "http://localhost:1" }
+    dependencies:
+      kafka: true
+      redis: { hostEnv: SPRING_REDIS_HOST, portEnv: SPRING_REDIS_PORT }
+    source: { dir: ../tainted-spring-mindgraph, build: docker-build }
+    visibility: private
+
+  - name: auth-user
+    image: chaos-authuser:local
+    port: 8081
+    profile: docker
+    health: /actuator/health
+    baseline: /actuator/health
+    stimulus: /actuator/health
+    db: { kind: mysql, schema: authuser }
+    dependencies:
+      redis: { hostEnv: SPRING_DATA_REDIS_HOST, portEnv: SPRING_DATA_REDIS_PORT }
+    source: { dir: ../tainted-spring-auth-user, build: docker-build }
+    visibility: private
+
+  - name: community
+    image: chaos-community:local
+    port: 8085
+    profile: docker
+    health: /actuator/health
+    baseline: /actuator/health
+    stimulus: /internal/posts
+    db: { kind: mysql, schema: community, lockTable: post }
+    dependencies: { kafka: true }
+    source: { dir: ../tainted-spring-community, build: docker-build }
+    visibility: private
+
+  # petclinic: /vets.html 은 @Cacheable 이라 DB 장애를 타지 않아 거짓 pass 가 난다 → /owners 사용.
+  - name: petclinic
+    image: chaos-petclinic:local
+    port: 8080
+    profile: mysql
+    health: /actuator/health
+    baseline: /owners?lastName=
+    stimulus: /owners?lastName=
+    db: { kind: mysql, schema: petclinic, lockTable: owners }
+    source:
+      dir: "${env:PETCLINIC_DIR:-../spring-petclinic}"
+      build: dockerfile:docker/petclinic/Dockerfile
+      jarBuild: "./mvnw -q -DskipTests package"
+      artifact: "target/spring-petclinic-*.jar"
+    visibility: public
+
+injectors:
+  toxiproxy: { type: toxiproxy }
+  docker-pause:
+    type: command
+    faults:
+      DOWN_BLACKHOLE:
+        inject: [docker, pause, "${chaos.dep.container}"]
+        recover: [docker, unpause, "${chaos.dep.container}"]
+        verify: [docker, inspect, -f, "{{.State.Paused}}", "${chaos.dep.container}"]
+        verifyExpect: "true"
+      DOWN_REFUSE: unsupported
+      LATENCY: unsupported
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+
+runs:
+  - { targets: [diary, analytics, mindgraph, auth-user, community, petclinic], injectors: [toxiproxy], domains: [DB] }
+  - { targets: [diary, analytics, mindgraph, community], injectors: [toxiproxy], domains: [KAFKA] }
+  - { targets: [auth-user, mindgraph], injectors: [toxiproxy], domains: [REDIS] }
+  - { targets: [diary, auth-user, petclinic], domains: [INSTANCE] }
+  - { targets: [petclinic], injectors: [toxiproxy, docker-pause], domains: [DB], scenarios: [S1, S1b, S2, S3, S5] }
+  - { targets: [petclinic], injectors: [docker-pause], domains: [DB], scenarios: [S1b], wiring: { DB: direct } }

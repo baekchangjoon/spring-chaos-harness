@@ -47,8 +47,27 @@ ext.dockerEnv = desktopSock.exists()
            'DOCKER_API_VERSION': '1.44']
         : ['DOCKER_API_VERSION': '1.44']
 
-// 기본 게이트: SelfTest + Precondition 만 (ChaosScenario red-by-design 제외)
+// 설정 파일(-Pchaos.config, 기본 chaos-harness.yaml)과 레포 루트를 모든 실행 태스크에 넘긴다.
+def chaosConfig = (project.findProperty('chaos.config') ?: 'chaos-harness.yaml').toString()
+def chaosSysProps = ['chaos.config': chaosConfig, 'chaos.root': projectDir.absolutePath]
+
+// 보조 JavaExec 태스크는 테스트 클래스(JDK 21 바이트코드)를 실행하므로 툴체인 런처를 쓴다.
+tasks.withType(JavaExec).configureEach {
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}
+
+// 설정 검증은 테스트 밖에서 한다 — chaosReport 의 ignoreFailures 가 설정 오류를 묻지 않도록(REQ-021).
+tasks.register('validateChaosConfig', JavaExec) {
+    dependsOn 'testClasses'
+    mainClass = 'com.chaos.config.ConfigCli'
+    classpath = sourceSets.test.runtimeClasspath
+    systemProperties chaosSysProps
+}
+
+// 기본 게이트: SelfTest + Precondition + Unit (ChaosScenario red-by-design 제외)
 test {
+    dependsOn 'validateChaosConfig'
+    systemProperties chaosSysProps
     dockerEnv.each { k, v -> environment(k, v) }
     // docker-java 가 프로브에 쓰는 API 버전. Docker Engine 29(MinAPIVersion 1.40)가
     // 기본 1.32 프로브를 400 으로 거부하므로 지원 범위 내로 올린다.
@@ -57,7 +76,7 @@ test {
         if (project.hasProperty('tags')) {
             includeTags(project.property('tags').toString().split(',') as String[])
         } else {
-            includeTags('HarnessSelfTest', 'Precondition')
+            includeTags('HarnessSelfTest', 'Precondition', 'Unit')
         }
     }
     outputs.upToDateWhen { false }
@@ -66,6 +85,8 @@ test {
 
 // 리포트 산출(non-gating): red-by-design 시나리오는 빌드를 실패시키지 않음
 tasks.register('chaosReport', Test) {
+    dependsOn 'validateChaosConfig'
+    systemProperties chaosSysProps
     dockerEnv.each { k, v -> environment(k, v) }
     systemProperty 'api.version', '1.44'
     testClassesDirs = sourceSets.test.output.classesDirs

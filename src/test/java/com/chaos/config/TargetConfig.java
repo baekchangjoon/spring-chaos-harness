@@ -1,0 +1,22 @@
+package com.chaos.config;
+
+import java.util.Map;
+
+/** 대상 서비스 1개(구 ChaosTarget). */
+public record TargetConfig(String name, String image, int port, String profile, String health, String baseline,
+                           String stimulus, DbConfig db, Map<String, String> env, Dependencies dependencies,
+                           KafkaChainConfig kafkaChain, SourceConfig source, Visibility visibility) {
+
+    public boolean hasDomain(Domain d) {
+        return switch (d) {
+            case DB, INSTANCE -> true;
+            case KAFKA -> dependencies.kafka();
+            case REDIS -> dependencies.redis() != null;
+        };
+    }
+
+    @Override
+    public String toString() {
+        return name;
+    }
+}
