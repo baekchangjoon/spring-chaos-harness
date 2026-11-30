@@ -503,9 +503,9 @@
 | REQ-061 | baseline 실패 INVALID | `ScenarioRunnerTest#baselineFailureRecordsInvalid` | unit | 🔴 planned |
 | REQ-062 | 서비스 경유 실증 | `ServicePreconditionTest#dbFaultReachesServiceThroughProxy` | E2E | 🔴 planned |
 | REQ-063 | 시나리오 ID 키 | `GapReportTest#keyUsesScenarioId` | unit | 🔴 planned |
-| REQ-064 | 시크릿 있음 경로 | `gate.yml` 실행 기록 | E2E | 🔴 planned |
+| REQ-064 | 시크릿 있음 경로 | `gate.yml` 실행 기록 | E2E | 🔵 deferred(사용자 결정 2026-11-30) |
 
-Coverage: 0/48 green (0%) — target 100% (대상: Must 44 + 미연기 Should 4). 제외 0. REQ-064는 시크릿 미등록 시 🔵 연기로 분모에서 제외한다. 개정 기존 REQ(001~016)는 별도로 green 유지 필수.
+Coverage: 0/47 green (0%) — target 100% (대상: Must 44 + 미연기 Should 3). 제외: REQ-064(Should, 🔵 연기, 사용자 결정 2026-11-30). 개정 기존 REQ(001~016)는 별도로 green 유지 필수.
 
 ## 비고
 - "시크릿 있음" 경로는 REQ-064(Should)로 분리했다. 사용자가 `TAINTED_READ_TOKEN`을 등록하지 않으면 🔵 연기로 표시한다.
