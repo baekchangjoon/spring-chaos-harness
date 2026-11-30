@@ -45,6 +45,12 @@ if ! ls build/test-results/test/*.xml >/dev/null 2>&1; then
   exit 1
 fi
 if ./gradlew -q verifyGateCoverage >"$WORK/out.log" 2>&1; then pass "verifyGateCoverage 양성 대조"; else bad "verifyGateCoverage 양성 대조"; cat "$WORK/out.log" >&2; fi
+# 서비스 self-test 는 기본 게이트에서 돌지 않는다(REQ-086)
+if grep -qs 'classname="com.chaos.selftest.ServiceInjectorSelfTest"' build/test-results/test/*.xml; then
+  bad "기본 게이트에서 ServiceInjectorSelfTest 가 실행됨"
+else
+  pass "기본 게이트에 ServiceInjectorSelfTest testcase 0건"
+fi
 expect_fail "기대 클래스 누락 시 verifyGateCoverage 실패" \
   ./gradlew -q verifyGateCoverage -Pchaos.extraExpected=com.chaos.DoesNotExistTest
 

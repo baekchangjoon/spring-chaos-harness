@@ -196,6 +196,20 @@ test {
     testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full' }
 }
 
+// 서비스 스택 self-test(2단계 설계 6.10, REQ-086): selfTest: service 주입기만. 기본 게이트(test)에는 없다.
+tasks.register('serviceSelfTest', Test) {
+    resetRunIds(delegate)
+    dependsOn 'validateChaosConfig'
+    systemProperties chaosSysProps
+    dockerEnv.each { k, v -> environment(k, v) }
+    systemProperty 'api.version', '1.44'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform { includeTags('ServiceSelfTest') }
+    outputs.upToDateWhen { false }
+    testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full' }
+}
+
 // 리포트 산출(non-gating): red-by-design 시나리오는 빌드를 실패시키지 않음
 tasks.register('chaosReport', Test) {
     resetRunIds(delegate)
