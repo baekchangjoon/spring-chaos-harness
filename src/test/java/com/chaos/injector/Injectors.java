@@ -18,7 +18,8 @@ public final class Injectors {
         }
         return switch (ic) {
             case ToxiproxyInjectorConfig t -> new ToxiproxyInjector(name);
-            case CommandInjectorConfig c -> throw new UnsupportedOperationException("command 주입기는 Task 6 에서 구현");
+            case CommandInjectorConfig c -> new CommandInjector(name, c,
+                    com.chaos.report.RunContext.current().dir().resolve("cmd"));
         };
     }
 }
