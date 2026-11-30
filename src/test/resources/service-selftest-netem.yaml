@@ -1,0 +1,39 @@
+# Task 5b 외부 루프용 최소 설정(petclinic + netem). 어댑터가 생기기 전에는 red 다.
+version: 1
+targets:
+  - name: petclinic
+    image: chaos-petclinic:local
+    port: 8080
+    profile: mysql
+    health: /actuator/health
+    baseline: /owners?lastName=
+    stimulus: /owners?lastName=
+    db: { kind: mysql, schema: petclinic, lockTable: owners }
+    source:
+      dir: "${env:PETCLINIC_DIR:-../spring-petclinic}"
+      build: dockerfile:docker/petclinic/Dockerfile
+      jarBuild: "./mvnw -q -DskipTests package"
+      artifact: "target/spring-petclinic-*.jar"
+    visibility: public
+injectors:
+  netem:
+    type: command
+    injectionPoint: CONTAINER_NETNS
+    unit: "패킷(의존성 netns)"
+    verifyMode: independent
+    selfTest: service
+    faults:
+      LATENCY:
+        inject: [scripts/injectors/netem.sh, latency, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", "${chaos.fault.ms}"]
+        recover: [scripts/injectors/netem.sh, recover, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/netem.sh, status, "${chaos.dep.container}", "${chaos.dep.port}", "${chaos.run.id}", "${chaos.stack.id}", latency]
+        verifyExpect: active
+        verifyCleanExpect: clean
+      DOWN_REFUSE: unsupported
+      DOWN_BLACKHOLE: unsupported
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
+runs:
+  - { targets: [petclinic], injectors: [netem], domains: [DB], scenarios: [S2], wiring: { DB: direct } }
