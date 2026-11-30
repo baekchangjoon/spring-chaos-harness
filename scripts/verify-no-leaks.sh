@@ -3,6 +3,8 @@
 # test-run=<id> 라벨이 붙은 컨테이너·네트워크·이미지가 0 인지 확인한다. 이 테스트가 만든 것만 본다.
 #   --all-labels  : 전용 러너(CI)에서 키 단독 필터(label=test-run)도 0 인지 추가 확인
 #   --allow-empty : run-ids.txt 가 없어도 통과(스택을 띄우지 않은 빌드). 기본은 실패 — 공허한 통과를 막는다
+#   --tc-image    : 전용 러너(CI)에서 Pumba tc 보조 이미지(tools.lock pumba.tcImage, TOOLS_LOCK 로 재정의) 컨테이너가 0 인지
+#                   추가 확인(Pumba 가 라벨 없이 띄우므로 라벨 검사로 잡히지 않는다, REQ-099). 호스트 전역이라 로컬에서는 쓰지 않는다
 set -euo pipefail
 
 HARNESS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -43,6 +45,18 @@ fi
 
 if [[ " $* " == *" --all-labels "* ]]; then
   check "label=test-run"
+fi
+
+if [[ " $* " == *" --tc-image "* ]]; then
+  lockf="${TOOLS_LOCK:-$HARNESS_DIR/scripts/tools.lock}"
+  tc="$(grep '^pumba.tcImage=' "$lockf" | head -1 | cut -d= -f2-)"
+  if [[ -n "$tc" ]] && tcid="$(docker image inspect -f '{{.Id}}' "$tc" 2>/dev/null)"; then
+    n=$(docker ps -aq --filter "ancestor=$tcid" | wc -l | tr -d ' ')
+    if [[ "$n" != "0" ]]; then
+      echo "LEAK  container × $n  (ancestor=$tc)" >&2
+      leaks=1
+    fi
+  fi
 fi
 
 if [[ "$leaks" != "0" ]]; then
