@@ -108,10 +108,10 @@
 ```bash
 # 전제: 로컬 Docker 실행 중, JDK 21
 # 게이트(하니스 정확성 + 정상상태 확립)만 — CI 게이트 대상
-./gradlew test            # HarnessSelfTest + Precondition 태그만
+./gradlew test            # HarnessSelfTest + Precondition + Unit 태그
 
 # 복원력 격차 리포트 산출 — non-gating
-./gradlew dbChaos         # DbChaos 시나리오 전체 실행 → docs/resilience-gap-report.md
+./gradlew chaosReport verifyReport   # 시나리오 실행 → docs/resilience-gap-report.md, 산출물 검사
 ```
 
 ## 10. 참고 자료

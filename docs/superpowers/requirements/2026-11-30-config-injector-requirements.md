@@ -485,7 +485,7 @@
 | REQ-043 | 최신 이미지 재실행 | 실행 결과물(`docs/resilience-gap-report.md` runId·변화 절) | E2E | 🔴 planned |
 | REQ-044 | buildImages 단일 근거·부분 실패 | `scripts/verify-build-contracts.sh`(build-images 단계) | E2E | 🔴 planned |
 | REQ-045 | 이미지 라벨 | `ImageFreshnessTest#builtImageHasLabels` | E2E | 🔴 planned |
-| REQ-046 | 노후 감지·strict | `ImageFreshnessTest#detectsEachStaleReason`, `ImageFreshnessTest#strictFailsWarnOtherwise`, `ImageFreshnessTest#skipsWhenNoSourceDir` | integration | 🔴 planned |
+| REQ-046 | 노후 감지·strict | `ImageFreshnessTest#staleWhenNoLabels`, `ImageFreshnessTest#staleWhenNewCommit`, `ImageFreshnessTest#staleWhenRefMismatch`, `ImageFreshnessTest#staleWhenBuiltDirty`, `ImageFreshnessTest#staleWhenWorktreeDirty`, `ImageFreshnessTest#staleWhenHarnessDockerfileChanged`, `ImageFreshnessTest#strictFailsWarnOtherwise`, `ImageFreshnessTest#skipsWhenNoSourceDir` | integration | 🔴 planned |
 | REQ-047 | 공개 설정 게이트 green | 게이트 실행(공개 설정) | E2E | 🔴 planned |
 | REQ-048 | 게이트 실행 커버리지 | `scripts/verify-build-contracts.sh`(gate-coverage 단계) | E2E | 🔴 planned |
 | REQ-049 | 컨테이너·이미지 잔존 0 | `LeakGateTest#noResidualContainers`(확장), CI 누수 단계 | E2E | 🔴 planned |
