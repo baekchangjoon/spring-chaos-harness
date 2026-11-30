@@ -30,6 +30,64 @@
 4. 비교 셀 저장소 파일이 아직 없는 첫 실행 — Task 8 `RunContextTest#createsCompareStoreOnFirstRun`.
 5. 같은 JVM에서 스택 두 개가 연속으로 뜰 때 `stack.id` 충돌로 다른 스택 보조 컨테이너를 지우는 일 — Task 5 `HelperSweepSelfTest#byStackLabel`(A/B 분리)와 `StackVarsTest#stackIdUniquePerStack`.
 
+
+## 개정 1 (계획 리뷰 반영, 2026-11-30) — 아래 항목이 각 태스크 본문보다 우선한다
+
+리뷰: Claude Fable(21건), GPT 슬롯 대체 Claude Sonnet(19건), Gemini 슬롯(진행 중 → 결과가 오면 개정 2). ID 접두 F=Fable, S=Sonnet.
+
+### 전역 규칙 추가
+- **G-A 호환(F-I3, S-I1·I3·I11)**: 레코드에 컴포넌트를 더할 때 기존 시그니처의 호환 생성자를 남긴다(`CommandInjectorConfig`, `TargetConfig`, `RunConfig`, `RunUnit`, `JournalEntry`, `InjectorMeta`, `RunMeta`, `Cell`, `FaultCommandConfig`). SPI 인터페이스(`FaultInjector`, `StackSpec`, `StackContext`, `ScenarioEnv`)에 메서드를 더할 때는 default 구현으로 시작한다. **모든 태스크 끝에서 트리는 컴파일되고 `./gradlew test -Ptags=Unit`이 green이다.**
+- **G-B 셸 호환(S-I15)**: 스크립트는 bash 3.2 문법(연관 배열·`${x,,}` 금지), sha256은 `sha256sum`이 없으면 `shasum -a 256`, GNU 전용 플래그(`timeout`, `date -d`, `sed -i` 무인자) 금지. JSON 파싱은 `python3 -c`(jq 미사용). macOS·Linux 둘 다에서 `AdapterScriptTest`·계약 스크립트가 돈다.
+- **G-C 증거 기록**: "ledger"는 `.superpowers/sdd/2026-11-30-tool-comparison/progress.md`(executing-plans 워크스페이스).
+
+### 태스크 순서 변경
+- **JournalEntry 확장을 Task 1로 당김(F-I1, S-I2)**: Task 1에 `JournalEntry`에 `domain, wiring, attempt, verifyMode, stackId`(모두 nullable) 추가 + 12-인자 호환 생성자. `InjectorMeta`에 `unit, verifyMode` 추가 + 호환 생성자, `ChaosStack:139` 기록부가 `injector.unit()`·`verifyMode()`를 넘긴다(F-I7). Task 7은 값을 채우는 로직만.
+- **CtkConditions를 Task 8에서 완성(F-I2, S-I16)**: Task 8 Create에 `ctk/CtkConditions.java`(`applies`, `recordSkip`)와 `ctk/CtkConditionsTest.java`(applies·skip 둘 다). Task 13은 Modify만.
+- **Task 5b 신설 — 외부 루프 먼저(F-I13)**: Task 5 직후에 `ServiceInjectorSelfTest`, `ServiceSelfTestTag`, `serviceSelfTest` Gradle 태스크, 계약 스크립트의 "기본 test에서 0건" 단계를 만든다. 이 시점에는 비교 설정이 없으므로 테스트용 최소 설정(`src/test/resources/service-selftest-netem.yaml`: petclinic + `netem` 하나)으로 red를 확인한다. Task 10·11이 이를 green으로 만든다. Task 12는 "전 주입기 green 확인 + 매트릭스 갱신"으로 축소.
+
+### 인터페이스 확정
+- **서비스 env 치환 주체(F-I5, S-I4)**: (A)안. `CommandInjector.customize`는 원문 env를 `StackSpec.serviceEnvAll`로 넘기고, `ChaosStack.newServiceContainer`가 `ServiceEnv.compute(target.env(), target.profile(), contribution)`로 치환·병합한다. `StackContext.targetProfile()`은 만들지 않는다. Task 5 테스트 `ChaosStackEnvTest`(@Unit, `ChaosStack.serviceEnvFor(target, spec)` 정적 함수)로 병합 결과를 단언.
+- **verifyCleanExpect(F-I12, S-I5)**: `FaultCommandConfig`에 선택 필드 `verifyCleanExpect`. 지정 시 `verifyClean`은 status 출력이 이 값과 정확히 같아야 INACTIVE, 그 밖(`mismatch`, `active`)은 ACTIVE. Task 2(바인딩)·Task 4(`CommandInjectorTest#mismatchIsNotClean`). 비교 설정의 cm4sb·chaosblade-jvm·netem·pumba·chaosblade-net 모두 `verifyExpect: active`, `verifyCleanExpect: clean`.
+- **cleanup 무맥락(S-I6)**: `onStackStarted`가 불리지 않았으면(ctx null) cleanup은 실행하지 않고 경고만(`CommandInjectorTest#cleanupWithoutStackStartedDoesNotThrow`). 보조 컨테이너는 스윕이 처리.
+- **prepare/cleanup 저널 재료(F-I14)**: `Injectors.create(name, cfg)`가 `RunContext.current()`를 넘기고(runId·harnessSha·journal), `StackContext.targetName()`(서비스 없으면 null)을 추가한다. 행에 `stackId`를 싣는다. cleanup 행은 의존성당 최종 결과 1행.
+- **shutdown hook(S-I8, F-I20)**: `RunContext.newCurrent()`에서 1회만 등록하고, 본문은 Docker 미가용이면 아무것도 하지 않는다. `RunContextTest#ofRegistersNoHook`.
+- **strict 게이트 위치(F-I6, S-I9)**: `ChaosStack.start()` 첫 줄에서 `StrictImageGate.check(target, variantOrNull, root, strict, freshnessFn)`. `freshnessFn`은 `BiFunction<TargetConfig,String,ImageFreshness.Report>`(기본 실제 검사). 모든 스택 경로(ScenarioClassSupport, ServiceInjectorSelfTest, CTK)가 지난다. `StrictImageGateTest`는 가짜 freshnessFn으로 stale+strict → 예외, strict 아님 → 경고.
+- **스윕 매칭(S-I10)**: Pumba 보조 컨테이너는 `HostConfig.NetworkMode == container:<스택 컨테이너 ID>`로 1차 매칭하고 이미지는 보조 필터로만 쓴다(이미지 이름은 lock 값에서 `@sha256` 앞 부분으로 비교). `ToolsLock.pumbaTcImage(Path root)`로 통일(F-I21b).
+- **stackId(S-I13, F-I16)**: `StackVars.newStackId()` = `runId` 끝 4자 + JVM 내 카운터(3자리) + 무작위 4 hex. 테스트는 형식과 연속 2회 상이를 단언.
+- **attempts 규칙(F-I8, S-I19)**: `ScenarioClassSupport.runSpi`가 `config().report().isCompare()`를 넘긴다(Task 7 Files에 추가). 비교 저장소에서는 S0 포함 모든 셀이 attempts ≥1. gap 저장소 설정에 `repeat` 값 >1이 있으면 **로더가 거부**한다(`HarnessConfigTest#repeatRequiresCompareStore`, 요구사항·설계에 역전파). 테스트 `ScenarioRunnerTest#attemptsAlwaysForCompareStore`.
+- **K2 저널(F-I4)**: Task 7 Files에 `KafkaChainScenarioTest.java` 추가(K2 행에 domain=KAFKA, wiring, attempt=1, verifyMode). `recordInjection(ctx, injector, target, s, kind, injectMs, recoverMs, va, vc, error, Dependency dep, Wiring wiring, int attempt)`로 바꾸고 기존 시그니처는 호환 오버로드(attempt=1, dep·wiring=null). Task 8 `ReportVerifierTest#k2RowMatches`.
+- **compareReport 설정 누락(F-I9)**: `gradle.taskGraph.whenReady`에서 그래프에 `compareReport`가 있고 `chaos.config` 속성이 없으면 즉시 `GradleException("compareReport 는 -Pchaos.config 가 필요하다")`. 계약 단계는 이 문구 grep + docs 체크섬 불변 + `build/chaos`에 새 실행 디렉터리 없음.
+- **fetch-tools 출력 경로(F-I10)**: `TOOLS_DIR`(기본 `build/tools`). 계약 단계는 `TOOLS_DIR=build/contract/tools`만 쓰고 실제 `build/tools` 전후 불변을 단언. 요구사항 REQ-085 설명에 역전파.
+- **CtkContainers(F-I11)**: `create(Network net, Path experimentsDir, String experimentFile, String image, String runId)`. 명령 `chaos --log-file /out/chaostoolkit.log run --rollback-strategy always --journal-path /out/journal.json /w/<file>`, `/out`은 컨테이너 안 쓰기 가능 경로, 종료 후 `copyFileFromContainer`로 `build/chaos/<runId>/ctk/<실험>/`에 복사. 이미지는 `ToolsLock`의 `ctk.image`.
+- **ComparisonRenderer 타입(S-I14, F-I21e)**: `record InjectorInfo(String name, String tool, String version, InjectionPoint point, String unit, VerifyMode mode, Set<FaultKind> supported, Wiring wiring)`. tool·version은 설정 주입기의 새 선택 필드 `tool`·`toolVersion`(command 주입기; toxiproxy는 `Toxiproxy`·설정 stack 이미지 태그). 고아 사본 삭제는 `RenderComparisonCli` 책임, 렌더러는 순수.
+- **서비스 self-test 구성(F-I18, S-I17)**: service 주입기의 self-test 배선은 DB direct 고정. 주입기당 스택 1개를 테스트 스레드의 try-with-resources로 띄우고 종류를 차례로 돈다. `assertTimeoutPreemptively(150s)`는 inject~baseline 복귀 구간에만. 예상 소요: 서비스 self-test ≈ 5스택 × 2분 + 13종류 × 1.5분 ≈ 30분, compareReport ≈ 7단위 × 2분 + 시나리오(반복 포함) ≈ 60분 → compare.yml `timeout-minutes: 180`, `concurrency: compare-${{ github.ref }}`.
+- **ToolsLockTest 단언력(F-I16)**: Dockerfile별 최소 검출 수(cm4sb 4, cbjvm 2[arm64·amd64 sha] + 1[temurin 다이제스트]). 어댑터 스크립트는 리터럴 다이제스트 0개이고 `lib.sh`의 lock 읽기를 쓴다. `recoverIsIdempotent`에 음성 대조(가짜 docker가 "Cannot connect to the Docker daemon"이면 recover non-zero).
+- **체크섬 출처(F-I19)**: 공식 URL에서 새로 받아 계산한다 — ChaosBlade `https://github.com/chaosblade-io/chaosblade/releases/download/v1.8.2/chaosblade-1.8.2-linux_{arm64,amd64}.tar.gz`(+`checksums.txt` 대조), jar는 `https://repo1.maven.org/maven2/<group path>/<artifact>/<ver>/<artifact>-<ver>.jar`, 이미지 다이제스트는 `docker buildx imagetools inspect <ref>`. spike 축약값과 접두 대조, 불일치는 decisions.md에.
+- **cm4sb.sh 사용법(F-I21c)**: `latency <svc> <port> <ms>`, `error <svc> <port>`, `recover <svc> <port>`, `status <svc> <port> <latency|error> [ms]`.
+- **셀 키 정규식(F-I21d)**: `(proxied|direct|n/a)`.
+
+### 테스트 보강·이동
+- `#nsSkipsAttempts` → `ScenarioRunnerTest`(F-I15). `#gapStoreJsonUnchanged` → `CellStoreTest`, 커밋된 `docs/reports/gap-cells.json` load→save 바이트 동일.
+- Task 2에 `HarnessConfigTest#substitutionRules` 갱신(S-I12, F-I17), Task 1 Files에 기존 `HarnessConfigTest`·`CommandInjectorTest`·`ScenarioRunnerTest` 픽스처 갱신(S-I7). `ToxiproxyInjector.inject`는 미지원 검사를 `proxy(dep)` 앞에.
+- Task 6에 `ScenarioJudgeTest#s0NoResponseIsRed`, `GapReportTest`·`ReportRenderer`의 S0·S7 표시 확인(S-I12, F-I17).
+- Task 7 `repeatWritesOneRowPerAttempt`에 `verifyMode` 단언(F-I7).
+- Task 8 `ReportVerifierTest#verifyCleanActiveRowIsViolation`(REQ-081), `RunMetaIoTest#missingCellStoreTreatedAsGap`(S-I11, F-I20).
+- Task 12(축소본)에 REQ-088 지터 없음, REQ-089 사이드카 생성·잔존 없음 단언(F-I17).
+- Task 13 `CtkExperimentScenarioTest`가 실행 전후 비교 저장소 셀 수 동일 단언(F-I17).
+- Task 16 Step 1에 "cm4sb·chaosblade-jvm 셀 imageId == 변형 이미지 ID" 확인(F-I17). Task 17 REQ-105 수동 체크리스트를 `docs/tool-comparison/selection-guide.md` 끝 "검토 체크리스트"로 남김.
+- Task 2에서 README의 `type: command` 예시를 새 필수 필드로 최소 갱신(F-I21h).
+- Task 13 Step 4 참조 정정: E2E는 Task 16(S-I16).
+- Task 18: PR 생성 후 라벨 run URL을 요구사항 매트릭스에 적는 docs 전용 커밋을 명시 단계로(S-I18). 이 커밋은 DocDriftTest만 재확인.
+
+## 완료 정의(F-I13)
+
+1. 요구사항명세 커버리지 대상 41개 REQ 전부 🟢(각 행의 테스트명이 실제 통과 테스트와 일치), 개정된 1단계 REQ도 green.
+2. `./gradlew buildImages test`(공개·루트) + `scripts/verify-build-contracts.sh` green, 각 Gradle 호출 뒤 `scripts/verify-no-leaks.sh` 누수 0.
+3. `./gradlew fetchTools buildImages serviceSelfTest compareReport -Pchaos.config=config/compare-petclinic.yaml -Pchaos.strictImages=true` exit 0, gap 산출물 체크섬 불변.
+4. PR 라벨 `run-compare` compare job green.
+5. 스펙 준수 리뷰·코드 품질 리뷰 지적 전부 처리, 문서(usage-notes, selection-guide, README) 갱신·업로드.
+
+
 ---
 
 ### Task 1: CALL_ERROR 종류와 SPI 메타 메서드
@@ -38,7 +96,7 @@
 
 **Files:**
 - Modify: `injector/FaultKind.java`, `injector/FaultInjector.java`, `injector/FaultSpec.java`, `injector/ToxiproxyInjector.java`, `selftest/HarnessSelfTest.java`, `chaos-harness.yaml`, `config/ci-public.yaml`
-- Create: `injector/VerifyMode.java`, `injector/ToxiproxyInjectorTest.java`, `selftest/SelfTestEnumerationTest.java`(Task 2에서 채움, 여기서는 생성하지 않음)
+- Create: `injector/VerifyMode.java`, `injector/ToxiproxyInjectorTest.java`
 
 **Interfaces:**
 - Produces: `enum FaultKind { …, CALL_ERROR }`; `enum VerifyMode { INDEPENDENT, SELF_REPORTED }`(YAML 값 `independent`/`self-reported`, `fromYaml(String)`); `FaultInjector.unit(): String`(default `"unspecified"`), `FaultInjector.verifyMode(): VerifyMode`(default `INDEPENDENT`), `FaultInjector.prepareFailure(): Optional<String>`(default empty); `FaultSpec.callError(Dependency)`.
@@ -295,7 +353,7 @@
 - Produces: `CtkConditions.applies(HarnessConfig): boolean`(cm4sb 주입기 존재 && petclinic `variants.cm4sb`), `CtkConditions.recordSkip(Path runDir, String reason)`; `CtkContainers.create(Network net, Path experimentsDir, String runId): GenericContainer<?>`(docker.sock 바인드 없음, `test-run` 라벨, `/w` 읽기 전용, 명령 `chaos run --rollback-strategy always <file>`); 실험 JSON은 `${service}`가 아닌 고정 호스트 `service:8080`, `toxiproxy:8474`, 프록시 이름은 하니스의 DB 프록시 이름(`StackWiring`에서 확인한 값).
 - [ ] **Step 1: 실패 테스트**: `CtkConditionsTest#skipWritesReasonOnly`(공개 설정 → false, `skipped.txt`만 생기고 `ctk-results.json`·meta 불변), `CtkContainersTest#noDockerSockAndLabeled`(컨테이너 정의의 바인드·라벨 검사, 기동 안 함).
 - [ ] **Step 2:** FAIL. **Step 3:** 구현. `CtkExperimentScenarioTest`는 조건 불충족이면 skip 기록 후 `Assumptions.abort`. 실험마다 스택(petclinic, cm4sb 주입기, DB proxied) → CTK 컨테이너 실행·종료 대기 → journal.json에서 status·rollbacks 추출 → `cm4sb.sh status`·프록시 enabled로 residual → `ctk-results.json` 저장, journal 원본은 `build/chaos/<runId>/ctk/`.
-- [ ] **Step 4:** 단위 PASS. E2E는 Task 15에서 `compareReport`로.
+- [ ] **Step 4:** 단위 PASS. E2E는 Task 16에서 `compareReport`로.
 - [ ] **Step 5:** 두 단위 테스트 게이트 목록 추가, 커밋 `feat(ctk): Chaos Toolkit experiments with residual check`.
 
 ### Task 14: renderComparison과 compareReport
@@ -343,7 +401,7 @@
 - Create: `docs/tool-comparison/README.md`, `usage-notes.md`, `selection-guide.md`
 - Modify: `README.md`, `docs/DocDriftTest.java`(scope 확장 + `#usageNotesHaveRequiredSections`, `#selectionGuideCitesExistingCells`, `#matrixMatchesRender`), `docs/superpowers/requirements/2026-11-30-config-injector-requirements.md`(개정 참조 줄), `docs/tool-comparison/decisions.md`(실행 중 ruling 반영)
 
-- [ ] **Step 1: 실패 테스트**: 세 DocDrift 메서드(필수 절 제목 목록은 REQ-102 그대로, 인용 셀 키 정규식 `[a-z0-9-]+\|(proxied|direct|N/A)\|[A-Z]+\|[a-z0-9-]+\|[SKI][0-9b]+`가 비교 저장소에 실재, matrix.md == 렌더링).
+- [ ] **Step 1: 실패 테스트**: 세 DocDrift 메서드(필수 절 제목 목록은 REQ-102 그대로, 인용 셀 키 정규식 `[a-z0-9-]+\|(proxied|direct|n/a)\|[A-Z]+\|[a-z0-9-]+\|[SKI][0-9b]+`가 비교 저장소에 실재, matrix.md == 렌더링).
 - [ ] **Step 2:** FAIL. **Step 3:** 문서 작성(writing-documentation 규칙; usage-notes는 spike 기록·amd64 smoke·Task 16 실측·저널 지표만 근거로; selection-guide는 n=1 규칙·추측 표시). **Step 4:** PASS.
 - [ ] **Step 5:** 커밋 `docs: tool comparison usage notes, selection guide, README`. Drive·Evernote 업로드(DoD 절차).
 

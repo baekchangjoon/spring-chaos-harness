@@ -104,6 +104,7 @@
   - Given `repeat: {S2: 3}`, When 계획, Then 그 단위의 S2 반복 수는 3, 나머지는 1이다.
   - Given 같은 단위로 병합되는 runs 항목의 `{S2: 2}`와 `{S2: 3}`, Then 3이다.
   - Given `{S2: 0}`, `{S2: 6}`, 또는 단위의 시나리오가 아닌 키, When 로드, Then `runs[i].repeat.<키>` 경로 오류.
+  - Given gap 저장소 설정(`report` 생략)에 `repeat` 값 >1, When 로드, Then 오류(반복은 비교 저장소에서만).
 - 검증 레벨: unit
 
 ### REQ-075 — 설정 최상위 `report`가 셀 저장소·렌더링·저널 사본·비교 검사를 정한다
@@ -194,7 +195,7 @@
 
 ### REQ-085 — `fetchTools`가 체크섬을 확인하고 Docker 서버 아키텍처로 고른다
 - 유형: Functional / 우선순위: Must
-- 설명: `fetch-tools.sh`는 `TOOLS_LOCK`(lock 파일 경로)·`TOOLS_BASE_URL`(tarball 기준 URL, `file://` 허용) 재정의를 받는다.
+- 설명: `fetch-tools.sh`는 `TOOLS_LOCK`(lock 파일 경로)·`TOOLS_BASE_URL`(tarball 기준 URL, `file://` 허용)·`TOOLS_DIR`(출력 디렉터리, 기본 `build/tools`) 재정의를 받는다. 계약 단계는 `build/contract/tools`만 쓰고 실제 `build/tools`는 건드리지 않는다.
 - 수용기준:
   - Given 가짜 tarball과 그 sha256을 적은 임시 lock, `TOOLS_BASE_URL=file://…`, When 실행, Then `build/tools/chaosblade-1.8.2-linux_<arch>/`가 생긴다(`<arch>`는 `docker version -f {{.Server.Arch}}`).
   - Given lock의 sha256과 다른 가짜 tarball, Then non-zero로 끝나고 `build/tools/` 아래에 풀린 디렉터리·임시 파일을 남기지 않는다.
@@ -387,7 +388,7 @@
 | REQ-071 | prepare 훅 | `CommandInjectorTest#prepareFailureRecordedNotThrown`, `CommandInjectorTest#prepareScopes`, `HarnessConfigTest#hookScopeVars`, `ScenarioRunnerTest#prepareFailureInvalidatesSpiCells`, `CommandInjectorTest#prepareTimeoutKillsDescendants` | unit | 🔴 planned |
 | REQ-072 | cleanup 훅 | `CommandInjectorTest#cleanupPerDependencyRetriesNeverThrows` | unit | 🔴 planned |
 | REQ-073 | 종료 스윕 | `HelperSweepSelfTest#byStackLabel`, `#tcImageByNetworkMode`, `#shutdownCleanup`, `ServiceInjectorSelfTest`(보조 컨테이너 라벨) | integration | 🔴 planned |
-| REQ-074 | repeat 설정 | `RunPlannerTest#repeatPerScenarioMergedByMax`, `HarnessConfigTest#repeatValidation` | unit | 🔴 planned |
+| REQ-074 | repeat 설정 | `RunPlannerTest#repeatPerScenarioMergedByMax`, `HarnessConfigTest#repeatValidation`, `HarnessConfigTest#repeatRequiresCompareStore` | unit | 🔴 planned |
 | REQ-075 | report 설정·비교 검사 | `RunContextTest#reportConfigSelectsStoreAndCopiesJournal`, `RenderReportCliTest#gapReportFalseWritesNothing`, `ReportVerifierTest#journalSummaryNotRequiredWhenGapReportOff`, `ReportVerifierTest#compareChecksScopedToRun`, `RunMetaIoTest#latestRunDirMatchesCellStore` | unit | 🔴 planned |
 | REQ-076 | S7 | `ScenarioJudgeTest#s7`, `ScenarioRunnerTest#s7CallError`, `ReportVerifierTest#httpEvidenceIncludesS0S7` | unit | 🔴 planned |
 | REQ-077 | S0 | `ScenarioRunnerTest#s0NoInjection` | unit | 🔴 planned |
