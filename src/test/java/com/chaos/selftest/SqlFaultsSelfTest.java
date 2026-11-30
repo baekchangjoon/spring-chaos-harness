@@ -7,7 +7,7 @@ import com.chaos.support.HarnessSelfTestTag;
 import com.chaos.support.MySqlFaults;
 import com.chaos.support.PgSqlFaults;
 import com.chaos.support.SqlFaults;
-import com.chaos.support.Targets;
+import com.chaos.support.DbKind;
 import com.chaos.support.TempFileCapable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,7 +19,7 @@ class SqlFaultsSelfTest {
     @Test
     @DisplayName("REQ-005: PG 행 락/데드락/temp-file 주입")
     void pgSqlFaults() throws Exception {
-        try (ChaosStack stack = ChaosStack.forTarget(Targets.DIARY)) {
+        try (ChaosStack stack = ChaosStack.infraOnly(DbKind.POSTGRES, null)) {
             stack.start();
             SqlFaults sql = stack.sqlFaults();
             assertThat(sql).isInstanceOf(PgSqlFaults.class);
@@ -46,7 +46,7 @@ class SqlFaultsSelfTest {
         assertThat(TempFileCapable.class.isAssignableFrom(MySqlFaults.class))
                 .as("MySqlFaults 는 TempFileCapable 미구현").isFalse();
 
-        try (ChaosStack stack = ChaosStack.forTarget(Targets.COMMUNITY)) {
+        try (ChaosStack stack = ChaosStack.infraOnly(DbKind.MYSQL, null)) {
             stack.start();
             SqlFaults sql = stack.sqlFaults();
             assertThat(sql).isInstanceOf(MySqlFaults.class);
