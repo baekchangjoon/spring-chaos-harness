@@ -1,0 +1,124 @@
+package com.chaos.tools;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.chaos.support.Unit;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** 어댑터 스크립트의 결정적 로직(Docker 없음): 가짜 docker 를 PATH 앞에 두거나 WireMock 으로 actuator 를 흉내낸다. */
+@Unit
+class AdapterScriptTest {
+
+    static final Path ROOT = Path.of(System.getProperty("user.dir")).toAbsolutePath();
+
+    @TempDir
+    Path tmp;
+
+    record Out(int exit, String out, long ms) {
+    }
+
+    Out run(Map<String, String> env, String... argv) throws Exception {
+        List<String> cmd = new ArrayList<>(List.of(argv));
+        cmd.set(0, ROOT.resolve(cmd.get(0)).toString());
+        ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
+        pb.environment().putAll(env);
+        long t0 = System.nanoTime();
+        Process p = pb.start();
+        boolean done = p.waitFor(60, TimeUnit.SECONDS);
+        if (!done) {
+            p.destroyForcibly();
+        }
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        return new Out(done ? p.exitValue() : -1, out, (System.nanoTime() - t0) / 1_000_000);
+    }
+
+    /** body 를 가진 가짜 docker 를 tmp/bin 에 만들고 PATH 를 돌려준다. */
+    Map<String, String> fakeDocker(String body) throws IOException {
+        Path bin = Files.createDirectories(tmp.resolve("bin"));
+        Path d = bin.resolve("docker");
+        Files.writeString(d, "#!/bin/sh\n" + body + "\n");
+        d.toFile().setExecutable(true);
+        return Map.of("PATH", bin + ":" + System.getenv("PATH"));
+    }
+
+    @Test
+    @DisplayName("REQ-091: cm4sb status 는 active/clean/mismatch 3상태이고 assault 내용까지 비교한다")
+    void cm4sbStatusThreeStates() throws Exception {
+        WireMockServer wm = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+        wm.start();
+        try {
+            Map<String, String> env = Map.of("CM4SB_BASE_URL", "http://localhost:" + wm.port());
+            stub(wm, "{\"enabled\":true}", "{\"latencyActive\":true,\"latencyRangeStart\":3000,\"latencyRangeEnd\":3000,\"exceptionsActive\":false}");
+            assertThat(run(env, "scripts/injectors/cm4sb.sh", "status", "c", "0", "latency", "3000").out().strip()).isEqualTo("active");
+            assertThat(run(env, "scripts/injectors/cm4sb.sh", "status", "c", "0", "latency", "1500").out().strip()).isEqualTo("mismatch");
+            stub(wm, "{\"enabled\":true}", "{\"latencyActive\":false,\"exceptionsActive\":true}");
+            assertThat(run(env, "scripts/injectors/cm4sb.sh", "status", "c", "0", "latency", "3000").out().strip()).isEqualTo("mismatch");
+            assertThat(run(env, "scripts/injectors/cm4sb.sh", "status", "c", "0", "error").out().strip()).isEqualTo("active");
+            stub(wm, "{\"enabled\":false}", "{\"latencyActive\":true,\"exceptionsActive\":false}");
+            assertThat(run(env, "scripts/injectors/cm4sb.sh", "status", "c", "0", "latency", "3000").out().strip()).isEqualTo("clean");
+        } finally {
+            wm.stop();
+        }
+    }
+
+    private static void stub(WireMockServer wm, String status, String assaults) {
+        wm.resetAll();
+        wm.stubFor(get(urlEqualTo("/actuator/chaosmonkey/status")).willReturn(aResponse().withBody(status)));
+        wm.stubFor(get(urlEqualTo("/actuator/chaosmonkey/assaults")).willReturn(aResponse().withBody(assaults)));
+    }
+
+    @Test
+    @DisplayName("REQ-092: Pumba 장애가 대기 상한 안에 관측되지 않으면 inject 가 실패로 끝난다")
+    void pumbaInjectFailsWhenNeverObserved() throws Exception {
+        Map<String, String> env = new java.util.HashMap<>(fakeDocker("""
+                case "$1 $2" in
+                  "inspect -f") case "$3" in *Name*) echo /db-name ;; *) echo "Error: No such object: $4" >&2; exit 1 ;; esac ;;
+                  "run -d") echo cid ;;
+                  "run --rm") echo "qdisc noqueue 0: root refcnt 2" ;;
+                  *) exit 0 ;;
+                esac
+                """));
+        env.put("CHAOS_WAIT_ACTIVE_SECONDS", "2");
+        Out o = run(env, "scripts/injectors/pumba.sh", "latency", "dbid", "run", "stk", "1500");
+        assertThat(o.exit()).as(o.out()).isNotZero();
+        assertThat(o.out()).contains("관측되지 않았다");
+        assertThat(o.ms()).isLessThan(5_000 + 3_000);
+    }
+
+    @Test
+    @DisplayName("Review Focus 2: 걸린 장애가 없어도 recover 는 성공하고(멱등), Docker 오류는 실패로 전파된다")
+    void recoverIsIdempotent() throws Exception {
+        Map<String, String> ok = fakeDocker("exit 0");
+        assertThat(run(ok, "scripts/injectors/netem.sh", "recover", "db", "3306", "run", "stk").exit()).isZero();
+        assertThat(run(ok, "scripts/injectors/netem.sh", "recover", "db", "3306", "run", "stk").exit()).isZero();
+        Map<String, String> down = fakeDocker("echo 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock' >&2; exit 1");
+        assertThat(run(down, "scripts/injectors/netem.sh", "recover", "db", "3306", "run", "stk").exit()).isNotZero();
+        assertThat(run(down, "scripts/injectors/pumba.sh", "recover", "db", "run", "stk").exit()).isNotZero();
+    }
+
+    @Test
+    @DisplayName("어댑터 규약: 알 수 없는 action 은 exit 2 와 사용법")
+    void unknownActionFails() throws Exception {
+        Map<String, String> env = fakeDocker("exit 0");
+        for (String s : List.of("netem.sh", "pumba.sh", "chaosblade-net.sh", "chaosblade-jvm.sh", "cm4sb.sh")) {
+            Out o = run(env, "scripts/injectors/" + s, "foo", "a", "b", "c", "d", "e");
+            assertThat(o.exit()).as(s + ": " + o.out()).isEqualTo(2);
+            assertThat(o.out()).as(s).contains("usage:");
+        }
+    }
+}
