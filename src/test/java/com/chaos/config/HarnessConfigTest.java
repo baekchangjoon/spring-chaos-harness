@@ -177,10 +177,19 @@ class HarnessConfigTest {
                   RESET: unsupported
                   TIMEOUT: unsupported
                   BANDWIDTH: unsupported
+                  CALL_ERROR: unsupported
             """;
 
     private String withInjector(String block) {
         return VALID.replace("  toxiproxy: { type: toxiproxy }\n", "  toxiproxy: { type: toxiproxy }\n" + block);
+    }
+
+    @Test
+    @DisplayName("REQ-066: command 주입기는 CALL_ERROR 를 명시해야 한다")
+    void callErrorMustBeDeclared() throws IOException {
+        assertThat(fail(withInjector(DOCKER_PAUSE.replace("      CALL_ERROR: unsupported\n", ""))).yamlPath())
+                .isEqualTo("injectors.docker-pause.faults.CALL_ERROR");
+        assertThat(load(withInjector(DOCKER_PAUSE)).injectors()).containsKey("docker-pause");
     }
 
     @Test

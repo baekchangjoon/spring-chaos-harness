@@ -5,5 +5,7 @@ package com.chaos.injector;
  * 서로 다른 장애 의미이므로 구분한다(설계 5.3).
  */
 public enum FaultKind {
-    DOWN_REFUSE, DOWN_BLACKHOLE, LATENCY, RESET, TIMEOUT, BANDWIDTH
+    DOWN_REFUSE, DOWN_BLACKHOLE, LATENCY, RESET, TIMEOUT, BANDWIDTH,
+    /** 의존성 호출이 즉시 예외로 실패한다(연결은 정상). 앱 내부 도구만 만들 수 있다(2단계 설계 6.2). */
+    CALL_ERROR
 }

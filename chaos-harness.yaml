@@ -105,6 +105,7 @@ injectors:
       RESET: unsupported
       TIMEOUT: unsupported
       BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
 
 runs:
   - { targets: [diary, analytics, mindgraph, auth-user, community, petclinic], injectors: [toxiproxy], domains: [DB] }

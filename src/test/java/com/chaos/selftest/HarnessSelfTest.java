@@ -116,6 +116,7 @@ class HarnessSelfTest {
             case RESET -> FaultSpec.reset(Dependency.DB);
             case TIMEOUT -> FaultSpec.timeout(Dependency.DB, 1000);
             case BANDWIDTH -> FaultSpec.bandwidth(Dependency.DB, 50);
+            case CALL_ERROR -> FaultSpec.callError(Dependency.DB);
         };
     }
 

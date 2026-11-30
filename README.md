@@ -149,6 +149,7 @@ injectors:
       RESET: unsupported
       TIMEOUT: unsupported
       BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
 ```
 
 - 지원하지 않는 장애는 리포트에 `N/S`로 남습니다. 조용히 빠지지 않습니다.

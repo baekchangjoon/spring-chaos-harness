@@ -34,7 +34,12 @@ public class ToxiproxyInjector implements FaultInjector {
 
     @Override
     public Set<FaultKind> supported(Dependency dep) {
-        return EnumSet.allOf(FaultKind.class);
+        return EnumSet.complementOf(EnumSet.of(FaultKind.CALL_ERROR));
+    }
+
+    @Override
+    public String unit() {
+        return "TCP 스트림(프록시)";
     }
 
     @Override
@@ -51,6 +56,9 @@ public class ToxiproxyInjector implements FaultInjector {
 
     @Override
     public FaultHandle inject(FaultSpec spec) {
+        if (!supported(spec.dependency()).contains(spec.kind())) {
+            throw new UnsupportedFaultException(name, spec.kind(), spec.dependency());
+        }
         Proxy p = proxy(spec.dependency());
         String toxicName = "chaos-" + spec.kind().name().toLowerCase();
         io(() -> {
@@ -61,6 +69,7 @@ public class ToxiproxyInjector implements FaultInjector {
                 case LATENCY -> p.toxics().latency(toxicName, ToxicDirection.DOWNSTREAM, spec.param("ms"));
                 case RESET -> p.toxics().resetPeer(toxicName, ToxicDirection.DOWNSTREAM, 0);
                 case BANDWIDTH -> p.toxics().bandwidth(toxicName, ToxicDirection.DOWNSTREAM, spec.param("kbps"));
+                case CALL_ERROR -> throw new IllegalStateException("unreachable: CALL_ERROR 미지원");
             }
         });
         return new FaultHandle() {
