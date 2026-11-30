@@ -592,3 +592,31 @@ docs/reports/2026-08-10-baseline.md, baseline-2026-08-10.json, gap-cells.json (�
 - [ ] **Step 3**: spec-compliance 리뷰(general-purpose, 설계와 요구사항명세 대조) → code-quality 리뷰(`pr-review-toolkit:code-reviewer`, SonarQube 연동 여부 확인). 모든 finding을 triage한다.
 - [ ] **Step 4**: 리뷰 수정 후 영향받는 테스트를 다시 실행한다.
 - [ ] **Step 5**: PR 본문을 갱신(변경과 문서 갱신 요약)하고 ready for review로 전환한다. 문서는 Drive와 Evernote에 다시 올린다.
+
+---
+
+## 개정 1 (2026-11-30, 계획 리뷰 반영 — 각 태스크 본문보다 이 절이 우선한다)
+| 리뷰 | 결정 |
+|---|---|
+| I1 | Task 4는 옛 `Faults`/`Targets`/`ChaosTarget`을 지우지 않는다. 새 SPI·`StackWiring`·새 `ChaosStack` 팩토리를 병존시킨다(옛 `forTarget(ChaosTarget)`·`faults()`는 어댑터로 유지). 옛 타입 삭제는 마지막 호출처가 이관되는 Task 8(시나리오)·Task 10(게이트) 끝에서 한다. 모든 태스크의 마지막 step에 `./gradlew compileTestJava` 통과를 포함한다. |
+| I2 | `DependencyScenarios`·`GapReport` 삭제는 Task 8로 옮긴다. Task 7은 새 클래스만 만든다. |
+| I3 | `FaultKind`(injector), `Domain`·`Wiring`·`Visibility`(config), `ScenarioId`(plan, 전체 필드)는 Task 1에서 만든다. Task 7은 최소형 `report/RunContext`와 `report/Journal`(인터페이스 + `JournalEntry`, no-op 기본)을 만들고, Task 8·9는 이를 확장한다. |
+| I4 | Task 8에서 `junit-bom`을 5.12.2로 올리고(`allowZeroInvocations`), 전체 게이트 회귀를 확인한다. skip 기록은 `@MethodSource` 공급자에서 한다. |
+| I5 | 근거 형식 검사는 `HttpProbe.Result.evidence`로 근거를 만드는 S1·S1b·S2·S3·S6의 PASS/RED 셀로 한정한다. verifyClean 검사는 실제 주입이 일어난 PASS/RED SPI 셀의 저널 행으로 한정한다. 저널 요약 존재 검사는 설정 `injectors` 이름만 대상으로 한다(`jdbc-side`·`docker-api` 제외). |
+| I6 | `gate.yml`의 report job은 `workflow_dispatch` 외에 PR 라벨 `run-report`가 붙은 `pull_request`에서도 실행한다. REQ-052 증거는 라벨 run으로 확보한다. |
+| I7 | dirty 정의는 `git status --porcelain --untracked-files=no`가 비지 않음이다(추적 파일 변경만). sibling의 untracked `.codegraph/`는 dirty가 아니다. 이 한계(untracked가 빌드 컨텍스트에 들어갈 수 있음)는 README에 적는다. Task 16 Step 1도 같은 정의를 쓴다. |
+| I8 | petclinic clone은 Task 12 Step 0으로 옮긴다. `missing-source.yaml`은 존재하지 않는 dir 대상 1개와, 임시 git 저장소의 `docker-build` 대상 1개(`FROM alpine:3.20`, `test-run` 라벨, trap에서 rmi)로 구성한다. 계약 스크립트에 성공 대상 이미지 존재, `-Pchaos.targets` 필터, `build-images.sh authuser` 별칭·종료 코드 단계를 추가한다. |
+| I9 | `HarnessSelfTest`는 `@Nested` 없이 (엔진 × 주입기 × FaultKind) 파라미터화 메서드 `faultSymptoms`와 `unsupportedFaultThrows`로 구성한다(매트릭스 이름 일치). `DocDriftTest`는 `[..]` 접미를 제거하고, `verifyGateCoverage`는 `Outer$Inner`를 `Outer`로 귀속시킨다. 2026-11-30 명세 매트릭스도 Task 14 스캔·정정 대상이다. |
+| I10 | 실행 단위 키는 (target, injector, wiring, domain)이다. 같은 키의 runs 항목은 시나리오 합집합으로 병합한다(`defaults` 순서 + 추가분). K1/K2는 `RunUnit.scenarios`에서 빼고 `RunPlanner.kafkaChainUnits(cfg)`로 분리한다(실행 주체는 `KafkaChainScenarioTest`). S4·S6은 DB 단위의 `ScenarioRunner`가 실행한다. `RunPlannerTest`에 루트 설정 기준 petclinic 단위 목록을 기대값으로 넣는다. |
+| I11 | `CellStoreTest#saveIsAtomic`: 기존 유효 파일을 두고, 직렬화 seam(`CellStore.save(Path, Writer factory)` 패키지 전용 오버로드)에 예외를 던지게 한다. 대상 바이트 불변, 임시 파일 잔존 0, 정상 경로의 임시 파일이 같은 디렉터리에 생김을 단언한다. |
+| I12 | 계약 스크립트는 실행 전후에 세 경로의 체크섬(untracked 포함, `find … -type f | sort | xargs shasum`)을 비교한다. CI 단계는 `git status --porcelain -- docs/`가 비었는지로 확인한다. |
+| I13 | `scripts/verify-no-leaks.sh`를 추가한다. `build/chaos/run-ids.txt`의 id마다 컨테이너·네트워크·이미지를 `label=test-run=<id>`로 조회해 0이 아니면 exit 1. Task 8·11·16·18의 검증과 `gate.yml`에서 실행한다. `run-ids.txt`는 Gradle 빌드 시작 시(`gradle.taskGraph.whenReady`, test/chaosReport가 그래프에 있을 때) 1회 비운다. |
+| I14 | runs에서 `wiring: direct`인 도메인에 toxiproxy 타입 주입기를 쓰면 의미 검증 오류다(REQ-019 케이스 추가). |
+| I15 | 통일: `ConfigLoader.load`, `HarnessConfig.StackConfig(String toxiproxyImage)`, `Defaults(int probeTimeoutSeconds)`, `ToxiproxyInjectorConfig()`. `Domain.dependency()`(INSTANCE는 예외)를 둔다. `ScenarioJudge`의 시그니처는 `sN(Result r, Result baseline)`이다. DocDriftTest 경로는 `src/test/java/com/chaos/docs/DocDriftTest.java`. `jarBuild`는 소스 dir에서 `sh -c`로 실행한다. |
+| I16 | 식별자를 하나로 통일한다: `RunContext.current().runId()`(`yyyyMMdd-HHmmss-<4hex>`)를 산출물 디렉터리, 셀 출처, docker 라벨(`ChaosStack.RUN_ID`), `${chaos.run.id}`에 모두 쓴다. |
+| I17 | Task 8·11의 공개 설정 검증 실행 뒤 `git checkout -- docs/reports docs/resilience-gap-report.md`와 `git clean -fd docs/injector-journal`로 되돌린다(커밋은 Task 16의 루트 실행분만). `VerifyReportCli`는 `meta.json`과 `cells.jsonl`이 모두 있는 디렉터리 중 최신을 고른다. `verifyReport.mustRunAfter renderReport`. 저널 요약 생성 주체는 `renderReport`다. |
+| I18 | 누락된 수용기준 케이스를 각 테스트 목록에 추가한다: 중복 맵 키, `injectors` 미정의 참조, verify 없는 `verifyClean()`=UNVERIFIED, `supported(DB)=={DOWN_BLACKHOLE}`, 스택 close 호출 단언, chaosReport 마지막 단계와 renderReport 결과의 동일성, 게이트 뒤 `journal.jsonl`에 `source=selftest` 행 존재(계약 스크립트에서 grep). 모든 보조 JavaExec 태스크는 `dependsOn validateChaosConfig`(`migrateBaseline` 제외). |
+| I19 | self-test의 주입기 축은 `cfg.injectors().keySet()`이다. 기대 증상은 `supported(DB)` 기준으로 계산한다. `validateChaosConfig`는 모든 주입기에 `validateForInfraOnly`를 적용한다. |
+| I20 | Task 15의 draft PR은 CI 증거를 얻기 위한 예외다. ready 전환 전에 Task 18 게이트(리뷰·회귀·문서)를 통과한다. 외부 루프 E2E(공개 설정 리포트 실행, 계약 스크립트)를 Task 1 직후에 먼저 둘 수 없는 이유: 실행 대상인 설정·태스크 자체가 Task 1~3 산출물이다. 대신 각 E2E는 해당 태스크에서 먼저 red로 실행해 확인한다. |
+| I21 | `STRICT_DUPLICATE_DETECTION`을 켜고 중복 키 케이스를 추가한다. 구현 수단(수동 바인더)은 Task 14에서 설계 5.2에 역전파한다. |
+| Sonnet 대체 리뷰 | 도착 시 이 표에 추가 반영한다. |
