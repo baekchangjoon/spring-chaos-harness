@@ -21,6 +21,21 @@ public interface StackContext {
 
     String runId();
 
+    /** 스택이 가진 의존성(DB 는 항상, REDIS·KAFKA 는 대상에 있을 때). */
+    default java.util.Set<Dependency> dependencies() {
+        return java.util.Set.of(Dependency.DB);
+    }
+
+    /** 스택 고유 ID(보조 컨테이너 라벨 chaos.stack 값). */
+    default String stackId() {
+        return "";
+    }
+
+    /** 대상 서비스 이름. 서비스 없는 스택이면 null. */
+    default String targetName() {
+        return null;
+    }
+
     /** command 주입기용 ${chaos.*} 변수(dep.container, dep.host, dep.port, service.container, run.id). */
     Map<String, String> vars(Dependency dep);
 }

@@ -19,7 +19,8 @@ public final class Injectors {
         return switch (ic) {
             case ToxiproxyInjectorConfig t -> new ToxiproxyInjector(name);
             case CommandInjectorConfig c -> new CommandInjector(name, c,
-                    com.chaos.report.RunContext.current().dir().resolve("cmd"));
+                    com.chaos.report.RunContext.current().dir().resolve("cmd"), cfg.root(),
+                    com.chaos.report.RunContext.current());
         };
     }
 }
