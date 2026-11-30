@@ -101,6 +101,33 @@ if CHAOS_CONFIG=build/contract/alias.yaml scripts/build-images.sh authuser >"$WO
    && grep -q "OK  auth-user" "$WORK/out.log"; then pass "build-images.sh 옛 이름 authuser 별칭"; else bad "build-images.sh 별칭"; fi
 docker rmi -f "chaos-contract-alias:$RUN_TAG" >/dev/null 2>&1 || true
 
+# 5) fetch-tools 오프라인 계약(REQ-085): 가짜 tarball·임시 lock, 실제 build/tools 는 건드리지 않는다
+tools_sum() { { find build/tools -maxdepth 2 2>/dev/null || true; } | sort | shasum | cut -d' ' -f1; }
+tools_before="$(tools_sum)"
+arch="$(docker version -f '{{.Server.Arch}}')"
+fake="$WORK/fake/v1.8.2"; mkdir -p "$fake/chaosblade-1.8.2-linux_$arch"
+printf '#!/bin/sh
+echo fake
+' > "$fake/chaosblade-1.8.2-linux_$arch/blade"; chmod +x "$fake/chaosblade-1.8.2-linux_$arch/blade"
+tar czf "$fake/chaosblade-1.8.2-linux_$arch.tar.gz" -C "$fake" "chaosblade-1.8.2-linux_$arch"
+if command -v sha256sum >/dev/null 2>&1; then fsha="$(sha256sum "$fake/chaosblade-1.8.2-linux_$arch.tar.gz" | cut -d' ' -f1)"
+else fsha="$(shasum -a 256 "$fake/chaosblade-1.8.2-linux_$arch.tar.gz" | cut -d' ' -f1)"; fi
+printf 'chaosblade.version=1.8.2\nchaosblade.linux_%s.sha256=%s\n' "$arch" "$fsha" > "$WORK/good.lock"
+printf 'chaosblade.version=1.8.2\nchaosblade.linux_%s.sha256=%s\n' "$arch" "$(printf '0%.0s' $(seq 64))" > "$WORK/bad.lock"
+if TOOLS_LOCK="$WORK/good.lock" TOOLS_BASE_URL="file://$WORK/fake" TOOLS_DIR="$WORK/tools" TOOLS_SKIP_PULL=1 \
+     scripts/fetch-tools.sh >"$WORK/out.log" 2>&1 && [ -x "$WORK/tools/chaosblade-1.8.2-linux_$arch/blade" ]; then
+  pass "fetch-tools 양성: Docker 서버 아키텍처($arch) 디렉터리에 풀림"
+else bad "fetch-tools 양성"; cat "$WORK/out.log" >&2; fi
+if TOOLS_LOCK="$WORK/bad.lock" TOOLS_BASE_URL="file://$WORK/fake" TOOLS_DIR="$WORK/tools-bad" TOOLS_SKIP_PULL=1 \
+     scripts/fetch-tools.sh >"$WORK/out.log" 2>&1; then
+  bad "fetch-tools sha256 불일치인데 성공"
+else
+  left="$(find "$WORK/tools-bad" -mindepth 1 2>/dev/null | wc -l | tr -d ' ')"
+  [ "$left" = "0" ] && grep -q "sha256 불일치" "$WORK/out.log" && pass "fetch-tools sha256 불일치 시 실패하고 잔존물 0" \
+    || bad "fetch-tools 불일치 처리(잔존 $left)"
+fi
+[ "$(tools_sum)" = "$tools_before" ] && pass "계약 단계가 실제 build/tools 를 건드리지 않음" || bad "build/tools 가 바뀌었다"
+
 # 4) 게이트가 남긴 selftest 저널(REQ-042)
 if grep -qs '"source":"selftest"' build/chaos/*/journal.jsonl; then pass "게이트 저널에 source=selftest 행"; else bad "selftest 저널 행 없음"; fi
 

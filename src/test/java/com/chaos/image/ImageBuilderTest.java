@@ -7,6 +7,8 @@ import com.chaos.support.Unit;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -34,5 +36,27 @@ class ImageBuilderTest {
         Files.writeString(dir.resolve("target/app-2.jar"), "x");
         assertThatThrownBy(() -> ImageBuilder.findArtifact(dir, "target/app-*.jar"))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("app-1.jar").hasMessageContaining("app-2.jar");
+    }
+
+    @Test
+    @DisplayName("REQ-082: 변형 빌드 명령은 BASE_IMAGE 인자와 기본 이미지 출처 라벨·변형 라벨을 다시 단다")
+    void variantBuildRelabels() throws IOException {
+        Path df = Files.createDirectories(dir.resolve("docker/petclinic-cm4sb")).resolve("Dockerfile");
+        Files.writeString(df, "FROM x\n");
+        com.chaos.config.TargetConfig t = new com.chaos.config.TargetConfig("petclinic", "chaos-petclinic:local", 8080,
+                "mysql", "/h", "/b", "/s", new com.chaos.config.DbConfig(com.chaos.support.DbKind.MYSQL, "s", null),
+                Map.of(), com.chaos.config.Dependencies.NONE, null, null, com.chaos.config.Visibility.PUBLIC,
+                Map.of("cm4sb", new com.chaos.config.VariantConfig("docker/petclinic-cm4sb/Dockerfile")));
+        List<String> argv = ImageBuilder.variantBuildArgs(t, "cm4sb", "sha256:base",
+                Map.of(ImageBuilder.REVISION, "abc", "chaos.dirty", "false", "chaos.ref", "main", "test-run", "x"), dir);
+        String joined = String.join(" ", argv);
+        assertThat(argv).startsWith("docker", "build");
+        assertThat(joined).contains("--build-arg BASE_IMAGE=chaos-petclinic:local")
+                .contains("--label " + ImageBuilder.REVISION + "=abc").contains("--label chaos.dirty=false")
+                .contains("--label chaos.ref=main").contains("--label chaos.variant=cm4sb")
+                .contains("--label chaos.base.id=sha256:base")
+                .contains("--label chaos.dockerfile.sha=" + ImageBuilder.sha256(df))
+                .contains("-t chaos-petclinic-cm4sb:local").doesNotContain("test-run");
+        assertThat(argv.get(argv.size() - 1)).isEqualTo(df.getParent().toString());
     }
 }

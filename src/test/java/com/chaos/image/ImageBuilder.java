@@ -80,6 +80,55 @@ public final class ImageBuilder {
         }
     }
 
+    /**
+     * 변형 이미지 빌드 명령(REQ-082). 멀티스테이지 최종 스테이지는 라벨을 상속하지 않으므로 기본 이미지의 출처 라벨
+     * (revision·dirty·ref)을 다시 단다. 컨텍스트는 변형 Dockerfile 이 있는 디렉터리.
+     */
+    public static List<String> variantBuildArgs(TargetConfig t, String variant, String baseImageId,
+                                                Map<String, String> baseLabels, Path harnessRoot) {
+        Path df = Path.of(t.variants().get(variant).dockerfile());
+        Path dockerfile = df.isAbsolute() ? df : harnessRoot.resolve(df);
+        List<String> argv = new ArrayList<>(List.of("docker", "build", "--build-arg", "BASE_IMAGE=" + t.image()));
+        for (String k : List.of(REVISION, "chaos.dirty", "chaos.ref")) {
+            if (baseLabels.get(k) != null) {
+                argv.addAll(List.of("--label", k + "=" + baseLabels.get(k)));
+            }
+        }
+        argv.addAll(List.of("--label", "chaos.variant=" + variant, "--label", "chaos.base.id=" + baseImageId,
+                "--label", "chaos.dockerfile.sha=" + sha256(dockerfile),
+                "-t", com.chaos.support.VariantImages.resolve(t.image(), variant),
+                "-f", dockerfile.toString(), dockerfile.getParent().toString()));
+        return argv;
+    }
+
+    /** 대상의 변형 이미지를 기본 이미지 다음에 빌드한다. 기본 이미지가 없으면 실패. */
+    public static List<BuildResult> buildVariants(TargetConfig t, Path harnessRoot) {
+        List<BuildResult> out = new ArrayList<>();
+        for (String v : t.variants().keySet()) {
+            String name = t.name() + "[" + v + "]";
+            try {
+                // buildImages 는 Testcontainers 설정 없이 도는 JavaExec 라 docker CLI 로 조회한다(기본 빌드와 같은 경로)
+                Proc id = Proc.run(null, List.of("docker", "image", "inspect", "-f", "{{.Id}}", t.image()));
+                Proc lj = Proc.run(null, List.of("docker", "image", "inspect", "-f", "{{json .Config.Labels}}", t.image()));
+                if (!id.ok() || !lj.ok()) {
+                    out.add(new BuildResult(name, BuildResult.Status.FAILED, "기본 이미지 없음: " + t.image()));
+                    continue;
+                }
+                String json = lj.out().strip();
+                Map<String, String> labels = "null".equals(json) ? Map.of()
+                        : new com.fasterxml.jackson.databind.ObjectMapper().readValue(json,
+                        new com.fasterxml.jackson.core.type.TypeReference<Map<String, String>>() { });
+                Proc b = Proc.run(null, variantBuildArgs(t, v, id.out().strip(), labels, harnessRoot));
+                out.add(b.ok()
+                        ? new BuildResult(name, BuildResult.Status.OK, com.chaos.support.VariantImages.resolve(t.image(), v))
+                        : new BuildResult(name, BuildResult.Status.FAILED, "docker build 실패: " + tail(b.out())));
+            } catch (RuntimeException | IOException e) {
+                out.add(new BuildResult(name, BuildResult.Status.FAILED, e.getMessage()));
+            }
+        }
+        return out;
+    }
+
     private static void deleteRecursively(Path dir) {
         if (dir == null) {
             return;

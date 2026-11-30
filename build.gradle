@@ -131,7 +131,7 @@ def gateExpectedClasses = [
     'com.chaos.support.VariantImagesTest', 'com.chaos.support.StackVarsTest', 'com.chaos.support.ServiceEnvTest',
     'com.chaos.support.HelperSweepSelfTest', 'com.chaos.image.StrictImageGateTest', 'com.chaos.support.ChaosStackEnvTest', 'com.chaos.report.AttemptAggregationTest',
     'com.chaos.report.RunContextTest', 'com.chaos.report.RunMetaIoTest', 'com.chaos.report.RenderReportCliTest',
-    'com.chaos.ctk.CtkConditionsTest',
+    'com.chaos.ctk.CtkConditionsTest', 'com.chaos.tools.ToolsLockTest', 'com.chaos.tools.AdapterScriptTest',
 ]
 tasks.register('verifyGateCoverage') {
     doLast {
@@ -196,6 +196,11 @@ test {
     }
     outputs.upToDateWhen { false }
     testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full' }
+}
+
+// 2단계 도구 받기(REQ-085): ChaosBlade tarball(sha256 확인)과 도구 이미지. Docker 서버 아키텍처로 고른다.
+tasks.register('fetchTools', Exec) {
+    commandLine "${projectDir}/scripts/fetch-tools.sh"
 }
 
 // 서비스 스택 self-test(2단계 설계 6.10, REQ-086): selfTest: service 주입기만. 기본 게이트(test)에는 없다.
