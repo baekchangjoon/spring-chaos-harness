@@ -48,8 +48,8 @@ class GapReportTest {
                 cell("petclinic", ScenarioId.S6, Verdict.NA, "r"),
                 cell("petclinic", ScenarioId.S5, Verdict.INVALID, "r")));
         String md = render(store, Set.of("petclinic"));
-        assertThat(md).contains("합계: pass 1 / red 1 / N/S 1 / N/A 1 / INVALID 1");
-        assertThat(md).contains("| S2 latency+3s | red |").contains("| S3 reset | N/S |")
+        assertThat(md).contains("합계: pass 1 / red 1 / N/S 1 / N/A 1 / INVALID 1")
+                .contains("| S2 latency+3s | red |").contains("| S3 reset | N/S |")
                 .contains("| S6 table-lock | N/A |").contains("| S5 recover | INVALID |");
     }
 

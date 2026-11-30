@@ -129,4 +129,28 @@ class RunPlannerTest {
         assertThat(ScenarioId.K1.requiredFault()).isEmpty();
         assertThat(ScenarioId.K2.requiredFault()).contains(com.chaos.injector.FaultKind.DOWN_REFUSE);
     }
+
+    @Test
+    @DisplayName("REQ-023: 같은 대상의 KAFKA runs 가 나뉘어 있어도 K1/K2 는 합집합으로 계획되고, K2 만 지정하면 K2 만 계획된다")
+    void kafkaChainUnitsMergeScenarios() throws IOException {
+        Path cfgFile = Files.createTempFile("chain", ".yaml");
+        String base = Files.readString(ROOT.resolve("chaos-harness.yaml"));
+        String runs = base.substring(base.indexOf("runs:"));
+        String split = base.replace(runs, """
+                runs:
+                  - { targets: [analytics], injectors: [toxiproxy], domains: [KAFKA], scenarios: [S1, K1] }
+                  - { targets: [analytics], injectors: [toxiproxy], domains: [KAFKA], scenarios: [K2] }
+                """);
+        Files.writeString(cfgFile, split);
+        assertThat(RunPlanner.kafkaChainUnits(ConfigLoader.load(cfgFile, Map.of(), ROOT))).singleElement()
+                .extracting(RunUnit::scenarios).isEqualTo(List.of(ScenarioId.K1, ScenarioId.K2));
+        String k2only = base.replace(runs, """
+                runs:
+                  - { targets: [analytics], injectors: [toxiproxy], domains: [KAFKA], scenarios: [S1, K2] }
+                """);
+        Files.writeString(cfgFile, k2only);
+        assertThat(RunPlanner.kafkaChainUnits(ConfigLoader.load(cfgFile, Map.of(), ROOT))).singleElement()
+                .extracting(RunUnit::scenarios).isEqualTo(List.of(ScenarioId.K2));
+        Files.delete(cfgFile);
+    }
 }

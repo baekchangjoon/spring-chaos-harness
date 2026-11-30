@@ -78,9 +78,12 @@ class KafkaChainScenarioTest {
         long start = value(stack, kc);
         publish(stack, kc);
         boolean consumed = await(stack, kc, start + 1, 60);
-        out.add(cell(unit, ScenarioId.K1, consumed, consumed,
+        // K1 측정은 K2 의 전제라 항상 하지만, 셀은 계획에 있을 때만 남긴다
+        if (unit.scenarios().contains(ScenarioId.K1)) {
+            out.add(cell(unit, ScenarioId.K1, consumed, consumed,
                 consumed ? "발행 1건이 60s 내 집계 반영(" + kc.jsonPath() + " " + start + "→" + (start + 1) + ")"
                         : "60s 내 미반영(" + kc.jsonPath() + "=" + value(stack, kc) + ")", img, rev, ctx));
+        }
         if (!unit.scenarios().contains(ScenarioId.K2)) {
             return out;
         }

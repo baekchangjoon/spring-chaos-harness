@@ -97,10 +97,18 @@ public final class ImageBuilder {
         }
         PathMatcher m = FileSystems.getDefault().getPathMatcher("glob:" + glob);
         try (Stream<Path> s = Files.walk(dir, 3)) {
-            return s.filter(p -> m.matches(dir.relativize(p)))
+            List<Path> found = s.filter(p -> m.matches(dir.relativize(p)))
                     .filter(p -> !p.getFileName().toString().contains("sources"))
-                    .findFirst()
-                    .orElseThrow(() -> new IllegalStateException("산출물을 찾지 못했다: " + dir + "/" + glob));
+                    .sorted()
+                    .toList();
+            if (found.isEmpty()) {
+                throw new IllegalStateException("산출물을 찾지 못했다: " + dir + "/" + glob);
+            }
+            if (found.size() > 1) {
+                // 임의로 고르면 이미지 내용과 출처 라벨이 어긋날 수 있다
+                throw new IllegalStateException("산출물이 여러 개다(정리 후 다시 빌드한다): " + found);
+            }
+            return found.get(0);
         }
     }
 

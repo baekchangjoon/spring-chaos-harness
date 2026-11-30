@@ -85,7 +85,17 @@ class HarnessSelfTest {
     private ChaosStack stack(DbKind engine) {
         return stacks.computeIfAbsent(engine, e -> {
             ChaosStack s = ChaosStack.infraOnly(e, null);
-            s.start();
+            try {
+                s.start();
+            } catch (RuntimeException ex) {
+                // 맵에 들어가지 않으면 closeAll 이 닫지 못하므로 여기서 정리한다
+                try {
+                    s.close();
+                } catch (RuntimeException c) {
+                    ex.addSuppressed(c);
+                }
+                throw ex;
+            }
             return s;
         });
     }
@@ -221,7 +231,19 @@ class HarnessSelfTest {
 
     @AfterAll
     void closeAll() {
-        injectors.values().forEach(FaultInjector::close);
-        stacks.values().forEach(ChaosStack::close);
+        RuntimeException failures = null;
+        for (AutoCloseable c : java.util.stream.Stream.concat(injectors.values().stream(), stacks.values().stream()).toList()) {
+            try {
+                c.close();
+            } catch (Exception e) {
+                if (failures == null) {
+                    failures = new IllegalStateException("self-test 스택 정리 중 오류");
+                }
+                failures.addSuppressed(e);
+            }
+        }
+        if (failures != null) {
+            throw failures;
+        }
     }
 }
