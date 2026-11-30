@@ -1,0 +1,91 @@
+# 2단계 결정 기록
+
+> 사용자 지시(2026-11-30): "완료까지 네 추천으로 자율적으로 진행하고 선택과 그 선택의 근거를 남겨줘."
+> 이 문서는 그 지시에 따라 내린 선택과 근거, 틀렸을 때의 비용을 남긴다. 사용자가 직접 정한 것은 "사용자 결정"으로 표시한다.
+
+| ID | 선택 | 근거 | 대안과 기각 이유 | 틀렸을 때 비용 |
+|---|---|---|---|---|
+| U-1 | (사용자 결정) CM4SB는 빌드 산출물에 덧붙인 변형 이미지로 넣는다 | 대상 소스를 바꾸지 않는다 | 소스 의존성 추가(fork 브랜치) | — |
+| U-2 | (사용자 결정) 계층별 단계 진행(A안) | — | 도구별 완결(B), 넓게 얕게(C) | — |
+| D-A | 설계 문서(개정 2)를 사용자 대신 승인하고 요구사항명세로 진행 | 사용자 지시 "완료까지 네 추천으로 자율 진행". 3벤더 리뷰(대체 포함) 3회 반영 후 남은 critical 없음 | 사용자 승인 대기 — 지시와 어긋남 | 사용자가 다른 범위를 원했다면 PR 리뷰 단계에서 되돌림 |
+| D-0 | 사전 검증 spike를 설계 전에 수행 | ChaosBlade JVM attach·CM4SB 재패키징은 실패 위험이 커서 설계 전 확인이 필요 | 설계 후 구현 중 확인 — 설계를 다시 써야 할 위험 | spike 시간(약 40분) |
+| D-1 | netns 계열 도구는 의존성(DB/Redis) 컨테이너의 netns에 장애를 건다 | 서비스 netns에 걸면 하니스의 HTTP 판정 요청도 지연돼 판정이 오염된다. 의존성 포트로 범위를 좁힐 수 있다 | 서비스 netns + 목적지 IP 필터 — 필터 구성이 도구마다 달라 비교가 어려움 | 의존성이 다른 클라이언트도 상대하는 환경에서는 영향 범위가 넓어짐(하니스 스택에서는 서비스만 클라이언트) |
+| D-2 | `CALL_ERROR` 장애와 S7 시나리오를 추가, DB 기본 시나리오에는 넣지 않음 | 앱 내부 도구만 만들 수 있는 장애를 데이터로 남겨야 계층 차이가 보인다. 기본에 넣으면 기존 대상에 NS 셀이 대량 생겨 기준선 비교가 흐려진다 | CALL_ERROR를 RESET으로 근사 — 의미가 달라 오도 | S7을 기본 실행에서 놓침(비교 설정에서 명시) |
+| D-3 | 매트릭스는 셀 저장소에서 생성하고 "주입 단위" 열을 둔다 | spike에서 같은 3000ms가 3초~42초로 갈렸다. 단위를 숨기면 데이터가 오도한다 | 사람이 쓰는 표 — 실행과 어긋날 위험 | 생성기 유지 비용 |
+| D-4 | 모든 새 어댑터에 verify를 두고 확인 방식을 independent/self-reported로 기록(개정 1) | ChaosBlade `mysql delay`가 success를 돌려주고 무효였다 | 도구 응답 신뢰 — 거짓 주입 셀 발생 | 어댑터 작성 비용 증가 |
+| D-5 | 새 도구는 command 주입기 + 레포 안 어댑터 스크립트로 연결 | 도구의 실제 쉘 사용법이 그대로 비교 데이터가 되고, 사용자가 같은 방식으로 도구를 추가할 수 있다. Java 변경을 SPI 확장 몇 개로 한정 | 도구별 Java 주입기 — 쉘 사용 경험이 드러나지 않고 코드량 증가 | 스크립트의 오류 처리 품질이 Java보다 약할 수 있음(테스트로 보완) |
+| D-6 | 앱 내부 도구(CM4SB, ChaosBlade JVM)는 petclinic 변형 이미지(`-cm4sb`, `-cbjvm`)로만 넣는다 | tainted는 Boot 3.4.1이라 CM4SB 버전이 달라 별도 검증이 필요하다. 공개 대상 하나로 재현 가능한 데이터를 먼저 만든다 | 모든 대상에 적용 — 변형 6개 × 버전 검증 | 앱 내부 도구 데이터가 대상 1개로 한정 |
+| D-7 | Chaos Toolkit은 주입기가 아니라 실험기로 비교, 결과는 별도 저장소 | CTK는 장애를 직접 만들지 않고 가설·롤백을 묶는 도구다. 판정 체계(tolerance)가 하니스(최소/이상)와 달라 같은 셀에 섞으면 오해 | command 주입기로 `chaos run` 감싸기 — CTK의 가치(가설·롤백)가 사라짐 | 표가 하나 더 생김 |
+| D-8 | S1b·S2·S4만 3회 반복, 셀에 attempts 기록, 어느 시도든 RED면 RED(개정 1) | DROP이 30s/500과 45s/무응답으로 갈렸고, 1단계 S4는 비결정적, S2는 40초 프로브 경계(39~42초)에 걸린다. "2/3 PASS"를 PASS로 보고하면 결함 신호가 숨는다 | 최빈값(초안) — 33% 실패가 PASS로 보고됨 / 전체 3회 — 실행 시간 3배 | 다른 시나리오의 흔들림을 놓칠 수 있음, 흔들리는 셀은 항상 RED로 보여 보수적 |
+| D-9 | INSTANCE 도메인 도구 비교(ChaosBlade cpu/mem, stress-ng)는 3단계로 미룸 | 1단계에서 I1~I4는 SPI 밖이다. SPI로 옮기는 변경이 커서 의존성 경로 비교와 섞으면 범위가 두 배가 된다 | 2단계에 포함 | ChaosBlade의 강점(호스트 자원 장애) 데이터가 이번 비교에 없음 — 선택 가이드에 공백으로 명시 |
+| D-10 | command 주입기 "모든 FaultKind 명시" 규칙 유지, 기존 설정에 `CALL_ERROR: unsupported` 추가 | 1단계 엄격 규칙(누락을 실수로 보지 않음)을 지킨다 | 새 종류는 생략 시 unsupported — 규칙에 예외가 생김 | 외부 사용자의 기존 설정이 로드 실패(README에 기록) |
+| D-11 | 새 주입기 자체 검증·변형 빌드·비교 실행은 PR 게이트가 아닌 별도 CI job(수동 + 주 1회), 산출물은 아티팩트(개정 1) | 비교 실행은 수십 분이고 netem은 amd64 러너 커널 모듈에 의존할 수 있다. PR 게이트는 단위 테스트와 compare 설정 검증 | PR마다 실행 — CI 시간 증가 | 비교 회귀를 늦게 발견 |
+| D-12 | ChaosBlade 1.8.2 사용(조사 문서의 1.7.4 대신) | 2026-10-15 최신 릴리스, arm64 tarball 제공 | 1.7.4 | — |
+| D-13 | Pumba는 `--jitter 0`을 명시 | 기본값에 지터 10ms·상관 20%가 붙어 다른 도구와 조건이 달라진다 | 기본값 사용 | — |
+| D-14 | ChaosBlade JVM 지연 대상은 `ClientPreparedStatement.executeQuery` | 전용 mysql 플러그인이 connector-j 9.5에서 무효. petclinic `/owners`는 조회 쿼리 경로 | `execute*` 전체 — 클래스·메서드 패턴 지정이 도구에서 단일 메서드만 받음 | 쓰기 경로 장애는 재현 안 됨(판정 요청이 조회라 영향 없음) |
+| D-15 | 판정 프로브 타임아웃(15/40/30초)을 바꾸지 않는다 | 바꾸면 기준선 74셀과 비교가 깨진다. 경계 근처 값은 boundary 표식으로 드러낸다 | S2 타임아웃 상향 — 기준선 무효화 | 15초 판정에서 DROP의 두 갈래(30s 500 / 45s 무응답)가 구분되지 않음(usage-notes에만 남음) |
+| D-16 | S5는 DOWN_REFUSE 고정 유지 | 기준선 S5 셀과 호환. 복구 동작은 모든 SPI 셀의 원복 소요·원복 확인으로 보완 | S5를 "주입기 대표 장애로 복구"로 일반화 — 기준선 셀 의미 변경 | 복구 시나리오 데이터가 7종 중 2종에만 있음 |
+| D-17 | 무장애 시나리오 S0 추가(비교 설정에서만) | 변형 이미지(JDK 런타임, PropertiesLauncher, CM4SB watcher)의 교란을 측정해야 도구 효과와 이미지 효과를 나눌 수 있다 | usage-notes에만 기록 — 데이터 없음 | 셀 7개 추가 |
+| D-18 | REQ-020 개정: 주입기마다 `selfTest: infra|service` 중 하나의 self-test를 반드시 돈다 | 앱 내부·서비스 변수 주입기는 서비스 없는 infra 스택에서 검증할 수 없다(로더가 거부) | infra self-test 유지 — 앱 내부 도구 연결 불가 | 서비스 self-test가 PR 게이트 밖(비교 job)이라 회귀 발견이 늦음 |
+| D-19 | command 주입기에 `prepare`(1회 준비) 훅 추가 | `blade prepare jvm`(~6초)·사이드카 생성이 첫 주입 소요에 섞이면 주입 소요 비교가 오도된다 | 첫 주입에 포함 — 지표 오염 | 훅 하나 추가 |
+| D-20 | 도구 보조 컨테이너는 스택 라벨 스윕 + Pumba tc 보조 컨테이너는 ancestor·NetworkMode로 한정 스윕 + JVM shutdown hook | Pumba 보조 컨테이너는 라벨을 줄 수 없고, `docker run -d` 컨테이너는 Ryuk이 회수하지 않는다 | cleanup 스크립트만 신뢰 — 실패 경로 누수 | 스윕 로직 유지 비용 |
+| D-21 | 비공개 대상(auth-user) 셀도 matrix.md에 싣는다 | 기존 gap 리포트가 이미 같은 정보를 싣고 있어 새 노출이 아니다 | 제외 — 네트워크 계층 교차 검증 데이터가 문서에서 빠짐 | — |
+| D-22 | amd64 CI smoke를 설계 단계에서 먼저 실행(구현 첫 태스크에서 앞당김) → 7종 모두 동작 확인, 로컬 전용 분리 없음 | spike는 arm64 Docker Desktop만 확인했다. 결과가 설계(6.9 분리 여부)를 바꾸므로 먼저 확인 | 구현 중 확인 — 설계 재작성 위험 | throwaway 브랜치 push 1회(삭제함) |
+
+| D-23 | 비교 실행은 별도 셀 저장소 `docs/reports/compare-cells.json`에 쌓고, gap 리포트·저널 요약 렌더링을 끈다(설정 최상위 `report`) | 같은 셀 키(`toxiproxy|proxied|DB|petclinic|S2` 등)가 기준선과 겹쳐, 반복 집계(any-RED)가 기준선 대비 "신규 red"로 오분류되고 compare 실행이 gap 리포트를 petclinic 뷰로 덮는다 | 같은 저장소 + 표식 — 기준선 분류·렌더링 규칙이 복잡해짐 | 비교 데이터와 회귀 데이터가 두 저장소로 나뉨 |
+| D-24 | auth-user 교차 실행은 루트 설정이 아닌 `config/compare-authuser-local.yaml`(로컬 전용 참고 데이터) | 루트 설정에 `selfTest: service` 주입기를 넣으면 tainted 게이트에 새 의존(도구·커널)이 들어오고 REQ-022(81셀)가 깨진다 | 루트에 추가 + 태그 분리 — 계획 셀 수 변경은 남음 | 교차 실행이 수용 테스트 밖 |
+
+## 개정 2 리뷰 처리(2026-11-30, Gemini 슬롯 대체 Claude Fable 재리뷰 17건)
+
+| 지적 | 처리 |
+|---|---|
+| I1 저널 키 부족·불변식 범위 | 반영: `JournalEntry`에 domain·wiring·attempt, 셀 키 매칭, NS·abort 0행 |
+| I2 루트 설정의 service self-test가 게이트에서 돎 | 반영: 별도 태그 `ServiceSelfTest` + auth-user를 로컬 전용 설정으로(D-24) |
+| I3 prepare 범위와 사이드카 생성 모순 | 반영: `prepare`/`cleanup`에 `scope: stack|dependency` |
+| I4 루트 81셀·skipped 계약 | 반영: 루트 불변(D-24), CTK skip은 ctk-results.json에 |
+| I5 REQ 번호 귀속 오류 | 반영: 6.0 표를 REQ-020·024~026·036/059 기준으로 재작성 |
+| I6 S4 attempts 스키마 | 반영: 유형별 시도 스키마·flaky·boundary 기준 |
+| I7 compare 실행이 gap 리포트를 덮음 | 반영: `report.gapReport: false`, 별도 저장소(D-23) |
+| I8 매트릭스 배선 좌표 | 반영: 열=(주입기, 배선), 비교 설정은 주입기당 배선 1개 |
+| I9 저널 사본 규칙 | 반영: keepJournals, 누락 목록, 미참조 사본 삭제 |
+| I10 prepare 기록 방식·타임아웃 | 반영: 별도 행 형식 고정, `hookTimeoutSeconds` |
+| I11 selfTestTarget 위치·self-test 스택 | 반영: 주입기별 키, DB만, 종류당 90초 |
+| I12 반복 집계가 기준선 대비 거짓 신규 red | 반영: 별도 저장소(D-23)로 원천 차단 |
+| I13 Pumba 보조 컨테이너 누수 탐지 | 반영: 스윕 순서, verify-no-leaks에 ancestor 검사 |
+| I14 Pumba 대상 지정·비동기 주입 | 반영: 이름 해석, inject가 active 관측 후 반환 |
+| I15 6.6 영향 코드·직렬화 diff | 반영: 영향 코드 목록, `@JsonInclude(NON_NULL)` |
+| I16 계획 셀 단위 테스트·교차 실행 AT | 반영: AT-4a(PR 게이트), 교차 실행은 참고 데이터로 명시, validateChaosConfig step |
+| I17 JDK 이미지 다이제스트·체크섬 이중 관리 | 반영: 다이제스트 고정, `ToolsLockTest` |
+
+## 개정 1 리뷰 처리(2026-11-30)
+
+리뷰어: Claude Fable(design-doc-reviewer, 19건), GPT 슬롯 — kiro 크레딧 소진·gpt-oss 503으로 체인 실패 → Claude Sonnet 대체(11건), Gemini 슬롯 — Argon·Flash 10분 타임아웃, glm-5 크레딧 소진으로 체인 실패(Flash 부분 응답 3건 확인, 기존 지적과 겹침 + 신규 2건) → 개정본에 Claude 재리뷰로 보완.
+
+| 지적 | 처리 |
+|---|---|
+| F-I1/S-I8/G-I1 서비스 변수 주입기가 로드 단계에서 거부되고 infra self-test와 맞지 않음 | 반영: `selfTest` 필드, REQ-020 개정, `ServiceInjectorSelfTest`(6.10, D-18) |
+| F-I2 15초 프로브에서 DROP 흔들림이 안 보임 | 반영: attempts에 상태·시간 기록, flaky 정의에 상태 차이 포함, 판정 기준은 유지하고 한계 명시(D-15) |
+| F-I3 S2가 40초 경계 | 반영: S2 반복, boundary 표식 |
+| F-I4 verify가 도구 자기 보고 | 반영: verifyMode 등급, cm4sb assault 내용 비교, chaosblade-net 독립 조회 |
+| F-I5 ci-public 무변경 주장 모순 | 반영: "runs 그대로, docker-pause 필수 필드만 추가"로 정정, CTK 실행 조건 |
+| F-I6/S-I1/G-I2 injectionPoint 하드코딩 | 반영: `injectionPoint`·`unit` 필수 필드 |
+| F-I7 repeat 병합·집계·abort·verifier | 반영: 시나리오별 repeat 맵, 집계 규칙 4항, 저널 행 수 불변식 |
+| F-I8 cleanup 변수 범위·이미지 해석 주체·경로 기준 | 반영: 의존성별 cleanup, `serviceImageVariant`, 루트 기준 경로 |
+| F-I9 주입 소요에 준비 비용 혼입·이미지 pull 타임아웃 | 반영: `prepare` 훅, `fetchTools` 사전 pull, 표 3 주석 |
+| F-I10/S-I9 CTK 스택 구성·잔존 확인·대조 셀 차이 | 반영: 6.8 재작성 |
+| F-I11/S-I4 amd64 미검증 | 반영: 6.11 smoke 첫 태스크(D-22) |
+| F-I12/S-I2/S-I3 Pumba 보조 컨테이너 누수, Ryuk 밖 컨테이너 | 반영: 스윕·shutdown hook(D-20) |
+| F-I13 변형 이미지 라벨 상속 불가 | 반영: ImageBuilder가 라벨 재부착, stale 사유 1개 추가로 정정 |
+| F-I14 NS 49%·S5 공백·S4 의미 차이 | 반영: 예상 NS 표, D-16, usage-notes 필수 항목(BLACKHOLE 실패 단계, 커넥션 점유) |
+| F-I15 저널 입력·private 행·CI 산출물·루트 self-test 예산 | 반영: runId 기준 저널+사본, D-21, 아티팩트 전용, 새 주입기는 service self-test라 tainted infra self-test에 편입되지 않음 |
+| F-I16 6종/7종 혼용·enum 이름 | 반영: 이름 목록 정의, enum 이름 사용, toxiproxy 지원 전부 |
+| F-I17 S7 세부 | 반영: 타임아웃 15초, HTTP 증거 검사 포함, 예외 종류를 unit에 |
+| F-I18 버전 근거 | 반영: `scripts/tools.lock`에 태그+다이제스트 고정. 근거: spike 때 `gaiaadm/pumba:latest`가 `--version` 1.6.0(2026-11-05)을 출력함 |
+| F-I19 D-1 범위 서술·SPI 재검토 절 없음 | 반영: 6.1 범위 서술 정정, 6.0 신설 |
+| S-I5 AT-2 위치 | 반영: AT-2a(PR)/AT-2b(비교 job) |
+| S-I6 변형 이미지 baseline·agent 잔존 | 반영: S0(D-17), cbjvm agent 수명 명시 |
+| S-I7 n=1 해석 | 반영: 반목표·selection-guide 규칙 |
+| S-I10 사이드카 수명 | 반영: prepare에서 생성, 스택 수명 유지 |
+| S-I11 동일 규칙 각주·인터페이스 이름 | 반영: 자동 각주, 기본 경로 인터페이스 탐지 |
+| G 신규: cbjvm 멀티아키 체크섬 | 반영: TARGETARCH 분기 + `sha256sum -c` |
+| G 신규: cm4sb env 누락 | 반영: 6.3 예시에 전체 env |
