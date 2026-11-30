@@ -1,6 +1,6 @@
 # 2단계 설계 — 단독 호스트 장애주입 도구 실측 비교
 
-> 작성일 2026-11-30 · 개정 1(3벤더 리뷰 반영) · 개정 2(재리뷰 반영, 비교 셀 저장소 분리) · 선행: `2026-11-30-config-and-injector-spi-design.md`(1단계, PR #2 병합 `dd672fe`)
+> 작성일 2026-11-30 · 개정 1(3벤더 리뷰 반영) · 개정 2(재리뷰 반영, 비교 셀 저장소 분리) · 개정 3(요구사항명세 리뷰 역전파: 비교 검사, 라벨 트리거, 오프라인 fetch 계약 등) · 선행: `2026-11-30-config-and-injector-spi-design.md`(1단계, PR #2 병합 `dd672fe`)
 > 사전 검증 기록: `docs/tool-comparison/spike-2026-11-30.md`
 > 결정 기록: `docs/tool-comparison/decisions.md`(D-번호. 사용자 지시 "선택과 근거를 남겨라"에 따라 근거·대안·틀렸을 때 비용을 함께 둔다)
 
@@ -76,7 +76,7 @@
 |---|---|---|
 | injectionPoint 설정화 | command 주입기가 `injectionPoint`·`unit`을 설정에서 받는다(지금은 CONTAINER_RUNTIME 하드코딩) | 기존 command 설정에 두 필드 추가 필요(D-10과 같은 처리) |
 | 서비스 기여 | command 주입기가 `customize()`로 서비스 이미지 변형·env를 기여 | `StackSpec.serviceImageVariant(String)` 추가 |
-| 준비·정리 훅 | command 주입기에 `prepare`(스택 기동 후 1회), `cleanup`(스택 종료 시) argv | 저널에 prepareMs 추가 |
+| 준비·정리 훅 | command 주입기에 `prepare`·`cleanup`(scope: stack|dependency) argv, `StackContext.dependencies()` 추가 | 저널에 `source=prepare|cleanup` 행(소요는 `injectMs` 재사용) |
 | 자체 검증 분리 | 서비스 변수를 쓰는 주입기는 infraOnly self-test 대신 서비스 스택 self-test(별도 태그)를 돈다 | **REQ-020 개정**: argv 허용 변수에 `service.port`·`stack.id` 추가, env 전용 컨텍스트(`target.profile`) 추가, "서비스 변수 금지"는 `selfTest: infra` 주입기에 한정(`service.container`·`service.port` 모두 검사). **REQ-024~026 개정**: infra self-test는 `selfTest: infra` 주입기만, FaultKind 7종(CALL_ERROR는 infra 대상 아님) |
 | 새 장애 종류 | `CALL_ERROR` | 모든 command 설정에 명시 필요(D-10) |
 | 반복 | 셀에 `attempts` | 비교 셀 저장소에만 생긴다. 기존 셀 직렬화 불변(`@JsonInclude(NON_NULL)`) |
@@ -162,10 +162,10 @@ injectors:
 - `prepare`: `onStackStarted`에서 실행한다. `scope: stack`이면 1회(허용 변수: `service.*`, `run.id`, `stack.id`), `scope: dependency`면 **스택이 가진 의존성(DB/REDIS/KAFKA)마다** 1회(그 의존성의 `vars(dep)` 전부 허용). 용도: `blade prepare jvm` attach(stack), ChaosBlade 사이드카 생성(dependency). 실패하면 그 실행 단위의 SPI 셀은 모두 `INVALID(준비 실패)`. 근거: 첫 주입 소요에 일회성 준비가 섞이면 주입 소요 비교가 오도된다(D-19).
 - `cleanup`: `close()`에서 prepare와 같은 `scope` 규칙으로 실행한다(`dependency`면 스택의 의존성 전부). 타임아웃 `hookTimeoutSeconds`, 재시도 1회, 실패는 경고 로그와 저널 행으로 남기고 예외는 던지지 않는다.
 - prepare/cleanup 저널 행: `source=prepare|cleanup`, `kind=null`, `scenarioId=null`, `domain`=의존성 범위면 그 도메인, 소요는 `injectMs` 필드. `JournalSummary`와 `ReportVerifier`의 셀 매칭은 `source=report` 행만 쓴다.
-- **최종 정리 스윕(순서 고정)**: `ChaosStack.close()`는 ① 주입기 `close()`(cleanup) → ② 스택 컨테이너 ID 수집 → ③ Pumba tc 보조 컨테이너 스윕: `--filter ancestor=<tools.lock의 tc-image>` 중 `NetworkMode`가 ②의 ID(`container:<id>`)인 것만 → ④ `chaos.stack=<stackId>` 라벨 컨테이너 `docker rm -f` → ⑤ 서비스·의존성 close 순서다. `chaos.stack` 라벨은 도구 보조 컨테이너와 CTK 컨테이너에만 단다(Testcontainers 관리 컨테이너에는 달지 않아 close가 겹치지 않음). JVM 강제 종료 대비로 `RunContext`가 shutdown hook에서 `test-run=<runId>` + `chaos.helper=true` 라벨 컨테이너를 제거한다. amd64 smoke에서는 Pumba가 tc 보조 컨테이너를 스스로 지웠다(③은 실패 경로 대비).
+- **최종 정리 스윕(순서 고정)**: `ChaosStack.close()`는 ① 주입기 `close()`(cleanup) → ② 스택 컨테이너 ID 수집 → ③ Pumba tc 보조 컨테이너 스윕: `--filter ancestor=<tools.lock의 tc-image>` 중 `NetworkMode`가 ②의 ID(`container:<id>`)인 것만 → ④ `chaos.stack=<stackId>` 라벨 컨테이너 `docker rm -f` → ⑤ 서비스·의존성 close 순서다. `chaos.stack` 라벨은 어댑터가 띄우는 보조 컨테이너에만 단다. CTK 컨테이너(Testcontainers)는 `test-run`만 단다. 스윕은 이미 없는 컨테이너를 무시한다. 스윕 로직은 `HelperSweeper.sweep(stackId, stackContainerIds, tcImage)`로 분리해 테스트에서 이미지를 바꿔 넣을 수 있게 한다. JVM 강제 종료 대비로 `RunContext`가 shutdown hook에서 `test-run=<runId>` + `chaos.helper=true` 라벨 컨테이너를 제거한다. amd64 smoke에서는 Pumba가 tc 보조 컨테이너를 스스로 지웠다(③은 실패 경로 대비).
 - 새 치환 변수(argv): `${chaos.service.port}`(대상 컨테이너 포트), `${chaos.stack.id}`(스택 고유 ID, 보조 컨테이너 라벨용). 화이트리스트에 추가한다. `service.*`는 서비스가 있는 스택에서만 값이 있다.
 - argv[0]이 `/`를 포함한 상대경로면 하니스 루트(`chaos.root`) 기준으로 절대화한다. JVM 작업 디렉터리에 의존하지 않는다.
-- **확인 방식(verifyMode)**: `independent`는 도구 밖 수단으로 장애 상태를 조회한다(qdisc·iptables·프록시·docker inspect). `self-reported`는 도구가 알려주는 상태다. 저널 행과 매트릭스 표 3에 싣는다. `cm4sb` status는 `enabled`만이 아니라 assault 내용(`latencyActive`, `latencyRangeStart/End`, `exceptionsActive`)이 요청한 장애와 같을 때만 `active`를 출력한다. `chaosblade-jvm`은 독립 확인 수단이 없음을 매트릭스에 표기한다.
+- **확인 방식(verifyMode)**: `independent`는 도구 밖 수단으로 장애 상태를 조회한다(qdisc·iptables·프록시·docker inspect). `self-reported`는 도구가 알려주는 상태다. 저널 행과 매트릭스 표 3에 싣는다. `cm4sb` status는 3상태를 출력한다: `active`(enabled이고 assault 내용 `latencyActive`·`latencyRangeStart/End`·`exceptionsActive`가 요청과 같음), `clean`(disabled), `mismatch`(그 밖). 원복 후 self-reported 주입기는 문자 그대로 `clean`이어야 한다. `chaosblade-jvm`은 독립 확인 수단이 없음을 매트릭스에 표기한다.
 - 어댑터 출력 규약: verify 스크립트는 `active` 또는 `clean` 한 단어를 출력한다(기존 정확 일치 비교 재사용). inject는 독립 확인 수단이 있으면 `active`를 관측한 뒤 반환한다(상한 20초, 넘으면 실패 종료) — 비동기 도구(Pumba `-d`)에서 직후 verifyActive가 INACTIVE로 나와 INVALID가 되는 일을 막는다.
 
 **영향받는 코드**: `CommandInjectorConfig`·`HookConfig`(신규, scope+argv)(필드 추가), `ConfigLoader`(바인딩·검증), `Substitution`(변수·컨텍스트), `CommandInjector`(injectionPoint, customize, onStackStarted→prepare, close→cleanup, argv 경로), `StackSpec`/`ChaosStack.SpecImpl`(serviceImageVariant), `ChaosStack`(변형 해석, `service` 네트워크 별칭, vars, 스윕), `InjectorMeta`(unit, verifyMode), `Journal.JournalEntry`(domain, wiring, attempt, verifyMode, source 값 prepare/cleanup), `ReportVerifier`(셀 키 매칭), `RunContext`(shutdown hook), `HarnessSelfTest`(selfTest=infra만), 기존 `CommandInjectorTest`·`HarnessConfigTest`.
@@ -182,7 +182,7 @@ injectors:
 | `chaosblade-jvm.sh` | `prepare`: `blade prepare jvm --pid 1`(서비스 컨테이너 안, `-cbjvm` 변형에 blade 포함) | `blade create jvm delay --classname com.mysql.cj.jdbc.ClientPreparedStatement --methodname executeQuery --time <ms>` / `jvm throwCustomException --exception java.sql.SQLTransientConnectionException …` / 같은 플래그로 destroy | `blade status --type create`의 Success 실험 존재(self-reported). attach된 agent는 스택 수명 동안 남는다 — 시나리오 사이 상태는 destroy로 지우고, 스택이 끝나면 컨테이너와 함께 사라진다 |
 | `cm4sb.sh` | — | `curlimages/curl` 일회성 컨테이너(`--net container:<svc>`)로 actuator 호출. latency=assaults(latency 고정 ms, level 1, exceptions off)+enable, error=assaults(exception, latency off)+enable / disable + assaults 기본값으로 되돌림 | status + assaults 내용 비교 |
 
-ChaosBlade tarball과 도구 이미지는 `scripts/fetch-tools.sh`가 받는다(tarball sha256 확인, 이미지 pull). 아키텍처는 호스트가 아니라 **Docker 서버 아키텍처**(`docker version -f {{.Server.Arch}}`)로 고른다. Gradle `fetchTools` 태스크로 노출하고, 비교 실행 태스크가 먼저 부른다. 첫 주입이 이미지 pull로 타임아웃 나는 일을 막는다.
+ChaosBlade tarball과 도구 이미지는 `scripts/fetch-tools.sh`가 받는다(tarball sha256 확인, 이미지 pull). `TOOLS_LOCK`·`TOOLS_BASE_URL`(`file://` 허용) 재정의를 받아 PR 게이트의 빌드 계약은 네트워크 없이 체크섬 실패·잔존물 0을 확인하고, 실제 다운로드는 비교 job이 한다. 아키텍처는 호스트가 아니라 **Docker 서버 아키텍처**(`docker version -f {{.Server.Arch}}`)로 고른다. Gradle `fetchTools` 태스크로 노출하고, 비교 실행 태스크가 먼저 부른다. 첫 주입이 이미지 pull로 타임아웃 나는 일을 막는다.
 
 ### 6.5 변형 이미지 (D-6)
 
@@ -240,28 +240,29 @@ ChaosBlade tarball과 도구 이미지는 `scripts/fetch-tools.sh`가 받는다(
   - `s2-cm4sb-latency.json`: CM4SB 지연 3000ms. 가설: 판정 요청 200, 타임아웃 40초(하니스 S2와 같음).
   - `s7-cm4sb-error.json`: CM4SB 예외. 가설: 판정 요청 200, 타임아웃 15초. 장애가 사용자 응답을 바꾸는지 보는 가설이라 deviated가 "장애가 보였다"는 뜻이다.
   - `s1-toxiproxy-down.json`: Toxiproxy HTTP API(`toxiproxy:8474`)로 DB 프록시 비활성. 가설: 200, 15초.
-- 실행: `CtkExperimentScenarioTest`(태그 ChaosScenario). petclinic, `cm4sb` 주입기(변형 이미지·env 기여), DB 배선 proxied로 `ChaosStack`을 띄운다(스택이 Toxiproxy를 소유하므로 프록시는 항상 있다). CTK는 Testcontainers `GenericContainer`(`chaostoolkit/chaostoolkit:1.21.4`, 스택 네트워크, `test-run`·`chaos.stack` 라벨, 실험 JSON은 읽기 전용 마운트)로 `chaos run --rollback-strategy always`를 실행하고 끝나면 종료된다. 서비스에는 네트워크 별칭 `service`가 붙는다(모든 스택에 붙여도 무해하므로 모든 스택).
-- 실행 조건: 설정에 `cm4sb` 주입기가 있고 petclinic이 `cm4sb` 변형을 선언했을 때만. 아니면 실험을 돌리지 않고 `ctk-results.json`에 `skipped` 사유를 쓴다(meta.json·`RunPlanner.skipped`는 건드리지 않는다).
-- 기록: 실험별 status(completed/deviated/failed), 소요, 롤백 실행 여부를 `docs/reports/ctk-results.json`(실행마다 덮어씀, 커밋)에, journal.json 원본은 `build/chaos/<runId>/ctk/`에.
-- 잔존 확인: 테스트가 실험 후 `cm4sb.sh status`(clean 기대)와 스택 프록시 enabled를 직접 조회한다. 잔존이면 테스트 실패.
+- 실행: `CtkExperimentScenarioTest`(태그 ChaosScenario). petclinic, `cm4sb` 주입기(변형 이미지·env 기여), DB 배선 proxied로 `ChaosStack`을 띄운다(스택이 Toxiproxy를 소유하므로 프록시는 항상 있다). CTK는 Testcontainers `GenericContainer`(`chaostoolkit/chaostoolkit:1.21.4`, 스택 네트워크, `test-run` 라벨, docker.sock 마운트 없음, 실험 JSON은 읽기 전용 마운트)로 `chaos run --rollback-strategy always`를 실행하고 끝나면 종료된다. 서비스에는 네트워크 별칭 `service`가 붙는다(모든 스택에 붙여도 무해하므로 모든 스택).
+- 실행 조건: 설정에 `cm4sb` 주입기가 있고 petclinic이 `cm4sb` 변형을 선언했을 때만. 아니면 실험을 돌리지 않고 사유를 `build/chaos/<runId>/ctk/skipped.txt`에 쓴다. `ctk-results.json`(docs)·meta.json·`RunPlanner.skipped`는 건드리지 않는다 — 공개·루트 설정 실행이 docs를 바꾸지 않게.
+- 기록: `runId`와 실험별 status(completed/deviated/failed), 소요, 롤백 실행 여부, `residual`(clean|active)을 `docs/reports/ctk-results.json`(실행마다 덮어씀, 커밋)에, journal.json 원본은 `build/chaos/<runId>/ctk/`에.
+- 잔존 확인: 테스트가 실험 후 `cm4sb.sh status`와 스택 프록시 enabled를 직접 조회해 `residual`을 기록한다. `chaosReport`는 `ignoreFailures`이므로 실패 신호는 `verifyReport`의 비교 검사가 낸다(6.9).
 - 대조 셀 주의(표 4 고정 문구): `s1-toxiproxy-down`은 `-cm4sb` 변형 위에서 돌고 대조 셀(`toxiproxy|proxied|DB|petclinic|S1`)은 기본 이미지다. S0 셀로 두 이미지의 무장애 응답 차이를 함께 보인다.
 - CTK 결과는 셀 저장소에 넣지 않는다. 판정 체계(tolerance)가 하니스(최소/이상)와 달라 같은 셀에 섞으면 오해를 만든다.
 
 ### 6.9 실행 설정과 CI
 
-- **설정 최상위 `report`(신규, 선택)**: `{ cellStore: <경로>, gapReport: true|false, keepJournals: true|false }`. 기본값은 `docs/reports/gap-cells.json`, `true`, `false`(기존 동작). 비교 설정은 `{ cellStore: docs/reports/compare-cells.json, gapReport: false, keepJournals: true }`. `gapReport: false`면 `chaosReport`의 `renderReport`·`renderJournals`가 아무것도 쓰지 않는다. 근거: 비교 실행이 기준선 비교·gap 리포트·저널 요약을 덮지 않게 한다(D-23).
+- **설정 최상위 `report`(신규, 선택)**: `{ cellStore: <경로>, gapReport: true|false, keepJournals: true|false }`. 비교 셀 저장소에서는 반복 1인 셀도 attempts 1개를 직렬화한다(매트릭스 값의 출처). gap 저장소의 셀 JSON은 바뀌지 않는다.
+- **비교 검사(`verifyReport`)**: 셀 저장소가 gap 저장소가 아니면 ① 계획 키가 이번 runId로 존재 ② 셀·attempts에 INVALID 없음 ③ 반복 n SPI 셀(NS 제외) attempts 수 = n ④ CTK 조건 충족 시 `ctk-results.json` runId·실험 3개·residual clean을 검사하고, 어기면 non-zero. `gapReport: false`면 저널 요약 존재 검사를 생략한다. 근거: `chaosReport`가 `ignoreFailures`라 이 검사 없이는 INVALID·CTK 잔존이 CI 신호가 되지 않는다. 기본값은 `docs/reports/gap-cells.json`, `true`, `false`(기존 동작). 비교 설정은 `{ cellStore: docs/reports/compare-cells.json, gapReport: false, keepJournals: true }`. `gapReport: false`면 `chaosReport`의 `renderReport`·`renderJournals`가 아무것도 쓰지 않는다. 근거: 비교 실행이 기준선 비교·gap 리포트·저널 요약을 덮지 않게 한다(D-23).
 - **`config/compare-petclinic.yaml`(신규, 공개)**: petclinic DB × 비교 주입기 7종 × 시나리오 S0, S1, S1b, S2, S3, S4, S5, S7. 배선은 toxiproxy·docker-pause proxied, 나머지 direct. `repeat: { S1b: 3, S2: 3, S4: 3 }`. 계획 56셀, 예상 NS 24키.
 - **`config/compare-authuser-local.yaml`(신규, 로컬 전용)**: auth-user(MySQL, Redis) × `toxiproxy`·`netem`·`pumba`·`chaosblade-net` × DB·REDIS × S1, S1b, S2, S3, S5. 네트워크 계층 도구가 다른 프로토콜·다른 앱에서도 같은 판정을 내는지 본다. 같은 비교 셀 저장소를 쓴다. 수용 범위 밖의 참고 데이터다(AT 대상 아님, 실행했으면 verifyReport OK는 확인).
 - **루트 `chaos-harness.yaml`·`config/ci-public.yaml`**: runs는 그대로. `docker-pause`에 새 필수 필드(`injectionPoint`, `unit`, `verifyMode`, `CALL_ERROR: unsupported`)만 추가. `selfTest: service` 주입기는 두지 않는다 → 기존 게이트·REQ-022(81셀) 불변.
 - **Gradle 태스크**: `fetchTools`(도구 받기), `serviceSelfTest`(태그 `ServiceSelfTest`만 실행, 기본 `test`에는 포함하지 않음), `compareReport`(= `fetchTools` → `chaosReport` → `verifyReport` → `renderComparison`, `-Pchaos.config` 필수), `renderComparison`.
 - **PR 게이트(gate.yml 기존 job)**: 기존 단계 + `./gradlew validateChaosConfig -Pchaos.config=config/compare-petclinic.yaml` step 추가. 새 단위 테스트(설정 바인딩·검증, compare 계획 56셀/NS 24키, 반복 집계, 매트릭스 렌더링, 변형 라벨 계산, tools.lock 정합)는 `Unit` 태그로 기존 `test`에서 돈다.
-- **비교 job(`compare.yml`, 신규, `workflow_dispatch` + 주 1회)**: `./gradlew fetchTools buildImages -Pchaos.config=config/compare-petclinic.yaml -Pchaos.strictImages=true` → `./gradlew serviceSelfTest -Pchaos.config=…` → `./gradlew compareReport -Pchaos.config=…` → 누수 게이트. 산출물(matrix.md, compare-cells.json, ctk-results.json, 저널 사본)은 아티팩트로만 올린다. 커밋은 로컬 실행에서 한다.
+- **비교 job(`compare.yml`, 신규, `workflow_dispatch` + 주 1회 + PR `labeled`(라벨 `run-compare`일 때만))**: `./gradlew fetchTools buildImages -Pchaos.config=config/compare-petclinic.yaml -Pchaos.strictImages=true` → `./gradlew serviceSelfTest -Pchaos.config=…` → 누수 게이트(`--all-labels --tc-image`) → `./gradlew compareReport -Pchaos.config=…` → 누수 게이트. `timeout-minutes`·`concurrency` 지정. 새 workflow는 병합 전 dispatch할 수 없으므로 PR 라벨 run을 병합 전 증거로 쓴다. 산출물(matrix.md, compare-cells.json, ctk-results.json, 저널 사본)은 아티팩트로만 올린다. 커밋은 로컬 실행에서 한다.
 - 로컬 커밋 절차(README에 기록): `./gradlew fetchTools buildImages serviceSelfTest compareReport -Pchaos.config=config/compare-petclinic.yaml` → (선택) 같은 명령을 `compare-authuser-local.yaml`로 → `./gradlew renderComparison -Pchaos.config=config/compare-petclinic.yaml`. gap 리포트·기준선은 건드리지 않는다.
 - amd64 smoke(6.11)에서 7종 모두 동작했으므로 로컬 전용 분리는 하지 않는다.
 
 ### 6.10 서비스 스택 자체 검증 (REQ-020 개정)
 
-- 새 테스트 `ServiceInjectorSelfTest`(태그 `ServiceSelfTest`, 기본 `test`에서 제외, `serviceSelfTest` 태스크로만 실행, `allowZeroInvocations`). 설정의 `selfTest: service` 주입기마다 `selfTestTarget`(주입기별, 기본 첫 `visibility: public` 대상) 스택을 띄운다. 대상이 없거나 주입기의 `imageVariant`를 선언하지 않았으면 로드 오류. 스택: 6.1 표의 배선, DB 의존성만. 종류별 1회, 종류당 상한 90초(`assertTimeoutPreemptively`).
+- 새 테스트 `ServiceInjectorSelfTest`(태그 `ServiceSelfTest`, 기본 `test`에서 제외, `serviceSelfTest` 태스크로만 실행, `allowZeroInvocations`). 설정의 `selfTest: service` 주입기마다 `selfTestTarget`(주입기별, 기본 첫 `visibility: public` 대상, 비공개 대상도 명시 지정 가능) 스택을 띄운다. 대상이 없거나 주입기의 `imageVariant`를 선언하지 않았으면 로드 오류. 스택: 대상의 의존성 전부를 띄우고 주입은 DB에만, 배선은 6.1 표. 종류별 1회, 종류당 상한 150초. 판정은 요구사항명세 REQ-086의 종류별 표(LATENCY는 40초 프로브·baseline+1000ms).
 - 지원 종류마다: inject → verifyActive=ACTIVE(`self-reported`면 UNVERIFIED도 허용하지 않고 ACTIVE 요구) → HTTP 증상 확인 → recover → verifyClean=INACTIVE → baseline 복귀.
 - HTTP 증상 기준: LATENCY(1500ms) = 응답 시간 ≥ 1500ms; DOWN_REFUSE·DOWN_BLACKHOLE·RESET = 15초 내 비정상(5xx 또는 무응답); CALL_ERROR = 15초 내 5xx.
 - 미지원 종류: `UnsupportedFaultException` 확인(기존 규칙).
