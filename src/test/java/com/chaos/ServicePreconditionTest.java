@@ -4,6 +4,7 @@ import static io.restassured.RestAssured.given;
 
 import com.chaos.config.ConfigLoader;
 import com.chaos.config.TargetConfig;
+import com.chaos.image.ImageFreshness;
 import com.chaos.injector.Injectors;
 import com.chaos.injector.FaultHandle;
 import com.chaos.injector.FaultSpec;
@@ -30,6 +31,8 @@ class ServicePreconditionTest {
     @MethodSource("targets")
     @Precondition
     void stack_starts_and_baseline_ok(TargetConfig target) {
+        // REQ-046: 이미지 노후 점검(기본 경고, -Pchaos.strictImages=true 면 실패)
+        ImageFreshness.enforce(ImageFreshness.check(target, ConfigLoader.rootDir()), ImageFreshness.strictFromSystem());
         try (ChaosStack stack = ChaosStack.forTarget(target, Map.of(),
                 Injectors.create("toxiproxy", ConfigLoader.loadDefault()))) {
             stack.start();
