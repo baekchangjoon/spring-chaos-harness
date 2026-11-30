@@ -24,7 +24,11 @@ class CtkContainersTest {
                 .anyMatch(b -> b.getVolume().getPath().equals("/w"));
         assertThat(c.getLabels()).containsEntry("test-run", "run1").doesNotContainKey("chaos.stack");
         assertThat(c.getDockerImageName()).isEqualTo(image);
-        assertThat(String.join(" ", c.getCommandParts())).contains("run --rollback-strategy always")
-                .contains("--journal-path " + CtkContainers.JOURNAL).endsWith("/w/s1-toxiproxy-down.json");
+        String cmd = String.join(" ", c.getCommandParts());
+        assertThat(cmd).contains("run --rollback-strategy always")
+                .contains("--journal-path " + CtkContainers.JOURNAL).contains("/w/s1-toxiproxy-down.json");
+        // deviated(가설 불충족)면 chaos 가 non-zero 로 끝난다 — 컨테이너 종료 코드는 0 이어야 저널을 꺼낼 수 있다
+        assertThat(cmd).contains("; echo chaos-exit=$?");
+        assertThat(CtkContainers.ENTRYPOINT).containsExactly("sh", "-c");
     }
 }

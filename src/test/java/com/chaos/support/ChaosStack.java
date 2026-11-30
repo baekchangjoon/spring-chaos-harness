@@ -139,6 +139,7 @@ public class ChaosStack implements AutoCloseable {
             com.chaos.image.StrictImageGate.check(target, probe.variant, ConfigLoader.rootDir(), strictImages, freshness);
         }
         recordRunId();
+        registerHelperSweepHook();
         db = newDbContainer();
         db.withNetwork(net).withNetworkAliases(StackWiring.alias(Dependency.DB)).withLabel("test-run", RUN_ID);
         db.start();
@@ -277,6 +278,19 @@ public class ChaosStack implements AutoCloseable {
                 ? "db:" + dbPort()
                 : "toxiproxy:" + StackWiring.proxyPort(Dependency.DB);
         return "jdbc:" + scheme() + "://" + hostPort + "/" + schema + mysqlParams();
+    }
+
+    private static final java.util.concurrent.atomic.AtomicBoolean HOOK = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
+     * 강제 종료(Ctrl-C/SIGTERM) 경로에서도 이 실행의 도구 보조 컨테이너를 지운다(REQ-073). 스택을 처음 띄울 때 1회만
+     * 등록한다 — Docker 를 쓰지 않는 JVM(verifyReport 등)에서는 등록하지 않는다.
+     */
+    static void registerHelperSweepHook() {
+        if (HOOK.compareAndSet(false, true)) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> HelperSweeper.sweepRunHelpers(RUN_ID),
+                    "chaos-helper-sweep"));
+        }
     }
 
     /** 실행 ID 를 build/chaos/run-ids.txt 에 남긴다(누수 점검 범위, 계획 개정 1 I13). */
