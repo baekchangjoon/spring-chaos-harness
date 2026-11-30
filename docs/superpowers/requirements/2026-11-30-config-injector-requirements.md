@@ -417,7 +417,7 @@
 - 설명: 옛 동작(Assumption skip)은 병합 저장소에 과거 셀이 현재 결과처럼 남게 만든다. 그래서 대체한다.
 - 수용기준:
   - Given baseline 프로브가 응답하지 않는 테스트 대상, When 실행 단위 실행, Then 그 단위에 계획된 모든 셀이 `INVALID(baseline 실패)`로 기록된다.
-  - Given 스택 기동 실패 또는 시나리오 본문 예외, When 실행, Then 기록되지 않은 계획 셀이 `INVALID(스택 기동 실패|시나리오 실행 오류: …)`로 남고(이미 측정한 셀은 유지) 리포트에서 사라지지 않는다. 사유 목록은 설계 5.14-18.
+  - Given 시나리오 본문 예외, When 실행, Then 기록되지 않은 계획 셀이 `INVALID(시나리오 실행 오류: …)`로 남고(이미 측정한 셀은 유지) 리포트에서 사라지지 않는다. 사유 목록은 설계 5.14-18. (스택 기동 실패도 같은 `fillMissing` 경로로 `INVALID(스택 기동 실패: …)`를 남기지만, Docker 없이 재현할 수 없어 단위 테스트는 본문 예외 경로로 검증한다.)
 - 검증 레벨: unit(`ScenarioRunnerTest#baselineFailureRecordsInvalid`)
 
 ### REQ-062 — 공개 대상 서비스 스택에서 DB 장애가 프록시를 거쳐 서비스에 도달함을 실증한다
