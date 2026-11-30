@@ -110,9 +110,66 @@ tasks.register('verifyReport', JavaExec) {
     systemProperties chaosSysProps
 }
 
+// 게이트가 기대 테스트 클래스를 모두 실제로 실행했는지 확인한다(REQ-048). 0건 실행인데 green 을 막는다.
+def gateExpectedClasses = [
+    'com.chaos.config.HarnessConfigTest', 'com.chaos.plan.RunPlannerTest',
+    'com.chaos.report.BaselineMigrationTest', 'com.chaos.report.CellStoreTest', 'com.chaos.report.GapReportTest',
+    'com.chaos.report.JournalTest', 'com.chaos.report.ReportVerifierTest',
+    'com.chaos.scenario.ScenarioJudgeTest', 'com.chaos.scenario.ScenarioRunnerTest',
+    'com.chaos.injector.CommandInjectorTest',
+    'com.chaos.selftest.HarnessSelfTest', 'com.chaos.selftest.SqlFaultsSelfTest',
+    'com.chaos.selftest.InjectorExtensionSelfTest',
+    'com.chaos.gate.BuildTaskTest', 'com.chaos.gate.LeakGateTest',
+    'com.chaos.ServicePreconditionTest', 'com.chaos.image.ImageFreshnessTest',
+]
+tasks.register('verifyGateCoverage') {
+    doLast {
+        def filtered = project.hasProperty('tags') ||
+                gradle.startParameter.taskRequests.any { it.args.contains('--tests') }
+        if (filtered) {
+            logger.warn('verifyGateCoverage: -Ptags/--tests 필터 실행이라 생략한다')
+            return
+        }
+        def dir = file('build/test-results/test')
+        def xmls = dir.exists() ? dir.listFiles().findAll { it.name.endsWith('.xml') } : []
+        if (xmls.isEmpty()) {
+            throw new GradleException('verifyGateCoverage: gate results missing — build/test-results/test 가 없다')
+        }
+        def executed = [:].withDefault { 0 }
+        xmls.each { f ->
+            new groovy.xml.XmlSlurper().parse(f).testcase.each { tc ->
+                if (tc.skipped.size() == 0) {
+                    executed[tc.@classname.toString().replaceAll(/\$.*/, '')] += 1
+                }
+            }
+        }
+        def expected = new ArrayList(gateExpectedClasses)
+        def extra = project.findProperty('chaos.extraExpected')
+        if (extra) {
+            expected.addAll(extra.toString().split(','))
+        }
+        def missing = expected.findAll { executed[it] == 0 }
+        if (!missing.isEmpty()) {
+            throw new GradleException('verifyGateCoverage: 실행되지 않은 기대 클래스 ' + missing)
+        }
+        println "verifyGateCoverage: OK (${expected.size()} classes)"
+    }
+}
+
+// 문서 드리프트 점검용 태스크 목록(DocDriftTest 가 읽는다)
+tasks.register('writeTaskNames') {
+    def out = file('build/chaos/gradle-tasks.txt')
+    outputs.upToDateWhen { false }
+    doLast {
+        out.parentFile.mkdirs()
+        out.text = project.tasks.names.toSorted().join('\n') + '\n'
+    }
+}
+
 // 기본 게이트: SelfTest + Precondition + Unit (ChaosScenario red-by-design 제외)
 test {
-    dependsOn 'validateChaosConfig'
+    dependsOn 'validateChaosConfig', 'writeTaskNames'
+    finalizedBy 'verifyGateCoverage'
     systemProperties chaosSysProps
     dockerEnv.each { k, v -> environment(k, v) }
     // docker-java 가 프로브에 쓰는 API 버전. Docker Engine 29(MinAPIVersion 1.40)가
