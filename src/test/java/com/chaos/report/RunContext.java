@@ -1,7 +1,15 @@
 package com.chaos.report;
 
 import com.chaos.config.ConfigLoader;
+import com.chaos.config.HarnessConfig;
+import com.chaos.plan.RunPlanner;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.concurrent.ThreadLocalRandom;
@@ -64,6 +72,47 @@ public final class RunContext {
 
     void setJournal(Journal journal) {
         this.journal = journal;
+    }
+
+    private final List<Cell> cells = new ArrayList<>();
+
+    /** 셀을 즉시 build/chaos/&lt;runId&gt;/cells.jsonl 에 덧붙인다(중단돼도 원자료가 남는다). */
+    public synchronized void add(Cell cell) {
+        cells.add(cell);
+        try {
+            Files.createDirectories(dir());
+            Files.writeString(dir().resolve("cells.jsonl"), CellStore.MAPPER.writer()
+                    .without(com.fasterxml.jackson.databind.SerializationFeature.INDENT_OUTPUT)
+                    .writeValueAsString(cell) + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    public synchronized List<Cell> cells() {
+        return List.copyOf(cells);
+    }
+
+    /**
+     * 리포트 실행 종료 처리: 이번 실행 셀을 병합 저장소에 넣고 meta.json 을 쓴다. 여러 시나리오 클래스의
+     * @AfterAll 에서 불려도 멱등이다. Markdown 렌더링은 Gradle renderReport 가 한다.
+     */
+    public synchronized void finish(HarnessConfig cfg) {
+        Path root = cfg.root();
+        try {
+            Path storeFile = root.resolve("docs/reports/gap-cells.json");
+            CellStore store = CellStore.load(storeFile);
+            store.merge(cells);
+            store.save(storeFile);
+            if (!Files.exists(dir().resolve("cells.jsonl"))) {
+                Files.createDirectories(dir());
+                Files.writeString(dir().resolve("cells.jsonl"), "");
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        RunMetaIo.write(dir(), new RunMeta(runId, root.relativize(cfg.file()).toString(), harnessSha(),
+                RunPlanner.skipped(cfg)));
     }
 
     static String git(String... args) {

@@ -36,6 +36,14 @@ public final class ScenarioRunner {
         return new Run(unit, env, ctx).run();
     }
 
+    /** 계획 규칙(SPI 밖 시나리오의 고정 injector/wiring)을 따르는 셀 1개. 다른 시나리오 클래스도 이걸로 만든다. */
+    public static Cell cell(RunUnit unit, ScenarioId s, Verdict v, boolean min, boolean ideal, String evidence,
+                            String imageId, String sourceRev, RunContext ctx) {
+        PlannedCell pc = RunPlanner.cellOf(unit, s);
+        return new Cell(ctx.runId(), pc.injector(), pc.wiring(), pc.domain(), pc.service(), s, s.label(),
+                v, min, ideal, evidence, imageId, sourceRev, ctx.harnessSha(), Instant.now().toString());
+    }
+
     private static final class Run {
         final RunUnit unit;
         final ScenarioEnv env;
@@ -212,9 +220,7 @@ public final class ScenarioRunner {
         }
 
         private void add(ScenarioId s, Verdict v, boolean min, boolean ideal, String evidence) {
-            PlannedCell pc = RunPlanner.cellOf(unit, s);
-            cells.add(new Cell(ctx.runId(), pc.injector(), pc.wiring(), pc.domain(), pc.service(), s, s.label(),
-                    v, min, ideal, evidence, env.imageId(), env.sourceRev(), ctx.harnessSha(), Instant.now().toString()));
+            cells.add(cell(unit, s, v, min, ideal, evidence, env.imageId(), env.sourceRev(), ctx));
         }
 
         private void journal(ScenarioId s, FaultKind kind, long injectMs, long recoverMs, Verification va,

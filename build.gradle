@@ -10,7 +10,7 @@ java {
 repositories { mavenCentral() }
 
 dependencies {
-    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation platform('org.junit:junit-bom:5.12.2')
     testImplementation platform('org.testcontainers:testcontainers-bom:1.21.3')
     testImplementation platform('com.fasterxml.jackson:jackson-bom:2.17.2')
     testImplementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml'
@@ -50,6 +50,16 @@ ext.dockerEnv = desktopSock.exists()
 // 설정 파일(-Pchaos.config, 기본 chaos-harness.yaml)과 레포 루트를 모든 실행 태스크에 넘긴다.
 def chaosConfig = (project.findProperty('chaos.config') ?: 'chaos-harness.yaml').toString()
 def chaosSysProps = ['chaos.config': chaosConfig, 'chaos.root': projectDir.absolutePath]
+
+// 누수 점검 범위(build/chaos/run-ids.txt)는 Gradle 빌드 1회마다 새로 시작한다(계획 개정 1 I13).
+gradle.taskGraph.whenReady { graph ->
+    if (graph.hasTask(':test') || graph.hasTask(':chaosReport')) {
+        def ids = file('build/chaos/run-ids.txt')
+        if (ids.exists()) {
+            ids.delete()
+        }
+    }
+}
 
 // 보조 JavaExec 태스크는 테스트 클래스(JDK 21 바이트코드)를 실행하므로 툴체인 런처를 쓴다.
 tasks.withType(JavaExec).configureEach {
@@ -102,6 +112,7 @@ test {
 // 리포트 산출(non-gating): red-by-design 시나리오는 빌드를 실패시키지 않음
 tasks.register('chaosReport', Test) {
     dependsOn 'validateChaosConfig'
+    finalizedBy 'renderReport'
     systemProperties chaosSysProps
     dockerEnv.each { k, v -> environment(k, v) }
     systemProperty 'api.version', '1.44'
