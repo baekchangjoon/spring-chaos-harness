@@ -173,7 +173,7 @@
 | REQ-015 | Kafka/Redis 장애 시나리오(개정: 대상 0건 skip) | `KafkaFaultScenarioTest#scenarios`, `KafkaChainScenarioTest#consumptionChain`, `RedisFaultScenarioTest#scenarios` | E2E | 🟢 green(2026-11-30) |
 | REQ-016 | 인스턴스 장애(개정: docker-api/n/a 고정) | `InstanceFaultScenarioTest#scenarios` | E2E | 🟢 green(2026-11-30) |
 
-Coverage: REQ-001~016 green 21/21 (100%) — 2026-11-30 재검증(공개·루트 설정 게이트, 루트 설정 리포트 실행 `20261130-152835-6561`).
+Coverage: REQ-001~016 green 21/21 (100%) — 2026-11-30 재검증(공개·루트 설정 게이트, 루트 설정 리포트 실행 `20261130-161828-885e`).
 
 
 ## 인프라 확장 (2026-07-21 완료) — REQ-014~016
