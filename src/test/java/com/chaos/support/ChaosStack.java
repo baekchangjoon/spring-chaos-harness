@@ -1,11 +1,8 @@
 package com.chaos.support;
 
 import com.chaos.config.ConfigLoader;
-import com.chaos.config.DbConfig;
-import com.chaos.config.Dependencies;
 import com.chaos.config.RedisConfig;
 import com.chaos.config.TargetConfig;
-import com.chaos.config.Visibility;
 import com.chaos.config.Wiring;
 import com.chaos.injector.FaultInjector;
 import com.chaos.injector.StackContext;
@@ -62,7 +59,7 @@ public class ChaosStack implements AutoCloseable {
     private final DbKind dbKind;
     private final String schema;
     private final Map<Dependency, Wiring> wiring;
-    private final FaultInjector injector; // null = 옛 API(Faults)
+    private final FaultInjector injector; // null = 주입기 없음(INSTANCE·SQL self-test)
     // 네트워크에도 test-run 라벨을 붙여 누수 점검 범위에 넣는다(REQ-049).
     private final Network net = Network.builder()
             .createNetworkCmdModifier(cmd -> cmd.withLabels(Map.of("test-run", RUN_ID))).build();
@@ -93,19 +90,6 @@ public class ChaosStack implements AutoCloseable {
     /** 서비스 없이 DB + 프록시만(하니스 self-test 용). 스키마는 chaos. */
     public static ChaosStack infraOnly(DbKind kind, FaultInjector injector) {
         return new ChaosStack(null, kind, "chaos", Map.of(), injector);
-    }
-
-    /** 옛 API(Task 8·10 에서 제거). */
-    public static ChaosStack forTarget(ChaosTarget legacy) {
-        return new ChaosStack(fromLegacy(legacy), legacy.db(), legacy.schema(), Map.of(), null);
-    }
-
-    private static TargetConfig fromLegacy(ChaosTarget t) {
-        Map<String, String> env = t.needsDiaryStub() ? Map.of("SERVICES_DIARY_URL", "http://localhost:1") : Map.of();
-        RedisConfig redis = t.needsRedis() ? new RedisConfig(t.redisHostKey(), t.redisPortKey()) : null;
-        return new TargetConfig(t.name(), t.image(), t.port(), t.profile(), t.healthPath(), t.baselineReadPath(),
-                t.dbEndpoint(), new DbConfig(t.db(), t.schema(), t.lockTable()), env,
-                new Dependencies(t.needsKafka(), redis), null, null, Visibility.PUBLIC);
     }
 
     public Wiring wiring(Dependency dep) {
@@ -301,20 +285,6 @@ public class ChaosStack implements AutoCloseable {
             throw new IllegalStateException("이 대상은 Kafka 를 쓰지 않는다");
         }
         return kafka.getBootstrapServers();
-    }
-
-    /** 옛 API: 지정 의존성의 Toxiproxy 장애 핸들(Task 8·10 에서 제거). */
-    public Faults faults(Dependency dependency) {
-        Proxy p = proxies.get(dependency);
-        if (p == null) {
-            throw new IllegalArgumentException("이 대상은 " + dependency + " 의존성을 쓰지 않는다");
-        }
-        return new Faults(p, dependency);
-    }
-
-    /** 옛 API. */
-    public Faults faults() {
-        return faults(Dependency.DB);
     }
 
     public FaultInjector injector() {
