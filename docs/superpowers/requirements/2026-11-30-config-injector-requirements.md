@@ -512,7 +512,7 @@ Coverage: 47/47 green (100%) — 대상: Must 44 + 미연기 Should 3. 제외: R
 ### 검증 증거 (2026-11-30)
 - 게이트(공개 설정): `./gradlew test -Pchaos.config=config/ci-public.yaml` green, `verifyGateCoverage` OK. 로컬과 CI 모두.
 - 게이트(루트 설정, strict 노후 점검): `./gradlew buildImages test -Pchaos.strictImages=true` green, 이미지 6/6 빌드.
-- 리포트(루트 설정): `./gradlew chaosReport verifyReport` → `verifyReport: OK`, 실행 `20261130-152835-6561`, 81셀(pass 60 / red 14 / N/S 4 / N/A 3 / INVALID 0).
+- 리포트(루트 설정): `./gradlew chaosReport verifyReport` → `verifyReport: OK`, 실행 `20261130-161828-885e`, 81셀(pass 60 / red 14 / N/S 4 / N/A 3 / INVALID 0).
 - 빌드 계약: `scripts/verify-build-contracts.sh` 11/11 PASS. 누수: `scripts/verify-no-leaks.sh` 0.
 - 외부인 quickstart(REQ-057): 맥락 없는 에이전트가 빈 디렉터리에서 완주, 실행 `20261130-154723-9860` — `docs/onboarding-check-2026-11.md`.
 - CI(REQ-050·051·052): GitHub Actions run 46362103259(커밋 639e343) — gate·report(PR 라벨 `run-report`)·tainted(시크릿 없음 경로) 성공. REQ-053: SonarQube 워크플로 run 46362082084 성공(JDK 21). 개정 기존 REQ(001~016)는 별도로 green 유지 필수.
