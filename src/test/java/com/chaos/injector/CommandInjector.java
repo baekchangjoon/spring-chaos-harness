@@ -2,7 +2,11 @@ package com.chaos.injector;
 
 import com.chaos.config.CommandInjectorConfig;
 import com.chaos.config.FaultCommandConfig;
+import com.chaos.config.HookConfig;
+import com.chaos.config.ServiceContribution;
 import com.chaos.config.Substitution;
+import com.chaos.report.Journal;
+import com.chaos.report.RunContext;
 import com.chaos.support.Dependency;
 import java.io.IOException;
 import java.io.InputStream;
@@ -31,15 +35,29 @@ public class CommandInjector implements FaultInjector {
     private final String name;
     private final CommandInjectorConfig cfg;
     private final Path outDir;
+    private final Path harnessRoot;
+    private final RunContext run;
+    private String prepareFailure;
     private final AtomicInteger seq = new AtomicInteger();
     private final Map<Dependency, FaultSpec> lastInjected = new EnumMap<>(Dependency.class);
     private StackContext ctx;
     private String lastOutputHead = "";
 
+    /** 1단계 형식: 루트는 작업 디렉터리, 저널 없음. */
     public CommandInjector(String name, CommandInjectorConfig cfg, Path outDir) {
+        this(name, cfg, outDir, Path.of("").toAbsolutePath(), null);
+    }
+
+    /**
+     * @param harnessRoot 상대경로 스크립트(argv[0])의 기준(REQ-070)
+     * @param run         prepare/cleanup 저널 행을 남길 실행 컨텍스트(null 이면 남기지 않음)
+     */
+    public CommandInjector(String name, CommandInjectorConfig cfg, Path outDir, Path harnessRoot, RunContext run) {
         this.name = name;
         this.cfg = cfg;
         this.outDir = outDir;
+        this.harnessRoot = harnessRoot;
+        this.run = run;
     }
 
     @Override
@@ -49,7 +67,35 @@ public class CommandInjector implements FaultInjector {
 
     @Override
     public InjectionPoint injectionPoint() {
-        return InjectionPoint.CONTAINER_RUNTIME;
+        return cfg.injectionPoint();
+    }
+
+    @Override
+    public String unit() {
+        return cfg.unit();
+    }
+
+    @Override
+    public VerifyMode verifyMode() {
+        return cfg.verifyMode();
+    }
+
+    @Override
+    public Optional<String> prepareFailure() {
+        return Optional.ofNullable(prepareFailure);
+    }
+
+    /** 서비스 기여: 변형 이미지와 env(치환 전 원문 — 스택이 ${chaos.target.profile} 을 치환한다). */
+    @Override
+    public void customize(StackSpec spec) {
+        ServiceContribution svc = cfg.service();
+        if (svc == null) {
+            return;
+        }
+        if (svc.imageVariant() != null) {
+            spec.serviceImageVariant(svc.imageVariant());
+        }
+        spec.serviceEnvAll(svc.env());
     }
 
     @Override
@@ -59,9 +105,91 @@ public class CommandInjector implements FaultInjector {
         return s;
     }
 
+    /** 스택 기동 후 prepare 훅을 실행한다. 실패는 예외 없이 prepareFailure 로 보관한다(REQ-071). */
     @Override
     public void onStackStarted(StackContext ctx) {
         this.ctx = ctx;
+        HookConfig prepare = cfg.prepare();
+        if (prepare == null) {
+            return;
+        }
+        for (Dependency dep : hookScope(prepare)) {
+            Map<String, String> vars = hookVars(dep);
+            long t0 = System.nanoTime();
+            String error = null;
+            try {
+                Result r = run(Substitution.chaosVars(prepare.argv(), vars), cfg.hookTimeoutSeconds());
+                if (r.exit != 0) {
+                    error = "prepare exit " + r.exit + ": " + r.head.strip();
+                }
+            } catch (RuntimeException ex) {
+                error = "prepare 실패: " + ex.getMessage();
+            }
+            hookRow("prepare", dep, (System.nanoTime() - t0) / 1_000_000, error);
+            if (error != null) {
+                prepareFailure = error;
+                return;
+            }
+        }
+    }
+
+    /** 스택 종료 때 cleanup 훅(1회 재시도, 예외 없음). 스택이 기동되지 않았으면 실행하지 않는다(REQ-072). */
+    @Override
+    public void close() {
+        HookConfig cleanup = cfg.cleanup();
+        if (cleanup == null) {
+            return;
+        }
+        if (ctx == null) {
+            System.err.println("[" + name + "] 스택이 기동되지 않아 cleanup 을 건너뛴다(보조 컨테이너는 스윕이 정리)");
+            return;
+        }
+        for (Dependency dep : hookScope(cleanup)) {
+            Map<String, String> vars = hookVars(dep);
+            long t0 = System.nanoTime();
+            String error = null;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    Result r = run(Substitution.chaosVars(cleanup.argv(), vars), cfg.hookTimeoutSeconds());
+                    error = r.exit == 0 ? null : "cleanup exit " + r.exit + ": " + r.head.strip();
+                } catch (RuntimeException ex) {
+                    error = "cleanup 실패: " + ex.getMessage();
+                }
+                if (error == null) {
+                    break;
+                }
+            }
+            if (error != null) {
+                System.err.println("[" + name + "] " + error);
+            }
+            hookRow("cleanup", dep, (System.nanoTime() - t0) / 1_000_000, error);
+        }
+    }
+
+    /** 훅 실행 단위: STACK 이면 [null] 1회, DEPENDENCY 면 스택의 의존성마다. */
+    private List<Dependency> hookScope(HookConfig h) {
+        if (h.scope() == HookConfig.Scope.STACK) {
+            return java.util.Collections.singletonList(null);
+        }
+        return ctx.dependencies().stream().sorted().toList();
+    }
+
+    private Map<String, String> hookVars(Dependency dep) {
+        if (dep != null) {
+            return ctx.vars(dep);
+        }
+        Map<String, String> v = new HashMap<>(ctx.vars(Dependency.DB));
+        v.keySet().removeIf(k -> k.startsWith("dep.") || k.startsWith("fault."));
+        return v;
+    }
+
+    private void hookRow(String source, Dependency dep, long ms, String error) {
+        if (run == null) {
+            return;
+        }
+        run.journal().append(new Journal.JournalEntry(run.runId(), run.harnessSha(), name, ctx.targetName(), null, null,
+                ms, 0, null, null, error, source, dep == null ? null : dep.name(), null, null,
+                cfg.verifyMode().yaml(), ctx.stackId()));
     }
 
     /** 마지막 inject 명령 출력의 앞 2KB(저널용). */
@@ -137,6 +265,12 @@ public class CommandInjector implements FaultInjector {
             return Verification.INACTIVE;
         }
         FaultCommandConfig fc = cfg.faults().get(spec.kind()).orElseThrow();
+        if (fc.verifyCleanExpect() != null && fc.verify() != null) {
+            // 원복 확인은 "깨끗함"을 문자 그대로 요구한다 — mismatch(다른 장애 잔존)도 깨끗하지 않다(REQ-086)
+            Result r = run(Substitution.chaosVars(fc.verify(), vars(spec)), fc.timeoutSeconds());
+            boolean clean = r.exit == 0 && r.stdout.trim().equals(fc.verifyCleanExpect().trim());
+            return clean ? Verification.INACTIVE : Verification.ACTIVE;
+        }
         return verify(fc, vars(spec));
     }
 
@@ -165,7 +299,8 @@ public class CommandInjector implements FaultInjector {
             int n = seq.incrementAndGet();
             Path out = outDir.resolve(name + "-" + n + ".out");
             Path err = outDir.resolve(name + "-" + n + ".err");
-            Process p = new ProcessBuilder(argv).redirectOutput(out.toFile()).redirectError(err.toFile()).start();
+            Process p = new ProcessBuilder(resolveScript(argv)).redirectOutput(out.toFile()).redirectError(err.toFile())
+                    .directory(harnessRoot.toFile()).start();
             if (!p.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
                 p.descendants().forEach(ProcessHandle::destroyForcibly);
                 p.destroyForcibly();
@@ -181,6 +316,17 @@ public class CommandInjector implements FaultInjector {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("인터럽트됨", e);
         }
+    }
+
+    /** argv[0] 이 '/' 를 포함한 상대경로면 하니스 루트 기준으로 절대화한다(REQ-070). */
+    private List<String> resolveScript(List<String> argv) {
+        String cmd = argv.get(0);
+        if (!cmd.contains("/") || Path.of(cmd).isAbsolute()) {
+            return argv;
+        }
+        List<String> out = new java.util.ArrayList<>(argv);
+        out.set(0, harnessRoot.resolve(cmd).normalize().toString());
+        return out;
     }
 
     private static String head(Path f) throws IOException {

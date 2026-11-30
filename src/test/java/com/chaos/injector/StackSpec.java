@@ -17,4 +17,14 @@ public interface StackSpec {
     void serviceBind(String hostPath, String containerPath);
 
     Wiring wiring(Dependency dep);
+
+    /** 서비스를 대상의 변형 이미지(variants.&lt;name&gt;)로 띄운다. 지원하지 않는 스택이면 예외. */
+    default void serviceImageVariant(String name) {
+        throw new UnsupportedOperationException("이 스택은 변형 이미지를 지원하지 않는다: " + name);
+    }
+
+    /** env 여러 개(값의 ${chaos.target.profile} 은 스택이 치환한다). */
+    default void serviceEnvAll(java.util.Map<String, String> env) {
+        env.forEach(this::serviceEnv);
+    }
 }
