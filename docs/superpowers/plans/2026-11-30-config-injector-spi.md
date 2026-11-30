@@ -619,4 +619,13 @@ docs/reports/2026-08-10-baseline.md, baseline-2026-08-10.json, gap-cells.json (�
 | I19 | self-test의 주입기 축은 `cfg.injectors().keySet()`이다. 기대 증상은 `supported(DB)` 기준으로 계산한다. `validateChaosConfig`는 모든 주입기에 `validateForInfraOnly`를 적용한다. |
 | I20 | Task 15의 draft PR은 CI 증거를 얻기 위한 예외다. ready 전환 전에 Task 18 게이트(리뷰·회귀·문서)를 통과한다. 외부 루프 E2E(공개 설정 리포트 실행, 계약 스크립트)를 Task 1 직후에 먼저 둘 수 없는 이유: 실행 대상인 설정·태스크 자체가 Task 1~3 산출물이다. 대신 각 E2E는 해당 태스크에서 먼저 red로 실행해 확인한다. |
 | I21 | `STRICT_DUPLICATE_DETECTION`을 켜고 중복 키 케이스를 추가한다. 구현 수단(수동 바인더)은 Task 14에서 설계 5.2에 역전파한다. |
-| Sonnet 대체 리뷰 | 도착 시 이 표에 추가 반영한다. |
+| Sonnet S-I6 | `chaosReport`는 `ignoreFailures`라 종료 코드로 red를 볼 수 없다. Task 8 Step 1의 red 확인은 JUnit XML(`build/test-results/chaosReport/*.xml`)의 failure/error 건수로 한다. |
+| Sonnet S-I7 | `baseline-keys.txt`와 기준선 md 복사는 Task 2가 소유한다. 일회성 스크립트(`git show f2e996b:docs/resilience-gap-report.md`에 이관 규칙을 적용하는 awk)로 만들고 고정값을 눈으로 검토한다. |
+| Sonnet S-I10 | `VerifyReportCli`는 `^\d{8}-\d{6}-[0-9a-f]{4}$` 디렉터리 중 `cells.jsonl`과 `meta.json`이 모두 있는 최신 것을 고른다. 잡파일·셀 없는 최신 디렉터리 케이스를 `ReportVerifierTest`에 둔다. |
+| Sonnet S-I11 | verifyClean 검사: toxiproxy 주입기는 INACTIVE만 허용한다. UNVERIFIED는 verify가 없는 command 항목에만 허용한다. |
+| Sonnet S-I13 | `ScenarioEnv`에 `void discard()`를 두고 `restoreFailureKeepsMeasuredAndInvalidatesRest`에서 호출을 단언한다. |
+| Sonnet S-I14 | S4의 requiredFault는 LATENCY다. docker-pause 단위에는 S4가 계획되지 않는다(runs의 scenarios가 명시 목록). 명시 목록에서 미지원 FaultKind인 시나리오는 N/S 셀로 계획된다(S1·S2·S3·S5 → 추가 키 4개에 포함). |
+| Sonnet S-I15 | `gate.yml`은 `defaults.run.working-directory: spring-chaos-harness`를 쓰고, artifact 경로에 접두사를 붙인다. petclinic 체크아웃은 `ref: main`이다. 설정에 `source.ref`를 두지 않으므로 detached HEAD는 불일치가 아니다. `mvnw package` 후 추적 파일이 dirty한지는 Task 12에서 확인한다(`target/`는 untracked). |
+| Sonnet S-I16 | `BuildTaskTest`의 Unit 태그 단언과 `gateExpectedClasses` 도입을 Task 1로 당긴다. |
+| Sonnet S-I17 | 계약 스크립트는 게이트 결과가 없으면 "gate results missing"으로 실패한다. 양성 대조(같은 태스크를 extraExpected 없이 실행하면 통과)를 둔다. |
+| Sonnet S-I18 | jackson-bom 2.17.2는 `./gradlew dependencies`로 확인했다(wiremock 3.9.2의 databind 2.17.2와 일치). YAML 로드 단위 테스트가 정렬 오류를 조기에 잡는다. |
