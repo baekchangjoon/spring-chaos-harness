@@ -34,6 +34,7 @@ injectors:
       RESET: unsupported
       TIMEOUT: unsupported
       BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
 
 runs:
   - { targets: [petclinic], injectors: [toxiproxy], domains: [DB] }

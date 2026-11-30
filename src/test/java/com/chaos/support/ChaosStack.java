@@ -138,7 +138,7 @@ public class ChaosStack implements AutoCloseable {
             injector.customize(spec);
             RunContext.current().recordInjectorMeta(injector.name(), new com.chaos.report.InjectorMeta(
                     injector.injectionPoint(), List.copyOf(spec.caps), List.copyOf(spec.containers.keySet()),
-                    List.copyOf(spec.env.keySet())));
+                    List.copyOf(spec.env.keySet()), injector.unit(), injector.verifyMode().yaml()));
         }
         for (var e : spec.containers.entrySet()) {
             GenericContainer<?> c = e.getValue().withNetwork(net).withNetworkAliases(e.getKey()).withLabel("test-run", RUN_ID);

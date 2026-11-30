@@ -12,6 +12,21 @@ public interface FaultInjector extends AutoCloseable {
 
     InjectionPoint injectionPoint();
 
+    /** 주입 단위(패킷, 쿼리, 메서드 호출 등). 비교 매트릭스 표기용. */
+    default String unit() {
+        return "unspecified";
+    }
+
+    /** 주입 확인 방식. */
+    default VerifyMode verifyMode() {
+        return VerifyMode.INDEPENDENT;
+    }
+
+    /** 스택 기동 후 준비(prepare)가 실패했으면 그 사유. 실패해도 스택 기동은 계속된다. */
+    default java.util.Optional<String> prepareFailure() {
+        return java.util.Optional.empty();
+    }
+
     Set<FaultKind> supported(Dependency dep);
 
     /** 스택 기동 전 기여(사이드카·env·cap·마운트). */

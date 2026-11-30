@@ -30,6 +30,10 @@ public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long>
         return new FaultSpec(FaultKind.TIMEOUT, dep, Map.of("ms", ms));
     }
 
+    public static FaultSpec callError(Dependency dep) {
+        return of(FaultKind.CALL_ERROR, dep);
+    }
+
     public static FaultSpec bandwidth(Dependency dep, long kbps) {
         return new FaultSpec(FaultKind.BANDWIDTH, dep, Map.of("kbps", kbps));
     }
