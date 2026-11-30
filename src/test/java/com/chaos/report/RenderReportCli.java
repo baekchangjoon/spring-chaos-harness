@@ -25,6 +25,29 @@ public final class RenderReportCli {
         Path root = cfg.root();
         Files.writeString(root.resolve("docs/resilience-gap-report.md"), render(cfg));
         System.out.println("report rendered: " + root.resolve("docs/resilience-gap-report.md"));
+        renderJournals(cfg);
+    }
+
+    /** 최신 리포트 실행의 저널 원자료 → docs/injector-journal/&lt;injector&gt;.md(설정 주입기 중 쓰인 것만). */
+    public static void renderJournals(HarnessConfig cfg) throws IOException {
+        Path root = cfg.root();
+        var dir = RunMetaIo.latestReportDir(root.resolve("build/chaos"));
+        if (dir.isEmpty()) {
+            return;
+        }
+        var entries = FileJournal.read(dir.get().resolve("journal.jsonl"));
+        Map<String, InjectorMeta> meta = Files.exists(dir.get().resolve("injectors.json"))
+                ? CellStore.MAPPER.readValue(dir.get().resolve("injectors.json").toFile(),
+                        new com.fasterxml.jackson.core.type.TypeReference<Map<String, InjectorMeta>>() { })
+                : Map.of();
+        Path out = root.resolve("docs/injector-journal");
+        for (String inj : cfg.injectors().keySet()) {
+            if (entries.stream().anyMatch(e -> "report".equals(e.source()) && inj.equals(e.injector()))) {
+                Files.createDirectories(out);
+                Files.writeString(out.resolve(inj + ".md"),
+                        JournalSummary.render(inj, meta.get(inj), entries, dir.get().getFileName().toString()));
+            }
+        }
     }
 
     /** chaosReport 마지막 단계와 renderReport 가 같은 결과를 내도록 렌더링 경로를 하나로 둔다. */
