@@ -1,0 +1,77 @@
+{
+  "version": "1.0.0",
+  "title": "petclinic DB Repository 예외(CM4SB) — 하니스 S7 대조",
+  "description": "CM4SB exception assault 를 켜고 판정 요청이 15초 안에 200 인지 본다. deviated 는 '장애가 사용자 응답에 보였다'는 뜻이다.",
+  "steady-state-hypothesis": {
+    "title": "owners responds 200",
+    "probes": [
+      {
+        "type": "probe",
+        "name": "owners-200",
+        "tolerance": 200,
+        "provider": {
+          "type": "http",
+          "url": "http://service:8080/owners?lastName=",
+          "timeout": 15
+        }
+      }
+    ]
+  },
+  "method": [
+    {
+      "type": "action",
+      "name": "assault-error",
+      "provider": {
+        "type": "http",
+        "method": "POST",
+        "url": "http://service:8080/actuator/chaosmonkey/assaults",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "arguments": {
+          "level": 1,
+          "latencyActive": false,
+          "exceptionsActive": true,
+          "exception": {
+            "type": "org.springframework.dao.DataAccessResourceFailureException",
+            "arguments": [
+              {
+                "type": "java.lang.String",
+                "value": "chaos"
+              }
+            ]
+          },
+          "killApplicationActive": false,
+          "memoryActive": false,
+          "cpuActive": false
+        }
+      }
+    },
+    {
+      "type": "action",
+      "name": "enable",
+      "provider": {
+        "type": "http",
+        "method": "POST",
+        "url": "http://service:8080/actuator/chaosmonkey/enable",
+        "headers": {
+          "Content-Type": "application/json"
+        }
+      }
+    }
+  ],
+  "rollbacks": [
+    {
+      "type": "action",
+      "name": "disable",
+      "provider": {
+        "type": "http",
+        "method": "POST",
+        "url": "http://service:8080/actuator/chaosmonkey/disable",
+        "headers": {
+          "Content-Type": "application/json"
+        }
+      }
+    }
+  ]
+}

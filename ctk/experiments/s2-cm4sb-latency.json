@@ -1,0 +1,70 @@
+{
+  "version": "1.0.0",
+  "title": "petclinic DB Repository 지연 3000ms(CM4SB) — 하니스 S2 대조",
+  "description": "CM4SB latency assault 를 HTTP 로 켜고 판정 요청이 40초 안에 200 인지 본다.",
+  "steady-state-hypothesis": {
+    "title": "owners responds 200",
+    "probes": [
+      {
+        "type": "probe",
+        "name": "owners-200",
+        "tolerance": 200,
+        "provider": {
+          "type": "http",
+          "url": "http://service:8080/owners?lastName=",
+          "timeout": 40
+        }
+      }
+    ]
+  },
+  "method": [
+    {
+      "type": "action",
+      "name": "assault-latency",
+      "provider": {
+        "type": "http",
+        "method": "POST",
+        "url": "http://service:8080/actuator/chaosmonkey/assaults",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "arguments": {
+          "level": 1,
+          "latencyActive": true,
+          "latencyRangeStart": 3000,
+          "latencyRangeEnd": 3000,
+          "exceptionsActive": false,
+          "killApplicationActive": false,
+          "memoryActive": false,
+          "cpuActive": false
+        }
+      }
+    },
+    {
+      "type": "action",
+      "name": "enable",
+      "provider": {
+        "type": "http",
+        "method": "POST",
+        "url": "http://service:8080/actuator/chaosmonkey/enable",
+        "headers": {
+          "Content-Type": "application/json"
+        }
+      }
+    }
+  ],
+  "rollbacks": [
+    {
+      "type": "action",
+      "name": "disable",
+      "provider": {
+        "type": "http",
+        "method": "POST",
+        "url": "http://service:8080/actuator/chaosmonkey/disable",
+        "headers": {
+          "Content-Type": "application/json"
+        }
+      }
+    }
+  ]
+}
