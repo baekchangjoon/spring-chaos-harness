@@ -39,4 +39,19 @@ class JournalTest {
                 List.of(e(FaultKind.RESET, 1, 1, null, "selftest")), "r");
         assertThat(md).doesNotContain("| RESET |");
     }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("REQ-081: 저널 요약은 source=report 행만 집계한다(prepare·cleanup 제외)")
+    void summaryCountsReportRowsOnly() {
+        var rep = e(com.chaos.injector.FaultKind.LATENCY, 5, 5, null, "report");
+        var prep = new Journal.JournalEntry("r", "sha", "toxiproxy", "petclinic", null, null, 6000, 0, null, null, null,
+                "prepare", "DB", null, null, "independent", "stk");
+        String md = JournalSummary.render("toxiproxy",
+                new InjectorMeta(com.chaos.injector.InjectionPoint.NETWORK_PROXY, java.util.List.of(), java.util.List.of(),
+                        java.util.List.of()), java.util.List.of(rep, prep), "r");
+        String withoutPrep = JournalSummary.render("toxiproxy",
+                new InjectorMeta(com.chaos.injector.InjectionPoint.NETWORK_PROXY, java.util.List.of(), java.util.List.of(),
+                        java.util.List.of()), java.util.List.of(rep), "r");
+        org.assertj.core.api.Assertions.assertThat(md).isEqualTo(withoutPrep);
+    }
 }
