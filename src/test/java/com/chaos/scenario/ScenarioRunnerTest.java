@@ -268,4 +268,23 @@ class ScenarioRunnerTest {
             assertThat(c.timestamp()).isNotBlank();
         });
     }
+
+    @Test
+    @DisplayName("REQ-036: 주입한 시나리오마다 저널에 verifyClean 을 남기고, 다른 시나리오 클래스도 같은 기록 수단을 쓴다")
+    void journalRecordsEachInjection() {
+        java.util.List<Journal.JournalEntry> rec = new java.util.ArrayList<>();
+        RunContext ctx = RunContext.of("20261130-000000-0001", "sha", rec::add);
+        FakeInjector inj = new FakeInjector();
+        ScenarioRunner.run(unit(null, ScenarioId.S1, ScenarioId.S2), new FakeEnv(inj), ctx);
+        assertThat(rec).extracting(Journal.JournalEntry::scenarioId).containsExactly("S1", "S2");
+        assertThat(rec).allSatisfy(e -> assertThat(e.verifyClean()).isEqualTo(Verification.INACTIVE));
+
+        rec.clear();
+        ScenarioRunner.recordInjection(ctx, inj, "analytics", ScenarioId.K2, FaultKind.DOWN_REFUSE, 1, 2,
+                Verification.ACTIVE, Verification.INACTIVE, null);
+        assertThat(rec).singleElement().satisfies(e -> {
+            assertThat(e.scenarioId()).isEqualTo("K2");
+            assertThat(e.source()).isEqualTo("report");
+        });
+    }
 }

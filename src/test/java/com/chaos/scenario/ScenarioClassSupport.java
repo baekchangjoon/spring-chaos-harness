@@ -34,7 +34,7 @@ public final class ScenarioClassSupport {
     }
 
     /** 단위의 스택을 띄워 body 를 실행하고 셀을 기록한다. 기동 실패는 INVALID 셀로 남기고 예외를 다시 던진다. */
-    public static void execute(RunUnit unit, BiFunction<ChaosStack, StackScenarioEnv, List<Cell>> body) {
+    public static int execute(RunUnit unit, BiFunction<ChaosStack, StackScenarioEnv, List<Cell>> body) {
         RunContext ctx = RunContext.current();
         FaultInjector injector = unit.domain().viaSpi() ? Injectors.create(unit.injector(), config()) : null;
         Map<Dependency, Wiring> wiring = unit.domain().viaSpi() && unit.wiring() != Wiring.NA
@@ -50,13 +50,38 @@ public final class ScenarioClassSupport {
                 throw e;
             }
             StackScenarioEnv env = new StackScenarioEnv(stack);
-            body.apply(stack, env).forEach(ctx::add);
+            List<Cell> cells;
+            try {
+                cells = body.apply(stack, env);
+            } catch (RuntimeException e) {
+                // 본문 예외로 계획된 셀이 사라지지 않게 한다(설계 반목표). 테스트는 실패로 남긴다.
+                fillMissing(unit, List.of(), "시나리오 실행 오류: " + e.getClass().getSimpleName(), ctx)
+                        .forEach(ctx::add);
+                throw e;
+            }
+            cells.forEach(ctx::add);
+            return cells.size();
         }
     }
 
-    /** SPI 단위의 기본 실행(ScenarioRunner). */
-    public static void runSpi(RunUnit unit) {
-        execute(unit, (stack, env) -> ScenarioRunner.run(unit, env, RunContext.current()));
+    /** SPI 단위의 기본 실행(ScenarioRunner). 기록한 셀 수를 돌려준다(계획된 시나리오 수와 같아야 한다). */
+    public static int runSpi(RunUnit unit) {
+        return execute(unit, (stack, env) -> ScenarioRunner.run(unit, env, RunContext.current()));
+    }
+
+    /** 기록된 셀에 없는 계획 시나리오를 INVALID(reason) 셀로 채운다(계획 순서 유지). */
+    public static List<Cell> fillMissing(RunUnit unit, List<Cell> recorded, String reason, RunContext ctx) {
+        java.util.Set<ScenarioId> done = new java.util.HashSet<>();
+        recorded.forEach(c -> done.add(c.scenario()));
+        List<Cell> out = new java.util.ArrayList<>(recorded);
+        for (ScenarioId s : unit.scenarios()) {
+            if (!done.contains(s)) {
+                out.add(ScenarioRunner.cell(unit, s, Verdict.INVALID, false, false, "INVALID(" + reason + ")",
+                        "none", "unknown", ctx));
+            }
+        }
+        out.sort(java.util.Comparator.comparingInt(c -> unit.scenarios().indexOf(c.scenario())));
+        return out;
     }
 
     public static void finish() {

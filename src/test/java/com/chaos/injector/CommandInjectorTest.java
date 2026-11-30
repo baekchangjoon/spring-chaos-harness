@@ -42,13 +42,13 @@ class CommandInjectorTest {
         Path child = tmp.resolve("child");
         CommandInjector inj = injector(cmd(
                 List.of("sh", "-c", "sleep 120 & echo $! > " + child + "; wait"), List.of("true"), 2));
+        FaultSpec spec = FaultSpec.blackhole(Dependency.DB);
         long t0 = System.nanoTime();
-        assertThatThrownBy(() -> inj.inject(FaultSpec.blackhole(Dependency.DB)))
-                .isInstanceOf(CommandTimeoutException.class);
+        assertThatThrownBy(() -> inj.inject(spec)).isInstanceOf(CommandTimeoutException.class);
         assertThat((System.nanoTime() - t0) / 1_000_000).isLessThan(3_000);
         long pid = Long.parseLong(Files.readString(child).trim());
-        Thread.sleep(300);
-        assertThat(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false)).isFalse();
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(2))
+                .until(() -> !ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false));
     }
 
     @Test
@@ -87,7 +87,8 @@ class CommandInjectorTest {
     void injectFailureRunsRecover() {
         Path marker = tmp.resolve("marker");
         CommandInjector inj = injector(cmd(List.of("sh", "-c", "exit 3"), List.of("touch", marker.toString()), 5));
-        assertThatThrownBy(() -> inj.inject(FaultSpec.blackhole(Dependency.DB)))
+        FaultSpec spec = FaultSpec.blackhole(Dependency.DB);
+        assertThatThrownBy(() -> inj.inject(spec))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("exit 3");
         assertThat(marker).exists();
     }
@@ -121,7 +122,8 @@ class CommandInjectorTest {
     void unsupportedThrows() {
         CommandInjector inj = injector(cmd(List.of("true"), List.of("true"), 5));
         assertThat(inj.supported(Dependency.DB)).containsExactly(FaultKind.DOWN_BLACKHOLE);
-        assertThatThrownBy(() -> inj.inject(FaultSpec.latency(Dependency.DB, 100)))
+        FaultSpec latency = FaultSpec.latency(Dependency.DB, 100);
+        assertThatThrownBy(() -> inj.inject(latency))
                 .isInstanceOf(UnsupportedFaultException.class);
     }
 }

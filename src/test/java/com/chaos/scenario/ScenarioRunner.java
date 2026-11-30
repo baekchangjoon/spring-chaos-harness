@@ -36,6 +36,14 @@ public final class ScenarioRunner {
         return new Run(unit, env, ctx).run();
     }
 
+    /** 리포트 실행의 주입 1건을 저널에 남긴다. SPI 주입을 하는 모든 시나리오 클래스가 이걸 쓴다(REQ-036). */
+    public static void recordInjection(RunContext ctx, FaultInjector injector, String target, ScenarioId s,
+                                       FaultKind kind, long injectMs, long recoverMs, Verification va,
+                                       Verification vc, String error) {
+        ctx.journal().append(new Journal.JournalEntry(ctx.runId(), ctx.harnessSha(), injector.name(), target,
+                s.id(), kind, injectMs, recoverMs, va, vc, error, "report"));
+    }
+
     /** 계획 규칙(SPI 밖 시나리오의 고정 injector/wiring)을 따르는 셀 1개. 다른 시나리오 클래스도 이걸로 만든다. */
     public static Cell cell(RunUnit unit, ScenarioId s, Verdict v, boolean min, boolean ideal, String evidence,
                             String imageId, String sourceRev, RunContext ctx) {
@@ -225,8 +233,7 @@ public final class ScenarioRunner {
 
         private void journal(ScenarioId s, FaultKind kind, long injectMs, long recoverMs, Verification va,
                              Verification vc, String error) {
-            ctx.journal().record(new Journal.JournalEntry(ctx.runId(), ctx.harnessSha(), env.injector().name(),
-                    unit.target().name(), s.id(), kind, injectMs, recoverMs, va, vc, error, "report"));
+            recordInjection(ctx, env.injector(), unit.target().name(), s, kind, injectMs, recoverMs, va, vc, error);
         }
 
         private static long ms(long t0) {

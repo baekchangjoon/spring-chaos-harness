@@ -17,7 +17,7 @@ public enum ScenarioId {
     S4("S4", "S4 pool-exhaust", Set.of(Domain.DB), FaultKind.LATENCY),
     S5("S5", "S5 recover", Set.of(Domain.DB, Domain.KAFKA, Domain.REDIS), FaultKind.DOWN_REFUSE),
     S6("S6", "S6 table-lock", Set.of(Domain.DB), null),
-    K1("K1", "K1 consume-chain", Set.of(Domain.KAFKA), FaultKind.DOWN_REFUSE),
+    K1("K1", "K1 consume-chain", Set.of(Domain.KAFKA), null), // 주입 없이 소비 체인만 확인
     K2("K2", "K2 catch-up-after-outage", Set.of(Domain.KAFKA), FaultKind.DOWN_REFUSE),
     I1("I1", "I1 freeze", Set.of(Domain.INSTANCE), null),
     I2("I2", "I2 kill+restart", Set.of(Domain.INSTANCE), null),
@@ -48,7 +48,7 @@ public enum ScenarioId {
         return domains;
     }
 
-    /** SPI 주입기에 요구하는 장애 종류. S6·I* 는 SPI 밖이라 비어 있다. */
+    /** SPI 주입기에 요구하는 장애 종류. S6·I* 는 SPI 밖, K1 은 주입이 없어 비어 있다. */
     public Optional<FaultKind> requiredFault() {
         return Optional.ofNullable(requiredFault);
     }

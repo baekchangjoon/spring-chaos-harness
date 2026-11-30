@@ -122,4 +122,11 @@ class RunPlannerTest {
         assertThat(ScenarioId.fromLabel("S1b down-blackhole")).isEqualTo(ScenarioId.S1b);
         assertThat(ScenarioId.fromLabel("K2 catch-up-after-outage")).isEqualTo(ScenarioId.K2);
     }
+
+    @Test
+    @DisplayName("K1 은 장애를 주입하지 않는 소비 체인 확인이라 requiredFault 가 없다(저널 원복 확인 대상 아님)")
+    void k1HasNoInjection() {
+        assertThat(ScenarioId.K1.requiredFault()).isEmpty();
+        assertThat(ScenarioId.K2.requiredFault()).contains(com.chaos.injector.FaultKind.DOWN_REFUSE);
+    }
 }

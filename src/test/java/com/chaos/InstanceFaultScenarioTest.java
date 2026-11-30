@@ -1,5 +1,7 @@
 package com.chaos;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import static com.chaos.support.HttpProbe.awaitBaseline;
 import static com.chaos.support.HttpProbe.probe;
 
@@ -37,7 +39,8 @@ class InstanceFaultScenarioTest {
     @MethodSource("units")
     @ChaosScenario
     void scenarios(RunUnit unit) {
-        ScenarioClassSupport.execute(unit, (stack, env) -> run(unit, stack, env));
+        assertThat(ScenarioClassSupport.execute(unit, (stack, env) -> run(unit, stack, env)))
+                .isEqualTo(unit.scenarios().size());
     }
 
     private static List<Cell> run(RunUnit unit, ChaosStack stack, StackScenarioEnv env) {
@@ -57,7 +60,20 @@ class InstanceFaultScenarioTest {
             return out;
         }
         for (ScenarioId s : unit.scenarios()) {
-            out.add(switch (s) {
+            try {
+                out.add(measure(unit, s, stack, instance, ep, baseline, img, rev, ctx));
+            } catch (RuntimeException e) {
+                // 측정한 셀은 유지하고, 컨테이너 상태를 알 수 없으므로 나머지는 INVALID 로 남긴다
+                return ScenarioClassSupport.fillMissing(unit, out,
+                        s.id() + " 실행 오류: " + e.getClass().getSimpleName(), ctx);
+            }
+        }
+        return out;
+    }
+
+    private static Cell measure(RunUnit unit, ScenarioId s, ChaosStack stack, InstanceFaults instance, String ep,
+                                HttpProbe.Result baseline, String img, String rev, RunContext ctx) {
+            return switch (s) {
                 case I1 -> {
                     // 프로세스 프리즈 — 무응답이 정상 관측, 해제 후 복귀해야 한다.
                     instance.freeze();
@@ -103,9 +119,7 @@ class InstanceFaultScenarioTest {
                             img, rev, ctx);
                 }
                 default -> throw new IllegalStateException("INSTANCE 시나리오가 아님: " + s);
-            });
-        }
-        return out;
+            };
     }
 
     private static Cell judged(RunUnit u, ScenarioId s, boolean min, boolean ideal, String ev, String img, String rev,

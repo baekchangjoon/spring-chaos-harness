@@ -19,7 +19,7 @@ public final class FileJournal implements Journal {
     }
 
     @Override
-    public synchronized void record(JournalEntry entry) {
+    public synchronized void append(JournalEntry entry) {
         try {
             Files.createDirectories(file.getParent());
             Files.writeString(file, CellStore.MAPPER.writer().without(SerializationFeature.INDENT_OUTPUT)
