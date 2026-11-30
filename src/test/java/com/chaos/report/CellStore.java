@@ -31,7 +31,7 @@ public final class CellStore {
         void write(OutputStream out, List<Cell> cells) throws IOException;
     }
 
-    static final ObjectMapper MAPPER = JsonMapper.builder()
+    public static final ObjectMapper MAPPER = JsonMapper.builder()
             .enable(SerializationFeature.INDENT_OUTPUT)
             .enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
             .build();

@@ -121,4 +121,19 @@ class AdapterScriptTest {
             assertThat(o.out()).as(s).contains("usage:");
         }
     }
+
+    @Test
+    @DisplayName("REQ-089: 컨테이너가 없을 때 Docker 가 소문자 'no such object' 를 내도 '없음'으로 처리한다")
+    void missingContainerLowercaseMessage() throws Exception {
+        Map<String, String> env = fakeDocker("""
+                case "$1" in
+                  inspect) echo "[]"; echo "error: no such object: $4" >&2; exit 1 ;;
+                  *) exit 0 ;;
+                esac
+                """);
+        Out o = run(env, "scripts/injectors/pumba.sh", "recover", "db", "run", "stk");
+        assertThat(o.exit()).as(o.out()).isZero();
+        Out c = run(env, "scripts/injectors/chaosblade-net.sh", "cleanup", "db", "3306", "run", "stk");
+        assertThat(c.exit()).as(c.out()).isZero();
+    }
 }

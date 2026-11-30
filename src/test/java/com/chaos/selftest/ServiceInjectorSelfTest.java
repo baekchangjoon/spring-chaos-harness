@@ -104,7 +104,12 @@ class ServiceInjectorSelfTest {
             if (c.prepare() != null) {
                 long expected = c.prepare().scope() == HookConfig.Scope.STACK ? 1 : stack.context().dependencies().size();
                 assertThat(prepareRows(name, stackId)).isEqualTo(expected);
+                if (c.prepare().scope() == HookConfig.Scope.DEPENDENCY) {
+                    // REQ-089: 의존성마다 사이드카가 prepare 에서 생긴다
+                    assertThat(helperCount(stackId)).as("prepare 후 보조 컨테이너").isGreaterThanOrEqualTo((int) expected);
+                }
             }
+            String depContainer = stack.context().vars(Dependency.DB).get("dep.container");
 
             for (FaultKind kind : FaultKind.values()) {
                 if (!inj.supported(Dependency.DB).contains(kind)) {
@@ -112,7 +117,8 @@ class ServiceInjectorSelfTest {
                             .isInstanceOf(UnsupportedFaultException.class);
                     continue;
                 }
-                assertTimeoutPreemptively(PER_KIND, () -> exercise(name, inj, c, kind, base, path, baseline, stackId),
+                assertTimeoutPreemptively(PER_KIND, () -> exercise(name, inj, c, kind, base, path, baseline, stackId,
+                                depContainer),
                         "[" + name + "] " + kind + " 가 " + PER_KIND.toSeconds() + "s 안에 끝나지 않았다");
             }
         }
@@ -121,7 +127,7 @@ class ServiceInjectorSelfTest {
     }
 
     private static void exercise(String name, FaultInjector inj, CommandInjectorConfig c, FaultKind kind, String base,
-                                 String path, HttpProbe.Result baseline, String stackId) {
+                                 String path, HttpProbe.Result baseline, String stackId, String depContainer) {
         String what = "[" + name + "] " + kind;
         FaultHandle h = inj.inject(spec(kind));
         try {
@@ -131,6 +137,12 @@ class ServiceInjectorSelfTest {
                     "--filter", "label=chaos.helper=true", "--filter", "label=test-run=" + ChaosStack.RUN_ID));
             assertThat(helpers.out().lines().filter(l -> !l.isBlank()).count())
                     .as(what + " 보조 컨테이너 라벨").isEqualTo((long) helperCount(stackId));
+            if ("pumba".equals(name) && kind == FaultKind.LATENCY) {
+                // REQ-088: --jitter 0 이면 qdisc 에 지터 항목이 없다("delay 1.5s" 뒤에 숫자가 없다)
+                String q = Proc.run(Path.of("."), List.of("scripts/injectors/pumba.sh", "qdisc", depContainer,
+                        ChaosStack.RUN_ID, stackId)).out();
+                assertThat(q).as(what + " qdisc").contains("delay").doesNotContainPattern("delay \\S+\\s+\\d");
+            }
             switch (kind) {
                 case LATENCY -> {
                     HttpProbe.Result r = HttpProbe.probe(base, path, 40);
