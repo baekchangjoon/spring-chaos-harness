@@ -63,7 +63,9 @@ public class ChaosStack implements AutoCloseable {
     private final String schema;
     private final Map<Dependency, Wiring> wiring;
     private final FaultInjector injector; // null = 옛 API(Faults)
-    private final Network net = Network.newNetwork();
+    // 네트워크에도 test-run 라벨을 붙여 누수 점검 범위에 넣는다(REQ-049).
+    private final Network net = Network.builder()
+            .createNetworkCmdModifier(cmd -> cmd.withLabels(Map.of("test-run", RUN_ID))).build();
     private final Map<Dependency, Proxy> proxies = new EnumMap<>(Dependency.class);
     private final Map<String, GenericContainer<?>> extras = new LinkedHashMap<>();
 

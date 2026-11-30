@@ -11,6 +11,11 @@ import java.util.List;
  */
 public record RunUnit(TargetConfig target, String injector, Wiring wiring, Domain domain, List<ScenarioId> scenarios) {
 
+    @Override
+    public String toString() {
+        return key();
+    }
+
     public String key() {
         return target.name() + "|" + injector + "|" + wiring.display() + "|" + domain;
     }
