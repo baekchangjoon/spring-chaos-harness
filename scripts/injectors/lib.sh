@@ -15,7 +15,7 @@ exists() {
   local out
   if out="$(docker inspect -f '{{.Id}}' "$1" 2>&1)"; then return 0; fi
   case "$out" in
-    *"No such"*) return 1 ;;
+    *"No such"*|*"no such"*) return 1 ;;
     *) die "docker 오류: $out" ;;
   esac
 }
