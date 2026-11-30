@@ -77,7 +77,7 @@ class ReportVerifierTest {
         }
         Files.writeString(runDir.resolve("cells.jsonl"), cl);
         FileJournal j = new FileJournal(runDir.resolve("journal.jsonl"));
-        f.journal.forEach(j::record);
+        f.journal.forEach(j::append);
         RunMetaIo.write(runDir, f.meta);
         if (f.summaries) {
             Files.createDirectories(root.resolve("docs/injector-journal"));

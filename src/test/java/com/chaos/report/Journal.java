@@ -12,7 +12,7 @@ public interface Journal {
                         Verification verifyClean, String error, String source) {
     }
 
-    void record(JournalEntry entry);
+    void append(JournalEntry entry);
 
     Journal NOOP = e -> { };
 }

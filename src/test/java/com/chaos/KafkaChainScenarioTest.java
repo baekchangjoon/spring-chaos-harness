@@ -1,9 +1,13 @@
 package com.chaos;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import static com.chaos.support.HttpProbe.probe;
 
 import com.chaos.config.KafkaChainConfig;
 import com.chaos.injector.FaultHandle;
+import com.chaos.injector.FaultKind;
+import com.chaos.injector.Verification;
 import com.chaos.injector.FaultSpec;
 import com.chaos.plan.RunPlanner;
 import com.chaos.plan.RunUnit;
@@ -51,7 +55,8 @@ class KafkaChainScenarioTest {
     @MethodSource("units")
     @ChaosScenario
     void consumptionChain(RunUnit unit) {
-        ScenarioClassSupport.execute(unit, (stack, env) -> run(unit, stack, env));
+        assertThat(ScenarioClassSupport.execute(unit, (stack, env) -> run(unit, stack, env)))
+                .isEqualTo(unit.scenarios().size());
     }
 
     private static List<Cell> run(RunUnit unit, ChaosStack stack, StackScenarioEnv env) {
@@ -84,9 +89,19 @@ class KafkaChainScenarioTest {
         }
         long before = value(stack, kc);
         boolean consumedWhileDown;
-        try (FaultHandle h = stack.injector().inject(FaultSpec.down(Dependency.KAFKA))) {
+        long t0 = System.nanoTime();
+        FaultHandle h = stack.injector().inject(FaultSpec.down(Dependency.KAFKA));
+        long injectMs = (System.nanoTime() - t0) / 1_000_000;
+        Verification va = h.verifyActive();
+        try {
             publish(stack, kc);
             consumedWhileDown = await(stack, kc, before + 1, 15);
+        } finally {
+            long r0 = System.nanoTime();
+            h.close();
+            ScenarioRunner.recordInjection(ctx, stack.injector(), unit.target().name(), ScenarioId.K2,
+                    FaultKind.DOWN_REFUSE, injectMs, (System.nanoTime() - r0) / 1_000_000, va,
+                    stack.injector().verifyClean(Dependency.KAFKA), null);
         }
         boolean caughtUp = await(stack, kc, before + 1, 90);
         out.add(cell(unit, ScenarioId.K2, caughtUp, caughtUp && !consumedWhileDown,

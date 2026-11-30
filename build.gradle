@@ -116,6 +116,7 @@ def gateExpectedClasses = [
     'com.chaos.report.BaselineMigrationTest', 'com.chaos.report.CellStoreTest', 'com.chaos.report.GapReportTest',
     'com.chaos.report.JournalTest', 'com.chaos.report.ReportVerifierTest',
     'com.chaos.scenario.ScenarioJudgeTest', 'com.chaos.scenario.ScenarioRunnerTest',
+    'com.chaos.scenario.ScenarioClassSupportTest', 'com.chaos.selftest.InstanceFaultsSelfTest',
     'com.chaos.injector.CommandInjectorTest',
     'com.chaos.selftest.HarnessSelfTest', 'com.chaos.selftest.SqlFaultsSelfTest',
     'com.chaos.selftest.InjectorExtensionSelfTest',

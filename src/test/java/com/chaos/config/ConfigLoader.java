@@ -136,7 +136,7 @@ public final class ConfigLoader {
 
         HarnessConfig cfg = new HarnessConfig(version, stack, defaults, List.copyOf(targets),
                 Map.copyOf(injectors), List.copyOf(runs), file, root);
-        validate(cfg, rootNode);
+        validate(cfg);
         return cfg;
     }
 
@@ -315,7 +315,7 @@ public final class ConfigLoader {
 
     // ------------------------------------------------------------- semantic
 
-    private void validate(HarnessConfig cfg, JsonNode rootNode) {
+    private void validate(HarnessConfig cfg) {
         if (cfg.version() != 1) {
             throw err("version", "지원하는 버전은 1 이다: " + cfg.version());
         }

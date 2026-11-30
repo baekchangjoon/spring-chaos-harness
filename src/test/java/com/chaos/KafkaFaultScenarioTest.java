@@ -1,5 +1,7 @@
 package com.chaos;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.chaos.config.Domain;
 import com.chaos.plan.RunUnit;
 import com.chaos.scenario.ScenarioClassSupport;
@@ -23,7 +25,8 @@ class KafkaFaultScenarioTest {
     @MethodSource("units")
     @ChaosScenario
     void scenarios(RunUnit unit) {
-        ScenarioClassSupport.runSpi(unit);
+        // red 는 발견이지 실패가 아니다 — 단언하는 것은 계획된 시나리오가 모두 셀로 기록됐다는 사실이다
+        assertThat(ScenarioClassSupport.runSpi(unit)).isEqualTo(unit.scenarios().size());
     }
 
     @AfterAll

@@ -181,7 +181,7 @@ class HarnessSelfTest {
                     h.close();
                 }
                 RunContext ctx = RunContext.current();
-                ctx.journal().record(new Journal.JournalEntry(ctx.runId(), ctx.harnessSha(), injectorName,
+                ctx.journal().append(new Journal.JournalEntry(ctx.runId(), ctx.harnessSha(), injectorName,
                         "infraOnly-" + engine, "selftest", kind, injectMs, elapsed(r0), va,
                         inj.verifyClean(Dependency.DB), s.ok() ? null : s.errorKind(), "selftest"));
                 assertSymptom(kind, s, baseMs);
@@ -199,7 +199,8 @@ class HarnessSelfTest {
     void unsupportedFaultThrows(String injectorName, FaultKind kind) {
         ChaosStack stack = stack(DbKind.POSTGRES);
         FaultInjector inj = injector(DbKind.POSTGRES, injectorName);
-        assertThatThrownBy(() -> inj.inject(spec(kind))).isInstanceOf(UnsupportedFaultException.class);
+        FaultSpec unsupported = spec(kind);
+        assertThatThrownBy(() -> inj.inject(unsupported)).isInstanceOf(UnsupportedFaultException.class);
         assertThat(inj.verifyClean(Dependency.DB)).isEqualTo(Verification.INACTIVE);
         assertThat(probe(stack, "SELECT '1'").ok()).isTrue();
     }

@@ -49,8 +49,8 @@ class CellStoreTest {
         Path out = dir.resolve("sub/gap-cells.json");
         Path[] seen = new Path[1];
         CellStore s = new CellStore();
-        s.save(out, (stream, cells) -> CellStore.JSON_SERIALIZER.write(stream, cells), p -> seen[0] = p);
-        assertThat(seen[0].getParent()).isEqualTo(out.getParent());
+        s.save(out, CellStore.JSON_SERIALIZER::write, p -> seen[0] = p);
+        assertThat(seen[0]).hasParentRaw(out.getParent());
         assertThat(out).exists();
     }
 }

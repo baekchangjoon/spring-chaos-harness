@@ -25,6 +25,10 @@ public class InstanceFaults {
         this.container = container;
     }
 
+    public static InstanceFaults of(GenericContainer<?> container) {
+        return new InstanceFaults(container);
+    }
+
     /** 프로세스 프리즈(SIGSTOP 상당). {@link #unfreeze()} 로만 회복된다. */
     public void freeze() {
         DockerClientFactory.instance().client()
@@ -97,6 +101,11 @@ public class InstanceFaults {
      * 영원히 살아나지 못한다(거짓 red 의 원인이었다). 그래서 양수 값으로 명시 복원한다.
      */
     public void restoreMemory() {
+        // OOM 으로 이미 멈춘 컨테이너에는 docker update 가 거부된다(실측: "cannot update a stopped container").
+        // 먼저 기동하고 곧바로 상한을 올린다 — JVM 이 96MB 를 넘기기 전에 update 가 끝난다.
+        if (!isRunning()) {
+            DockerClientFactory.instance().client().startContainerCmd(containerId()).exec();
+        }
         DockerClientFactory.instance().client()
                 .updateContainerCmd(containerId())
                 .withMemory(RELAXED_MEMORY_BYTES)
