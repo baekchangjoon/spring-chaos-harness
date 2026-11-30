@@ -102,7 +102,7 @@ class ScenarioRunnerTest {
     }
 
     /** 가짜 환경. baseline 은 200 응답, 시나리오 프로브는 503 응답. */
-    static final class FakeEnv implements ScenarioEnv {
+    static class FakeEnv implements ScenarioEnv {
         final FakeInjector injector;
         HttpProbe.Result baseline = new HttpProbe.Result(200, 5, false, null, 10);
         Deque<Boolean> awaits = new ArrayDeque<>();
@@ -320,5 +320,46 @@ class ScenarioRunnerTest {
         assertThat(cb).extracting(Cell::verdict, Cell::minMet, Cell::idealMet)
                 .isEqualTo(ca.stream().map(c -> org.assertj.core.groups.Tuple.tuple(c.verdict(), c.minMet(), c.idealMet())).toList());
         assertThat(cb).extracting(Cell::evidence).isEqualTo(ca.stream().map(Cell::evidence).toList());
+    }
+
+    @Test
+    @DisplayName("REQ-077: S0 은 주입하지 않고 단위의 주입기·배선으로 셀을 남기며 저널 행이 없다")
+    void s0NoInjection() {
+        FakeInjector inj = new FakeInjector();
+        List<Journal.JournalEntry> rows = new java.util.ArrayList<>();
+        RunContext ctx = RunContext.of("20261130-000000-0000", "sha", rows::add);
+        List<Cell> cells = ScenarioRunner.run(unit(null, ScenarioId.S0), new FakeEnv(inj), ctx);
+        assertThat(inj.injects).isZero();
+        assertThat(rows).isEmpty();
+        assertThat(cells).singleElement().satisfies(c -> {
+            assertThat(c.injector()).isEqualTo("fake");
+            assertThat(c.wiring()).isEqualTo(Wiring.PROXIED);
+            assertThat(c.verdict()).isEqualTo(Verdict.PASS);
+            assertThat(c.evidence()).startsWith("status=503 (10ms");
+        });
+    }
+
+    @Test
+    @DisplayName("REQ-076: S7 은 CALL_ERROR 로 주입하고 15초 프로브로 판정하며, 미지원이면 NS")
+    void s7CallError() {
+        FakeInjector inj = new FakeInjector();
+        List<Integer> timeouts = new java.util.ArrayList<>();
+        FakeEnv env = new FakeEnv(inj) {
+            @Override
+            public HttpProbe.Result probe(String path, int sec) {
+                timeouts.add(sec);
+                return super.probe(path, sec);
+            }
+        };
+        List<Cell> cells = ScenarioRunner.run(unit(null, ScenarioId.S7), env, CTX);
+        assertThat(inj.injects).isEqualTo(1);
+        assertThat(timeouts.get(1)).isEqualTo(15);
+        assertThat(cells.get(0).verdict()).isEqualTo(Verdict.PASS);
+        assertThat(cells.get(0).idealMet()).isTrue();
+
+        FakeInjector none = new FakeInjector();
+        none.supported = EnumSet.complementOf(EnumSet.of(FaultKind.CALL_ERROR));
+        assertThat(ScenarioRunner.run(unit(null, ScenarioId.S7), new FakeEnv(none), CTX).get(0).verdict())
+                .isEqualTo(Verdict.NS);
     }
 }
