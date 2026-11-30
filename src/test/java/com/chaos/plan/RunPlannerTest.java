@@ -1,0 +1,125 @@
+package com.chaos.plan;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.chaos.config.ConfigLoader;
+import com.chaos.config.Domain;
+import com.chaos.config.HarnessConfig;
+import com.chaos.config.Wiring;
+import com.chaos.support.Unit;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+@Unit
+class RunPlannerTest {
+
+    static final Path ROOT = Path.of(System.getProperty("user.dir")).toAbsolutePath();
+
+    static HarnessConfig root() {
+        return ConfigLoader.load(ROOT.resolve("chaos-harness.yaml"), Map.of(), ROOT);
+    }
+
+    static HarnessConfig pub() {
+        return ConfigLoader.load(ROOT.resolve("config/ci-public.yaml"), Map.of(), ROOT);
+    }
+
+    static Set<String> keys(HarnessConfig cfg) {
+        return RunPlanner.cells(cfg).stream().map(PlannedCell::key).collect(Collectors.toSet());
+    }
+
+    @Test
+    @DisplayName("REQ-022: 루트 설정 계획 = 기준선 74키 ∪ 명시 추가 7키(합계 81)")
+    void rootConfigReproducesBaselineScope() throws IOException {
+        Set<String> baseline = new HashSet<>(Files.readAllLines(
+                ROOT.resolve("src/test/resources/report-fixtures/baseline-keys.txt")));
+        assertThat(baseline).hasSize(74);
+        Set<String> extra = Set.of(
+                "toxiproxy|proxied|DB|petclinic|S1b",
+                "docker-pause|proxied|DB|petclinic|S1",
+                "docker-pause|proxied|DB|petclinic|S1b",
+                "docker-pause|proxied|DB|petclinic|S2",
+                "docker-pause|proxied|DB|petclinic|S3",
+                "docker-pause|proxied|DB|petclinic|S5",
+                "docker-pause|direct|DB|petclinic|S1b");
+        Set<String> expected = new HashSet<>(baseline);
+        expected.addAll(extra);
+
+        List<PlannedCell> cells = RunPlanner.cells(root());
+        assertThat(cells).hasSize(81);
+        assertThat(keys(root())).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("REQ-022: SPI 밖 셀(S6, I*)은 주입기 축과 곱해지지 않고 고정 injector/wiring 을 갖는다")
+    void spiOutsideCellsNotMultiplied() {
+        List<PlannedCell> petclinic = RunPlanner.cells(root()).stream()
+                .filter(c -> c.service().equals("petclinic")).toList();
+        assertThat(petclinic).filteredOn(c -> c.scenario() == ScenarioId.S6).singleElement()
+                .satisfies(c -> {
+                    assertThat(c.injector()).isEqualTo("jdbc-side");
+                    assertThat(c.wiring()).isEqualTo(Wiring.DIRECT);
+                });
+        assertThat(petclinic).filteredOn(c -> c.scenario() == ScenarioId.I1).singleElement()
+                .satisfies(c -> {
+                    assertThat(c.injector()).isEqualTo("docker-api");
+                    assertThat(c.wiring()).isEqualTo(Wiring.NA);
+                });
+    }
+
+    @Test
+    @DisplayName("REQ-022: 실행 단위 키는 (대상, 주입기, 배선, 도메인)이고 같은 키는 시나리오 합집합으로 병합된다")
+    void unitsMergeByKey() {
+        List<RunUnit> petclinic = RunPlanner.plan(root()).stream()
+                .filter(u -> u.target().name().equals("petclinic")).toList();
+        assertThat(petclinic).extracting(RunUnit::key).containsExactly(
+                "petclinic|toxiproxy|proxied|DB",
+                "petclinic|docker-api|n/a|INSTANCE",
+                "petclinic|docker-pause|proxied|DB",
+                "petclinic|docker-pause|direct|DB");
+        RunUnit toxiDb = petclinic.get(0);
+        assertThat(toxiDb.scenarios()).containsExactly(
+                ScenarioId.S1, ScenarioId.S2, ScenarioId.S3, ScenarioId.S5, ScenarioId.S4, ScenarioId.S6, ScenarioId.S1b);
+        assertThat(petclinic.get(2).scenarios()).containsExactly(
+                ScenarioId.S1, ScenarioId.S1b, ScenarioId.S2, ScenarioId.S3, ScenarioId.S5);
+    }
+
+    @Test
+    @DisplayName("REQ-023: K1/K2 는 kafkaChain 대상에만 계획되고, 없으면 skip 사유가 남는다")
+    void kafkaChainOnlyForConfiguredTargets() {
+        assertThat(RunPlanner.kafkaChainUnits(root())).singleElement().satisfies(u -> {
+            assertThat(u.target().name()).isEqualTo("analytics");
+            assertThat(u.domain()).isEqualTo(Domain.KAFKA);
+            assertThat(u.scenarios()).containsExactly(ScenarioId.K1, ScenarioId.K2);
+        });
+        assertThat(RunPlanner.plan(root())).allSatisfy(u ->
+                assertThat(u.scenarios()).doesNotContain(ScenarioId.K1, ScenarioId.K2));
+        assertThat(RunPlanner.skipped(root())).isEmpty();
+
+        assertThat(RunPlanner.kafkaChainUnits(pub())).isEmpty();
+        assertThat(keys(pub())).noneMatch(k -> k.endsWith("|K1") || k.endsWith("|K2"));
+        assertThat(RunPlanner.skipped(pub())).containsExactlyInAnyOrder(
+                "kafkaChain 대상 없음으로 K1/K2 생략", "KAFKA 대상 0건", "REDIS 대상 0건");
+    }
+
+    @Test
+    @DisplayName("REQ-022: 공개 설정 계획은 petclinic 17셀이다")
+    void publicConfigPlansSeventeenCells() {
+        assertThat(RunPlanner.cells(pub())).hasSize(17);
+    }
+
+    @Test
+    @DisplayName("REQ-063: 기준선 라벨의 첫 토큰으로 시나리오 ID 를 찾는다")
+    void scenarioIdFromBaselineLabel() {
+        assertThat(ScenarioId.fromLabel("I3 cpu-throttle 5%")).isEqualTo(ScenarioId.I3);
+        assertThat(ScenarioId.fromLabel("S1b down-blackhole")).isEqualTo(ScenarioId.S1b);
+        assertThat(ScenarioId.fromLabel("K2 catch-up-after-outage")).isEqualTo(ScenarioId.K2);
+    }
+}
