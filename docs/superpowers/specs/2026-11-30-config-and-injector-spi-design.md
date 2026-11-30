@@ -1,6 +1,6 @@
 # spring-chaos-harness 1단계: 설정 파일 대상 정의 + 주입기 교체 구조 + 운영 정비 — 설계문서
 
-- 작성일: 2026-11-30 (개정 1: 외부 맥락 없는 빌더 점검 + 3벤더 리뷰 반영. 반영 내역은 부록 A)
+- 작성일: 2026-11-30 (개정 1: 외부 맥락 없는 빌더 점검 + 3벤더 리뷰 반영. 반영 내역은 부록 A / 개정 2: 결함 수정 범위 제거, 사용자 결정)
 - 상태: 설계(brainstorming 산출물). 요구사항명세·구현 이전
 - 브랜치/worktree: `feat/config-injector-spi` / `<workspace>/spring-chaos-harness-wt-injector`
 - 기준 커밋: `f2e996b` (2026-08-10)
@@ -27,7 +27,6 @@
   - 최신 이미지로 `chaosReport`를 재실행한 기록이 없다.
 - 리포트: 74개 셀, red 12(파일은 83줄). 리포트는 대상 하나가 끝날 때마다 파일 전체를 다시 쓰고 표 행만 보존한다. verdict는 `minMet` boolean에서 파생된다.
 - 미완:
-  - 발견 → 수정 → 재검증 루프가 한 번도 돌지 않았다.
   - 하니스 밖 사용처가 없다.
   - 외부인이 README를 따라 할 수 없다.
 - 문서 드리프트: 요구사항 매트릭스가 옛 이름의 테스트 클래스·Gradle 태스크를 참조한다. 현재 이름은 `DbFaultScenarioTest`/`chaosReport`다. `db-chaos-guide.md`도 옛 태스크명을 안내한다. REQ-014~016은 매트릭스에 없다. <!-- doc-drift:ignore -->
@@ -40,13 +39,13 @@
 - G3. 리포트에 **주입기 차원**을 더한다. 결과는 명시적 verdict(`pass`/`red`/`N/S`/`N/A`/`INVALID`)로 남기고, 셀마다 출처(실행 ID·이미지·리비전)를 붙인다. 자동 수집 가능한 사용 특이 사항은 **주입기 저널**로 남긴다.
 - G4. 공개 대상과 인프라 전용 스택만으로 게이트가 돌게 하고, **CI에서 게이트를 실제로 실행**한다.
 - G5. **이미지 노후 감지**를 둔다.
-- G6. **발견 → 수정 → 재검증 루프를 1회 완주**한다. 무대는 공개 petclinic이다.
+- G6. (삭제, 개정 2) 결함 수정과 그 재검증은 이 도구의 일이 아니다. 하니스의 역할은 장애 주입 → 결함 검출 → 도구별 데이터 산출까지다.
 - G7. 최신 이미지로 `chaosReport`를 재실행하고, 2026-08-10 기준선과의 변화를 남긴다.
 - G8. 문서 드리프트를 해소하고 자동 점검을 둔다.
 - G9. 처음 쓰는 사람이 **README만으로 petclinic quickstart를 완주**하는지 맥락 없는 에이전트로 검증한다.
 
 ### 2.2 비목표
-- **tainted 서비스는 수정하지 않는다**(사용자 결정, 2026-11-30).
+- **대상 서비스의 결함을 수정하지 않는다.** tainted와 petclinic 모두 해당한다. 검출된 결함은 다음 도구 비교에서도 검출되는지 확인할 기준으로 그대로 둔다(사용자 결정, 2026-11-30). 타임아웃 설정만 바꾼 "강화본" 대상처럼 결함을 고쳐보는 성격의 대상도 두지 않는다.
 - 2단계 도구 어댑터(ChaosBlade, Chaos Monkey for Spring Boot, Pumba 등), Chaos Toolkit 실행 모드, 도구 비교 문서.
 - tainted 레포 공개 전환(사용자 결정 사항, 하지 않음).
 - 라이브러리 배포. 하니스는 테스트 프로젝트 형태를 유지한다.
@@ -62,7 +61,7 @@
 
 ## 3. 제약
 - JDK 21, Gradle, JUnit 5, Testcontainers 1.21.x. 실행 환경은 Docker Desktop 29.x(macOS)와 GitHub Actions `ubuntu-latest` 양쪽이다.
-- 하니스는 대상 레포를 수정하지 않는다. 예외는 G6에서 코드 변경이 불가피할 때의 petclinic fork 별도 브랜치이며, main은 바꾸지 않는다(5.8).
+- 하니스는 대상 레포를 수정하지 않는다(예외 없음).
 - tainted 레포는 비공개다. CI는 시크릿 `TAINTED_READ_TOKEN`이 있을 때만 다루고, 없으면 건너뛴 사실을 job summary에 명시한다.
 - 테스트 자원 정리 규칙(라벨 `test-run`, 누수 0)을 새 주입기·이미지에도 똑같이 적용한다.
 - Gradle 속성은 `chaos.*`로 통일한다: `-Pchaos.config`, `-Pchaos.targets`, `-Pchaos.strictImages`. 기존 `-Ptags`는 유지한다.
@@ -77,13 +76,6 @@
 
 선택 이유: 의사결정 근거 데이터를 만들려면 "지원/미지원/특이 사항"이 기계적으로 기록되어야 하고(A), 후보 도구를 적은 비용으로 늘리려면 B가 필요하다. LLM 에이전트는 실행에 관여하지 않는다. 명령 실행과 판정은 모두 하니스 코드가 결정적으로 수행한다.
 
-### 4.1 G6 무대 접근안 (작성자 결정)
-| 안 | 내용 | 판단 |
-|---|---|---|
-| (A) env 전용 강화 대상 | 같은 원본 이미지에 Spring 환경변수만 다르게 준 `petclinic-hardened` 대상 | **1차로 채택.** fork 브랜치·두 번째 이미지·두 번째 체크아웃이 필요 없다. 가설 수단(Hikari 타임아웃, JDBC 소켓 타임아웃, 락 대기 타임아웃)이 모두 env로 표현된다. |
-| (B) fork 브랜치 코드 수정 | `chaos-hardening` 브랜치에서 코드 변경(예: DB 예외 → 503 매핑) | (A)만으로 남는 red가 코드 변경을 요구할 때만 쓴다. fork push는 사용자 허가가 필요하다. |
-
-선택 이유: "설정만으로 고칠 수 있는 결함인가, 코드가 필요한 결함인가"를 가르는 것 자체가 사용 경험 데이터로서 가치가 있다. (A)를 먼저 하면 그 경계가 드러난다.
 
 ## 5. 설계
 
@@ -112,8 +104,8 @@ chaos-harness.yaml ─► validateChaosConfig(Gradle, 실패 시 모든 태스�
 **파일 구성**
 | 파일 | 내용 | 쓰임 |
 |---|---|---|
-| `chaos-harness.yaml`(루트) | 7개 대상 전부: tainted 5 + petclinic + petclinic-hardened. runs는 현행 범위를 그대로 재현 | 로컬 전체 실행 |
-| `config/ci-public.yaml` | petclinic, petclinic-hardened | CI 게이트, quickstart |
+| `chaos-harness.yaml`(루트) | 6개 대상 전부: tainted 5 + petclinic. runs는 현행 범위를 그대로 재현 | 로컬 전체 실행 |
+| `config/ci-public.yaml` | petclinic | CI 게이트, quickstart |
 
 **경로 규칙**: 모든 상대경로의 기준은 **하니스 레포 루트**다. 설정 파일 위치와 무관하다.
 
@@ -134,12 +126,11 @@ chaos-harness.yaml ─► validateChaosConfig(Gradle, 실패 시 모든 태스�
 | `version` | 예 | — | `1`이 아니면 오류 |
 | `stack.toxiproxyImage` | 아니오 | `ghcr.io/shopify/toxiproxy:2.11.0` | 배선용 프록시(스택 소유, 5.3) |
 | `targets[].name` | 예 | — | 유일해야 함 |
-| `targets[].image` | 예 | — | 대상 사이에서 이미지 태그 중복은 허용(hardened가 원본 이미지를 공유) |
+| `targets[].image` | 예 | — | |
 | `targets[].port`, `profile`, `health`, `baseline`, `stimulus` | 예 | — | 기존 `ChaosTarget` 필드. `stimulus` = 옛 `dbEndpoint` |
 | `targets[].db.kind` | 예 | — | `mysql` \| `postgres` |
 | `targets[].db.schema` | 예 | — | |
 | `targets[].db.lockTable` | 아니오 | 없음 → S6은 `N/A` | |
-| `targets[].db.urlParams` | 아니오 | 없음 | 서비스용 JDBC URL에 덧붙일 쿼리 파라미터(G6 강화용) |
 | `targets[].env` | 아니오 | `{}` | 추가 env. 옛 `needsDiaryStub`은 `SERVICES_DIARY_URL: http://localhost:1`로 표현 |
 | `targets[].dependencies.kafka` | 아니오 | `false` | |
 | `targets[].dependencies.redis` | 아니오 | 없음 | `{hostEnv, portEnv}` |
@@ -168,12 +159,12 @@ chaos-harness.yaml ─► validateChaosConfig(Gradle, 실패 시 모든 태스�
 **루트 `runs`(현행 범위 재현)**
 ```yaml
 runs:
-  - { targets: [diary, analytics, mindgraph, auth-user, community, petclinic, petclinic-hardened],
+  - { targets: [diary, analytics, mindgraph, auth-user, community, petclinic],
       injectors: [toxiproxy], domains: [DB] }
   - { targets: [diary, analytics, mindgraph, community], injectors: [toxiproxy], domains: [KAFKA] }
   - { targets: [auth-user, mindgraph], injectors: [toxiproxy], domains: [REDIS] }
-  - { targets: [diary, auth-user, petclinic, petclinic-hardened], domains: [INSTANCE] }
-  - { targets: [petclinic, petclinic-hardened], injectors: [toxiproxy, docker-pause], domains: [DB],
+  - { targets: [diary, auth-user, petclinic], domains: [INSTANCE] }
+  - { targets: [petclinic], injectors: [toxiproxy, docker-pause], domains: [DB],
       scenarios: [S1, S1b, S2, S3, S5] }
 ```
 
@@ -301,19 +292,11 @@ public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long>
   - `source.dir`이 없으면 "점검 생략" 로그를 남긴다.
 - 전용 단위·통합 테스트 `ImageFreshnessTest`는 라벨을 조작한 임시 이미지를 만든다. 이 이미지에는 `test-run` 라벨을 붙이고 `@AfterAll`에서 `rmi`로 지운다. 이미지 잔존 0도 확인한다.
 
-### 5.8 발견 → 수정 → 재검증 루프 (G6)
-- **원본**: 대상 `petclinic`. 소스는 `baekchangjoon/spring-petclinic`의 `main`이고, 빌드 시 SHA를 라벨로 고정한다. README의 petclinic 안내도 이 fork로 바꾼다.
-- **강화본(1차, env 전용)**: 대상 `petclinic-hardened`. 원본과 같은 이미지에 다음 설정을 준다(값은 빌더가 실측으로 조정).
-  - `env`: `SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT=2000`, `SPRING_DATASOURCE_HIKARI_VALIDATION_TIMEOUT=1000`, `SPRING_DATASOURCE_HIKARI_CONNECTION_INIT_SQL="SET SESSION innodb_lock_wait_timeout=3"`
-  - `db.urlParams`: `connectTimeout=2000&socketTimeout=5000`
-  - `ChaosStack`은 `SPRING_DATASOURCE_URL`을 직접 조립하므로, 강화본의 URL 파라미터는 `urlParams`로만 줄 수 있다. 앱의 properties 파일로 주면 env가 그 값을 덮어쓴다.
-- **대상 red 4셀**: S1 down hang, S3 reset hang, S4 pool-exhaust, S6 table-lock hang.
-- **합격 판정(E9)**: 원본 red 4셀마다 강화본 셀이 있어야 하고, red→pass가 1셀 이상이어야 한다. 남은 red는 원인을 기록한다. 강화로 생긴 부작용(예: S2에서 정상 요청까지 실패하는 과잉 타임아웃)도 리포트로 드러나야 한다. 이 판정은 `verifyReport` 태스크가 병합 저장소를 읽어 자동으로 검사한다(게이트 밖).
-- **2차(조건부)**: env로 해결되지 않는 red가 코드 변경을 요구하면, fork에 `chaos-hardening` 브랜치를 만들어 수정한다. 이 경우 `petclinic-hardened-code` 대상(`source.dir: ../spring-petclinic-hardened`, `source.ref: chaos-hardening`)을 추가한다. fork에 브랜치를 만들어 push하려면 사용자 허가가 필요하다.
-- 기록: `docs/hardening-loop-petclinic.md`에 가설, 설정, 전후 셀, 남은 red와 원인, 설정으로 해결된 것과 코드가 필요한 것의 경계를 남긴다.
+### 5.8 (삭제, 개정 2)
+결함 수정·재검증 루프는 범위에서 뺐다(2.2 비목표). petclinic의 원본만 대상으로 두며, README의 petclinic 안내는 fork `baekchangjoon/spring-petclinic`의 `main`으로 맞추고 빌드 시 SHA를 라벨로 고정한다.
 
 ### 5.9 리포트 재실행 (G7)
-- 모든 대상을 `buildImages`로 다시 빌드하고(strict 노후 0), 루트 설정으로 `chaosReport`를 실행한다. 렌더링된 리포트의 "기준선 대비 변화" 절로 변화를 남긴다.
+- 모든 대상을 `buildImages`로 다시 빌드하고(strict 노후 0), 루트 설정으로 `chaosReport`를 실행한다. 렌더링된 리포트의 "기준선 대비 변화" 절이 셀마다 `유지(red→red, pass→pass)` / `신규 red` / `해소(red→pass)` / `신규 셀` / `사라진 셀`을 표시한다. 기준선 red가 다시 red로 검출되는지가 이 절에서 드러난다. 대상 코드를 고치지 않았으므로 `해소`가 나오면 하니스나 환경 쪽 변화로 보고 원인을 조사해 기록한다.
 
 ### 5.10 CI (G4)
 - `.github/workflows/gate.yml`
@@ -329,7 +312,7 @@ public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long>
 ### 5.11 문서 드리프트 해소와 자동 점검 (G8)
 - 정정: 요구사항 매트릭스의 테스트·태스크명, REQ-010 수용기준, REQ-014~016 행 추가, 축약 표기(`#{a,b}*`)는 풀어 쓴다. `db-chaos-guide.md`의 태스크명을 고친다. README에는 설정 파일, 주입기, CI, quickstart, fork URL을 반영한다.
 - `DocDriftTest`(태그 `Unit`, 게이트 포함)
-  - 스캔 범위(열거): `README.md`, `docs/db-chaos-guide.md`, `docs/hardening-loop-petclinic.md`, 최신 요구사항명세의 매트릭스 표.
+  - 스캔 범위(열거): `README.md`, `docs/db-chaos-guide.md`, 최신 요구사항명세의 매트릭스 표.
   - 제외: `docs/superpowers/specs/**`, `docs/superpowers/plans/**`(역사 기록), 자동 생성물(`docs/reports/**`, `docs/injector-journal/**`, `docs/resilience-gap-report.md`).
   - 인식 규칙: `./gradlew <task>`, 그리고 `…Test` 접미사 + 선택적 `#method` 형태의 백틱 식별자만 본다.
   - 줄 끝에 `<!-- doc-drift:ignore -->`가 있으면 그 줄은 건너뛴다.
@@ -377,7 +360,7 @@ public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long>
 | E6 | S1b(블랙홀)가 toxiproxy·docker-pause에서 같은 판정식으로 기록된다(같은 장애 의미, 다른 도구) | `chaosReport`(ci-public) 후 `verifyReport` | 자동 | REQ-022 |
 | E7 | 기준선 이관과 병합 저장소 → 렌더링이 왕복에서 정보를 잃지 않는다. 숨긴 셀 수와 verdict별 합계가 정확하다 | `GapReportTest`(기준선 픽스처, write→load 동일성) | 자동 | REQ-023 |
 | E8 | 노후 조건 5종을 감지하고, strict이면 실패한다. 테스트 이미지 잔존은 0이다 | `ImageFreshnessTest` | 자동 | REQ-024 |
-| E9 | 원본 red 4셀 대비 강화본 셀이 존재하고, red→pass가 1셀 이상이며, 남은 red와 부작용이 기록된다 | `chaosReport`(petclinic, petclinic-hardened) + `verifyReport` + `docs/hardening-loop-petclinic.md` | 자동 + 기록 | REQ-025 |
+| E9 | 기준선 대비 변화 절이 셀 단위 분류(유지/신규 red/해소/신규 셀/사라진 셀)를 정확히 생성한다 | `GapReportTest`(기준선·현재 픽스처) + 재실행 리포트 확인 | 자동 | REQ-025 |
 | E10 | 문서가 참조하는 태스크·테스트가 실재한다 | `DocDriftTest` | 자동 | REQ-026 |
 | E11 | (a) 시나리오마다 원복 직후 스택이 살아 있는 동안 `verifyClean`이 통과하고, (b) 스택 종료 후 `test-run` 컨테이너·이미지 잔존이 0이다 | `LeakGateTest` 확장 + CI 누수 단계 | 자동 | REQ-027 |
 | E12 | `customize` 확장점이 동작한다(사이드카 추가·env·컨테이너 ID 전달·정리). `directWiring(DB)` 셀이 생성된다 | `SidecarProbeInjector` self-test + `chaosReport` 셀 확인 | 자동 | REQ-028 |
@@ -426,8 +409,8 @@ public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long>
 | Fable I16 / 빌더 Q5 | 저널이 게이트마다 커밋 파일을 오염 | 반영: 원자료 build/, docs는 chaosReport 요약(5.6) |
 | Fable I17 | `customize`/`directWiring`이 검증되지 않은 확장점 | 반영(안 b): `SidecarProbeInjector`, direct 셀(5.3, E12). Kafka direct는 비목표 |
 | Fable I18 | 프로세스 수명, E11 검증력 부족 | 반영: 강제 종료·리다이렉트·재시도, E11 분할(5.3·6) |
-| Fable I19 / Gemini I6 | env만으로 강화 가능, URL은 env가 덮어씀 | 반영: 4.1 접근안, `db.urlParams`, 2차 fork 조건부(5.8) |
+| Fable I19 / Gemini I6 | env만으로 강화 가능, URL은 env가 덮어씀 | 개정 1에서 반영했다가 개정 2에서 철회: 결함 수정은 이 도구의 일이 아님(사용자 결정). G6·5.8·강화본 대상 삭제 |
 | Fable I20 | 셀 수 표기, 외부 문서 참조, 속성명 혼재 | 반영(1.1·1.2·3) |
-| Fable I21 | E8 이미지 정리, E9 합격식, 자동/수동 구분 | 반영: 6장 표의 자동화 열, `verifyReport`(5.7·5.8) |
+| Fable I21 | E8 이미지 정리, E9 합격식, 자동/수동 구분 | 반영: 6장 표의 자동화 열, `verifyReport`(5.7). E9는 개정 2에서 기준선 비교로 교체 |
 | 빌더 Q1 | 스택 단위와 `customize` 병합 | 반영: (대상 × 주입기)당 스택 1개, SPI 밖 도메인은 대상당 1회(5.3) |
 | GPT-OSS I1~I10 | 클래스·파일이 아직 없다는 지적, 공식 스키마 파일 요구 | 기각: 설계 문서 단계에서 미구현은 결함이 아님. 스키마는 5.2 필드 표와 검증 단계로 충분하고, 별도 JSON Schema 파일은 이중 관리라 두지 않음 |
