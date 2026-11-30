@@ -90,6 +90,15 @@ tasks.register('renderReport', JavaExec) {
     systemProperties chaosSysProps
 }
 
+// 리포트 산출물 엄격 검사(게이트 밖, ignoreFailures 없음). 사용: ./gradlew chaosReport verifyReport
+tasks.register('verifyReport', JavaExec) {
+    dependsOn 'validateChaosConfig'
+    mustRunAfter 'chaosReport', 'renderReport'
+    mainClass = 'com.chaos.report.VerifyReportCli'
+    classpath = sourceSets.test.runtimeClasspath
+    systemProperties chaosSysProps
+}
+
 // 기본 게이트: SelfTest + Precondition + Unit (ChaosScenario red-by-design 제외)
 test {
     dependsOn 'validateChaosConfig'
