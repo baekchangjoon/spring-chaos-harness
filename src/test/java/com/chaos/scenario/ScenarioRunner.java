@@ -1,5 +1,6 @@
 package com.chaos.scenario;
 
+import com.chaos.config.Wiring;
 import com.chaos.injector.FaultHandle;
 import com.chaos.injector.FaultInjector;
 import com.chaos.injector.FaultKind;
@@ -10,6 +11,8 @@ import com.chaos.plan.PlannedCell;
 import com.chaos.plan.RunPlanner;
 import com.chaos.plan.RunUnit;
 import com.chaos.plan.ScenarioId;
+import com.chaos.report.Attempt;
+import com.chaos.report.AttemptAggregation;
 import com.chaos.report.Cell;
 import com.chaos.report.Journal;
 import com.chaos.report.RunContext;
@@ -23,6 +26,7 @@ import java.util.List;
 /**
  * 실행 단위 1개의 시나리오를 순서대로 돌리며 원복·판정 규칙(설계 5.3 규칙표, 5.14-12)을 강제한다.
  * 판정식은 {@link ScenarioJudge} 에 있고 이 클래스는 언제 판정하고 언제 판정하지 않을지만 정한다.
+ * 2단계: 시나리오별 반복(attempts)과 집계(REQ-079~081), prepare 실패 처리(REQ-071).
  */
 public final class ScenarioRunner {
 
@@ -32,16 +36,30 @@ public final class ScenarioRunner {
     private ScenarioRunner() {
     }
 
+    /** gap 저장소 실행(반복 1 셀에 attempts 를 남기지 않는다). */
     public static List<Cell> run(RunUnit unit, ScenarioEnv env, RunContext ctx) {
-        return new Run(unit, env, ctx).run();
+        return run(unit, env, ctx, false);
     }
 
-    /** 리포트 실행의 주입 1건을 저널에 남긴다. SPI 주입을 하는 모든 시나리오 클래스가 이걸 쓴다(REQ-036). */
+    /** @param attemptsAlways 비교 저장소 실행이면 true — 반복 1 셀도 attempts 1개를 남긴다(매트릭스 값의 출처). */
+    public static List<Cell> run(RunUnit unit, ScenarioEnv env, RunContext ctx, boolean attemptsAlways) {
+        return new Run(unit, env, ctx, attemptsAlways).run();
+    }
+
+    /** 리포트 실행의 주입 1건을 저널에 남긴다(1단계 형식, 시도 1·도메인·배선 미기록). */
     public static void recordInjection(RunContext ctx, FaultInjector injector, String target, ScenarioId s,
                                        FaultKind kind, long injectMs, long recoverMs, Verification va,
                                        Verification vc, String error) {
+        recordInjection(ctx, injector, target, s, kind, injectMs, recoverMs, va, vc, error, null, null, 1);
+    }
+
+    /** 리포트 실행의 주입 1건(REQ-036·081). 셀 키(도메인·배선)와 시도 번호로 셀과 대응한다. */
+    public static void recordInjection(RunContext ctx, FaultInjector injector, String target, ScenarioId s,
+                                       FaultKind kind, long injectMs, long recoverMs, Verification va,
+                                       Verification vc, String error, Dependency dep, Wiring wiring, int attempt) {
         ctx.journal().append(new Journal.JournalEntry(ctx.runId(), ctx.harnessSha(), injector.name(), target,
-                s.id(), kind, injectMs, recoverMs, va, vc, error, "report"));
+                s.id(), kind, injectMs, recoverMs, va, vc, error, "report", dep == null ? null : dep.name(),
+                wiring == null ? null : wiring.display(), attempt, injector.verifyMode().yaml(), null));
     }
 
     /** 계획 규칙(SPI 밖 시나리오의 고정 injector/wiring)을 따르는 셀 1개. 다른 시나리오 클래스도 이걸로 만든다. */
@@ -56,16 +74,25 @@ public final class ScenarioRunner {
         final RunUnit unit;
         final ScenarioEnv env;
         final RunContext ctx;
+        final boolean attemptsAlways;
         final String stim;
         final Dependency dep;
         final List<Cell> cells = new ArrayList<>();
         HttpProbe.Result baseline;
         String abort; // null 이 아니면 남은 시나리오는 INVALID(abort)
 
-        Run(RunUnit unit, ScenarioEnv env, RunContext ctx) {
+        // 시도 수집: 측정 중인 시나리오의 시도 결과와 관측(프로브)을 모은다
+        List<Attempt> attempts;
+        int attemptNo;
+        HttpProbe.Result lastProbe;
+        HttpProbe.PoolResult lastPool;
+        Boolean lastRecovered;
+
+        Run(RunUnit unit, ScenarioEnv env, RunContext ctx, boolean attemptsAlways) {
             this.unit = unit;
             this.env = env;
             this.ctx = ctx;
+            this.attemptsAlways = attemptsAlways;
             this.stim = unit.target().stimulus();
             this.dep = unit.domain().viaSpi() ? unit.domain().dependency() : null;
         }
@@ -81,7 +108,10 @@ public final class ScenarioRunner {
                 } else if (s == ScenarioId.S6) {
                     runS6();
                 } else if (s == ScenarioId.S0) {
-                    addJudged(ScenarioId.S0, ScenarioJudge.s0(env.probe(stim, 15)), "");
+                    measured(s, () -> {
+                        lastProbe = env.probe(stim, 15);
+                        addJudged(s, ScenarioJudge.s0(lastProbe), "");
+                    });
                 } else {
                     runSpi(s);
                 }
@@ -122,6 +152,46 @@ public final class ScenarioRunner {
                 add(s, Verdict.NS, false, false, "N/S: " + inj.name() + " 은(는) " + kind + " 미지원");
                 return;
             }
+            var prepareFailure = inj.prepareFailure();
+            if (prepareFailure.isPresent()) {
+                add(s, Verdict.INVALID, false, false, "INVALID(준비 실패: " + prepareFailure.get() + ")");
+                return;
+            }
+            measured(s, () -> runSpiOnce(s, kind));
+        }
+
+        /**
+         * 시나리오 s 를 반복 수만큼 측정하고 셀 1개로 집계한다. 시도 중 abort 가 나면 남은 시도는 돌리지 않는다.
+         * 반복 1 이고 attemptsAlways 가 아니면 1단계와 같은 셀(attempts 없음)을 남긴다.
+         */
+        private void measured(ScenarioId s, Runnable once) {
+            int n = unit.repeatOf(s);
+            attempts = new ArrayList<>();
+            for (attemptNo = 1; attemptNo <= n; attemptNo++) {
+                lastProbe = null;
+                lastPool = null;
+                lastRecovered = null;
+                once.run();
+                if (abort != null) {
+                    break;
+                }
+            }
+            List<Attempt> done = attempts;
+            attempts = null;
+            Attempt rep = done.get(AttemptAggregation.representative(done));
+            Verdict v = AttemptAggregation.aggregate(done);
+            boolean withAttempts = attemptsAlways || n > 1;
+            Cell c = cell(unit, s, v, rep.minMet(), rep.idealMet(), rep.evidence(), env.imageId(), env.sourceRev(), ctx);
+            if (withAttempts) {
+                c = new Cell(c.runId(), c.injector(), c.wiring(), c.domain(), c.service(), c.scenario(), c.label(),
+                        c.verdict(), c.minMet(), c.idealMet(), c.evidence(), c.imageId(), c.sourceRev(),
+                        c.harnessSha(), c.timestamp(), List.copyOf(done), AttemptAggregation.flaky(done));
+            }
+            cells.add(c);
+        }
+
+        private void runSpiOnce(ScenarioId s, FaultKind kind) {
+            FaultInjector inj = env.injector();
             long t0 = System.nanoTime();
             FaultHandle h;
             try {
@@ -165,16 +235,17 @@ public final class ScenarioRunner {
             boolean restored = true;
             long r0;
             switch (s) {
-                case S1, S1b -> j = ScenarioJudge.s1(env.probe(stim, 15), baseline);
-                case S7 -> j = ScenarioJudge.s7(env.probe(stim, 15), baseline);
-                case S2 -> j = ScenarioJudge.s2(env.probe(stim, 40), baseline);
-                case S3 -> j = ScenarioJudge.s3(env.probe(stim, 15), baseline);
-                case S4 -> j = ScenarioJudge.s4(env.concurrent(stim, 15, 30));
+                case S1, S1b -> j = ScenarioJudge.s1(lastProbe = env.probe(stim, 15), baseline);
+                case S7 -> j = ScenarioJudge.s7(lastProbe = env.probe(stim, 15), baseline);
+                case S2 -> j = ScenarioJudge.s2(lastProbe = env.probe(stim, 40), baseline);
+                case S3 -> j = ScenarioJudge.s3(lastProbe = env.probe(stim, 15), baseline);
+                case S4 -> j = ScenarioJudge.s4(lastPool = env.concurrent(stim, 15, 30));
                 case S5 -> {
                     env.probe(stim, 10); // degraded 상태 통과
                     r0 = System.nanoTime();
                     restored = h.closeQuietly();
                     recovered = restored && env.awaitBaseline(stim, baseline.status(), 30);
+                    lastRecovered = recovered;
                     j = ScenarioJudge.s5(recovered, baseline.status());
                     finish(s, kind, j, mark, injectMs, ms(r0), va, restored, recovered);
                     return;
@@ -262,13 +333,36 @@ public final class ScenarioRunner {
             add(s, j.minMet() ? Verdict.PASS : Verdict.RED, j.minMet(), j.idealMet(), j.evidence() + suffix);
         }
 
+        /** 측정 중이면 시도로 모으고, 아니면 셀을 바로 남긴다. */
         private void add(ScenarioId s, Verdict v, boolean min, boolean ideal, String evidence) {
+            if (attempts != null) {
+                attempts.add(attempt(s, v, min, ideal, evidence));
+                return;
+            }
             cells.add(cell(unit, s, v, min, ideal, evidence, env.imageId(), env.sourceRev(), ctx));
+        }
+
+        private Attempt attempt(ScenarioId s, Verdict v, boolean min, boolean ideal, String evidence) {
+            if (lastPool != null) {
+                return Attempt.pool(v, min, ideal, lastPool.responded(), lastPool.total(), lastPool.maxMs(),
+                        AttemptAggregation.boundary(s, lastPool.maxMs(), true), evidence);
+            }
+            if (lastRecovered != null) {
+                return Attempt.recovery(v, min, ideal, lastRecovered, evidence);
+            }
+            if (lastProbe != null) {
+                String status = lastProbe.timedOut() ? "TIMEOUT"
+                        : lastProbe.connectionRefused() ? "CONN_ERROR" : String.valueOf(lastProbe.status());
+                return Attempt.http(v, min, ideal, status, lastProbe.ms(),
+                        AttemptAggregation.boundary(s, lastProbe.ms(), lastProbe.responded()), evidence);
+            }
+            return new Attempt(v, min, ideal, "-", null, null, null, null, null, false, evidence);
         }
 
         private void journal(ScenarioId s, FaultKind kind, long injectMs, long recoverMs, Verification va,
                              Verification vc, String error) {
-            recordInjection(ctx, env.injector(), unit.target().name(), s, kind, injectMs, recoverMs, va, vc, error);
+            recordInjection(ctx, env.injector(), unit.target().name(), s, kind, injectMs, recoverMs, va, vc, error,
+                    dep, unit.wiring(), attempts == null ? 1 : attemptNo);
         }
 
         private static long ms(long t0) {

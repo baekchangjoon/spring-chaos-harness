@@ -53,4 +53,14 @@ class CellStoreTest {
         assertThat(seen[0]).hasParentRaw(out.getParent());
         assertThat(out).exists();
     }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("REQ-079: 커밋된 gap 저장소를 load→save 해도 바이트가 같다(attempts·flaky 키 없음)")
+    void gapStoreJsonUnchanged(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) throws java.io.IOException {
+        java.nio.file.Path src = java.nio.file.Path.of(System.getProperty("user.dir")).resolve("docs/reports/gap-cells.json");
+        java.nio.file.Path out = tmp.resolve("g.json");
+        CellStore.load(src).save(out);
+        org.assertj.core.api.Assertions.assertThat(java.nio.file.Files.readString(out))
+                .isEqualTo(java.nio.file.Files.readString(src)).doesNotContain("\"attempts\"").doesNotContain("\"flaky\"");
+    }
 }

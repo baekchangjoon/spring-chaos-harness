@@ -130,7 +130,7 @@ class KafkaChainScenarioTest {
             recoverMs = (System.nanoTime() - r0) / 1_000_000;
             ScenarioRunner.recordInjection(ctx, inj, unit.target().name(), ScenarioId.K2, FaultKind.DOWN_REFUSE,
                     injectMs, recoverMs, va, restored ? inj.verifyClean(Dependency.KAFKA) : Verification.ACTIVE,
-                    restored ? null : "restore failed");
+                    restored ? null : "restore failed", Dependency.KAFKA, unit.wiring(), 1);
         }
         if (va == Verification.INACTIVE) {
             out.add(ScenarioRunner.cell(unit, ScenarioId.K2, Verdict.INVALID, false, false,

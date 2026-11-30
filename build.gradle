@@ -129,7 +129,7 @@ def gateExpectedClasses = [
     'com.chaos.docs.DocDriftTest', 'com.chaos.image.ImageBuilderTest',
     'com.chaos.injector.ToxiproxyInjectorTest', 'com.chaos.selftest.SelfTestEnumerationTest',
     'com.chaos.support.VariantImagesTest', 'com.chaos.support.StackVarsTest', 'com.chaos.support.ServiceEnvTest',
-    'com.chaos.support.HelperSweepSelfTest', 'com.chaos.image.StrictImageGateTest', 'com.chaos.support.ChaosStackEnvTest',
+    'com.chaos.support.HelperSweepSelfTest', 'com.chaos.image.StrictImageGateTest', 'com.chaos.support.ChaosStackEnvTest', 'com.chaos.report.AttemptAggregationTest',
 ]
 tasks.register('verifyGateCoverage') {
     doLast {

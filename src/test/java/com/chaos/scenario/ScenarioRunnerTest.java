@@ -362,4 +362,92 @@ class ScenarioRunnerTest {
         assertThat(ScenarioRunner.run(unit(null, ScenarioId.S7), new FakeEnv(none), CTX).get(0).verdict())
                 .isEqualTo(Verdict.NS);
     }
+
+    // ------------------------------------------------------------ 2단계 반복(REQ-079~081, 071)
+
+    static RunUnit repeated(ScenarioId s, int n) {
+        return new RunUnit(target(null), "fake", Wiring.PROXIED, Domain.DB, List.of(s), Map.of(s, n));
+    }
+
+    @Test
+    @DisplayName("REQ-081: 반복 3회면 시도마다 저널 행 1개(attempt·domain·wiring·verifyMode)와 attempts 3개")
+    void repeatWritesOneRowPerAttempt() {
+        FakeInjector inj = new FakeInjector();
+        List<Journal.JournalEntry> rows = new java.util.ArrayList<>();
+        RunContext ctx = RunContext.of("20261130-000000-0000", "sha", rows::add);
+        List<Cell> cells = ScenarioRunner.run(repeated(ScenarioId.S2, 3), new FakeEnv(inj), ctx, true);
+        assertThat(rows).extracting(Journal.JournalEntry::attempt).containsExactly(1, 2, 3);
+        assertThat(rows).allSatisfy(r -> {
+            assertThat(r.domain()).isEqualTo("DB");
+            assertThat(r.wiring()).isEqualTo("proxied");
+            assertThat(r.verifyMode()).isEqualTo("independent");
+        });
+        assertThat(cells).singleElement().satisfies(c -> {
+            assertThat(c.attempts()).hasSize(3);
+            assertThat(c.attempts().get(0).status()).isEqualTo("503");
+            assertThat(c.flaky()).isFalse();
+        });
+    }
+
+    @Test
+    @DisplayName("REQ-079: 2번째 시도에서 원복 실패면 남은 시도를 돌리지 않고 이후 시나리오는 INVALID")
+    void abortStopsRemainingAttempts() {
+        FakeInjector inj = new FakeInjector();
+        inj.failCloseOn = 2;
+        List<Cell> cells = ScenarioRunner.run(new RunUnit(target(null), "fake", Wiring.PROXIED, Domain.DB,
+                List.of(ScenarioId.S2, ScenarioId.S3), Map.of(ScenarioId.S2, 3)), new FakeEnv(inj), CTX, true);
+        assertThat(cells.get(0).attempts()).hasSize(2);
+        assertThat(cells.get(1).verdict()).isEqualTo(Verdict.INVALID);
+        assertThat(cells.get(1).evidence()).contains("선행 원복 실패");
+    }
+
+    @Test
+    @DisplayName("REQ-071: prepare 실패면 SPI 셀은 INVALID(준비 실패)이고 inject 하지 않으며 S0 은 측정된다")
+    void prepareFailureInvalidatesSpiCells() {
+        FakeInjector inj = new FakeInjector() {
+            @Override
+            public java.util.Optional<String> prepareFailure() {
+                return java.util.Optional.of("prepare exit 3");
+            }
+        };
+        List<Cell> cells = ScenarioRunner.run(unit(null, ScenarioId.S0, ScenarioId.S1, ScenarioId.S2),
+                new FakeEnv(inj), CTX);
+        assertThat(inj.injects).isZero();
+        assertThat(cells.get(0).verdict()).isEqualTo(Verdict.PASS);
+        assertThat(cells.subList(1, 3)).allSatisfy(c -> {
+            assertThat(c.verdict()).isEqualTo(Verdict.INVALID);
+            assertThat(c.evidence()).contains("준비 실패").contains("prepare exit 3");
+        });
+    }
+
+    @Test
+    @DisplayName("REQ-079: 반복 설정이 걸린 NS 시나리오는 attempts 없이 NS 1개, 저널 0행")
+    void nsSkipsAttempts() {
+        FakeInjector inj = new FakeInjector();
+        inj.supported = EnumSet.of(FaultKind.LATENCY);
+        List<Journal.JournalEntry> rows = new java.util.ArrayList<>();
+        RunContext ctx = RunContext.of("20261130-000000-0000", "sha", rows::add);
+        List<Cell> cells = ScenarioRunner.run(repeated(ScenarioId.S1b, 3), new FakeEnv(inj), ctx, true);
+        assertThat(cells).singleElement().satisfies(c -> {
+            assertThat(c.verdict()).isEqualTo(Verdict.NS);
+            assertThat(c.attempts()).isNull();
+        });
+        assertThat(inj.injects).isZero();
+        assertThat(rows).isEmpty();
+    }
+
+    @Test
+    @DisplayName("REQ-079: 비교 저장소면 반복 1 셀(S0 포함)도 attempts 1개, gap 저장소면 attempts 없음")
+    void attemptsAlwaysForCompareStore() {
+        List<Cell> compare = ScenarioRunner.run(unit(null, ScenarioId.S0, ScenarioId.S1), new FakeEnv(new FakeInjector()),
+                CTX, true);
+        assertThat(compare).allSatisfy(c -> assertThat(c.attempts()).hasSize(1));
+        assertThat(compare.get(0).attempts().get(0).elapsedMs()).isEqualTo(10L);
+        List<Cell> gap = ScenarioRunner.run(unit(null, ScenarioId.S0, ScenarioId.S1), new FakeEnv(new FakeInjector()),
+                CTX, false);
+        assertThat(gap).allSatisfy(c -> {
+            assertThat(c.attempts()).isNull();
+            assertThat(c.flaky()).isNull();
+        });
+    }
 }
