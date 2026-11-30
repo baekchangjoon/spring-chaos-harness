@@ -79,6 +79,12 @@ public final class CellStore {
         Path dir = file.toAbsolutePath().getParent();
         Files.createDirectories(dir);
         Path tmp = Files.createTempFile(dir, "." + file.getFileName(), ".tmp");
+        try {
+            // createTempFile 은 0600 — 커밋 파일의 모드가 바뀌지 않게 rw-r--r-- 로 둔다
+            Files.setPosixFilePermissions(tmp, java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
+        } catch (UnsupportedOperationException ignored) {
+            // POSIX 가 아닌 파일시스템
+        }
         tempObserver.accept(tmp);
         try {
             try (OutputStream out = Files.newOutputStream(tmp)) {

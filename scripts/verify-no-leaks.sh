@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # 스위트 종료 후 누수 검증 게이트(REQ-049). build/chaos/run-ids.txt 의 실행 ID 마다
 # test-run=<id> 라벨이 붙은 컨테이너·네트워크·이미지가 0 인지 확인한다. 이 테스트가 만든 것만 본다.
-#   --all-labels : 전용 러너(CI)에서 키 단독 필터(label=test-run)도 0 인지 추가 확인
+#   --all-labels  : 전용 러너(CI)에서 키 단독 필터(label=test-run)도 0 인지 추가 확인
+#   --allow-empty : run-ids.txt 가 없어도 통과(스택을 띄우지 않은 빌드). 기본은 실패 — 공허한 통과를 막는다
 set -euo pipefail
 
 HARNESS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,10 +33,15 @@ if [[ -f "$IDS_FILE" ]]; then
     check "label=test-run=$id"
   done < "$IDS_FILE"
 else
-  echo "run-ids.txt 없음 — 이번 빌드에서 스택을 띄우지 않았다"
+  if [[ " $* " == *" --allow-empty "* ]]; then
+    echo "run-ids.txt 없음 — 이번 빌드에서 스택을 띄우지 않았다(--allow-empty)"
+  else
+    echo "run-ids.txt 없음 — 점검할 실행 ID 가 없다. 테스트를 먼저 실행하거나 --allow-empty 를 쓴다" >&2
+    exit 1
+  fi
 fi
 
-if [[ "${1:-}" == "--all-labels" ]]; then
+if [[ " $* " == *" --all-labels "* ]]; then
   check "label=test-run"
 fi
 

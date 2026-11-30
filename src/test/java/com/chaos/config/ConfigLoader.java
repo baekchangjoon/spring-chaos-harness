@@ -178,7 +178,7 @@ public final class ConfigLoader {
             JsonNode k = obj(n.get("kafkaChain"), kp);
             keys(k, kp, "topic", "payloadTemplate", "resultPath", "jsonPath");
             String tpl = reqText(k, kp, "payloadTemplate");
-            for (String t : Substitution.tokens(tpl)) {
+            for (String t : tokens(tpl, kp + ".payloadTemplate")) {
                 if (!t.startsWith("chaos.") || !Substitution.PAYLOAD_VARS.contains(t.substring(6))) {
                     throw err(kp + ".payloadTemplate", "payloadTemplate 에서 허용되지 않은 변수 ${" + t + "}");
                 }
@@ -262,7 +262,7 @@ public final class ConfigLoader {
         List<String> out = new ArrayList<>();
         for (int i = 0; i < a.size(); i++) {
             String s = text(a.get(i), p + "[" + i + "]");
-            for (String t : Substitution.tokens(s)) {
+            for (String t : tokens(s, p + "[" + i + "]")) {
                 if (t.startsWith("env:")) {
                     throw err(p + "[" + i + "]", "argv 는 ${env:…} 치환이 허용되지 않은 필드다");
                 }
@@ -319,6 +319,14 @@ public final class ConfigLoader {
         if (cfg.version() != 1) {
             throw err("version", "지원하는 버전은 1 이다: " + cfg.version());
         }
+        // 설정의 모든 주입기는 하니스 self-test(서비스 없는 infraOnly 스택)를 돈다(REQ-020)
+        cfg.injectors().forEach((name, ic) -> {
+            try {
+                validateForInfraOnly(name, ic);
+            } catch (ConfigException e) {
+                throw err(e.yamlPath(), "infraOnly 스택에는 서비스가 없어 ${chaos.service.container} 를 쓸 수 없다");
+            }
+        });
         Set<String> names = new HashSet<>();
         for (int i = 0; i < cfg.targets().size(); i++) {
             TargetConfig t = cfg.targets().get(i);
@@ -382,6 +390,14 @@ public final class ConfigLoader {
 
     private ConfigException err(String path, String msg) {
         return new ConfigException(file, path, msg);
+    }
+
+    private List<String> tokens(String s, String path) {
+        try {
+            return Substitution.tokens(s);
+        } catch (IllegalArgumentException e) {
+            throw err(path, e.getMessage());
+        }
     }
 
     private String envSubst(String s, String path) {

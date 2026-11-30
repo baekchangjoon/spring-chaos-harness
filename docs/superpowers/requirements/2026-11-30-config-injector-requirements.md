@@ -2,6 +2,7 @@
 
 > 출처(design spec): [docs/superpowers/specs/2026-11-30-config-and-injector-spi-design.md](../specs/2026-11-30-config-and-injector-spi-design.md) (2026-11-30 승인, 개정 3)
 > 개정 1(2026-11-30): 3벤더 리뷰 반영. 반영 내역은 부록 A.
+> 개정 2(2026-11-30): 구현·마무리 리뷰 결과 역전파(REQ-028 근거 형식, REQ-052 트리거, REQ-061 INVALID 사유).
 > 선행 명세: [2026-07-20 요구사항명세](2026-07-20-spring-chaos-harness-requirements.md) (REQ-001~016). 이 문서는 **REQ-017부터** 정의한다. ID는 재사용하지 않는다.
 > 완료 정의(DoD): 커버리지 대상 요구사항(Must + 미연기 Should) 전부가 1개 이상의 통과 수용 테스트를 갖는다. 개정된 기존 REQ(아래 "기존 REQ 개정")도 green이어야 한다.
 
@@ -139,7 +140,7 @@
 - 설명: 같은 시나리오의 minMet/idealMet 판정은 주입기와 무관한 단일 코드 경로로 계산된다.
 - 수용기준:
   - Given 같은 `HttpProbe.Result`를 내는 두 테스트 주입기, When 같은 시나리오를 실행, Then 두 셀의 verdict·minMet·idealMet이 같다.
-  - And 리포트 실행에서 petclinic S1b의 toxiproxy 셀과 docker-pause 셀의 근거가 모두 `HttpProbe.Result.evidence` 출력 패턴 중 하나와 일치한다: 응답형 `status=\d+ \(\d+ms, \d+B\)…` 또는 무응답형 `무한 hang…`. 접미 표식 `(주입 미검증)`은 허용한다(`verifyReport`가 검사).
+  - And 리포트 실행에서 petclinic S1b의 toxiproxy 셀과 docker-pause 셀의 근거가 모두 `HttpProbe.Result.evidence` 출력 패턴 중 하나와 일치한다: 응답형 `status=\d+ \(\d+ms, \d+B\)…`, 무응답형 `무한 hang…`, 연결 실패형 `연결 실패[…]`. 접미 표식 `(주입 미검증)`은 허용한다(`verifyReport`가 검사).
 - 검증 레벨: unit(`ScenarioJudgeTest`) + E2E(`verifyReport`)
 
 ### REQ-029 — 주입기가 스택 구성에 기여할 수 있다(`customize`/`onStackStarted`)
@@ -343,7 +344,7 @@
 ### REQ-052 — 리포트 실행 CI job은 수동이며 산출물을 artifact로 남긴다
 - 유형: Functional / 우선순위: Should
 - 수용기준:
-  - Given `workflow_dispatch`로 chaosReport job 실행, When 끝남, Then `build/chaos/**`와 렌더링된 리포트가 artifact로 업로드된다.
+  - Given `workflow_dispatch` 또는 PR 라벨 `run-report`로 chaosReport job 실행, When 끝남, Then `build/chaos/**`와 렌더링된 리포트가 artifact로 업로드된다. (`workflow_dispatch`는 워크플로가 기본 브랜치에 있어야 동작하므로 병합 전 증거는 라벨 run이다.)
 - 검증 레벨: E2E(CI 실행 기록)
 
 ### REQ-053 — SonarQube 워크플로가 JDK 21을 쓴다
@@ -416,6 +417,7 @@
 - 설명: 옛 동작(Assumption skip)은 병합 저장소에 과거 셀이 현재 결과처럼 남게 만든다. 그래서 대체한다.
 - 수용기준:
   - Given baseline 프로브가 응답하지 않는 테스트 대상, When 실행 단위 실행, Then 그 단위에 계획된 모든 셀이 `INVALID(baseline 실패)`로 기록된다.
+  - Given 스택 기동 실패 또는 시나리오 본문 예외, When 실행, Then 기록되지 않은 계획 셀이 `INVALID(스택 기동 실패|시나리오 실행 오류: …)`로 남고(이미 측정한 셀은 유지) 리포트에서 사라지지 않는다. 사유 목록은 설계 5.14-18.
 - 검증 레벨: unit(`ScenarioRunnerTest#baselineFailureRecordsInvalid`)
 
 ### REQ-062 — 공개 대상 서비스 스택에서 DB 장애가 프록시를 거쳐 서비스에 도달함을 실증한다
@@ -467,7 +469,7 @@
 | REQ-025 | command DOWN_BLACKHOLE | `HarnessSelfTest#faultSymptoms[docker-pause]` | E2E | 🟢 green |
 | REQ-026 | 미지원 → 예외 | `HarnessSelfTest#unsupportedFaultThrows` | E2E | 🟢 green |
 | REQ-027 | 거부/블랙홀 분리 | `ReportVerifierTest#s1AndS1bDistinct` + `verifyReport` 실행 | E2E | 🟢 green |
-| REQ-028 | 판정식 주입기 무관 | `ScenarioJudgeTest#sameProbeSameVerdictAcrossInjectors`, `ReportVerifierTest#evidenceFormatMatches` | unit+E2E | 🟢 green |
+| REQ-028 | 판정식 주입기 무관 | `ScenarioRunnerTest#sameObservationSameVerdictAcrossInjectors`, `ScenarioJudgeTest#sameProbeSameVerdictAcrossInjectors`, `ReportVerifierTest#evidenceFormatMatches` | unit+E2E | 🟢 green |
 | REQ-029 | customize 확장점 | `InjectorExtensionSelfTest#sidecarCustomization` | E2E | 🟢 green |
 | REQ-030 | direct 배선 | `InjectorExtensionSelfTest#directWiringDb`, `ReportVerifierTest#directCellExists` | E2E | 🟢 green |
 | REQ-031 | command 프로세스 관리 | `CommandInjectorTest#timeoutKillsDescendants`, `CommandInjectorTest#noShellInterpretation`, `CommandInjectorTest#recoverRetriedOnce`, `CommandInjectorTest#largeOutputNoDeadlock` | unit | 🟢 green |
@@ -500,7 +502,7 @@
 | REQ-058 | 신뢰 경계 명시 | `DocDriftTest#readmeStatesTrustBoundary` | unit | 🟢 green |
 | REQ-059 | verifyReport 엄격 검사 | `ReportVerifierTest#detectsEachViolation`, `ReportVerifierTest#failsWhenNoArtifacts` + `verifyReport` 실행 | unit+E2E | 🟢 green |
 | REQ-060 | 0건 도메인 skip | `ReportVerifierTest#emptyDomainsSkippedRecorded` + 공개 설정 리포트 실행 | E2E | 🟢 green |
-| REQ-061 | baseline 실패 INVALID | `ScenarioRunnerTest#baselineFailureRecordsInvalid` | unit | 🟢 green |
+| REQ-061 | baseline 실패·실행 오류 INVALID | `ScenarioRunnerTest#baselineFailureRecordsInvalid`, `ScenarioClassSupportTest#unrecordedScenariosBecomeInvalid`, `ScenarioRunnerTest#exceptionAfterInjectStillRestores` | unit | 🟢 green |
 | REQ-062 | 서비스 경유 실증 | `ServicePreconditionTest#dbFaultReachesServiceThroughProxy` | E2E | 🟢 green |
 | REQ-063 | 시나리오 ID 키 | `GapReportTest#keyUsesScenarioId` | unit | 🟢 green |
 | REQ-064 | 시크릿 있음 경로 | `gate.yml` 실행 기록 | E2E | 🔵 deferred(사용자 결정 2026-11-30) |

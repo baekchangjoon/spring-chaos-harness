@@ -49,9 +49,10 @@ class ScenarioRunnerTest {
     }
 
     /** 설정 가능한 가짜 주입기. */
-    static final class FakeInjector implements FaultInjector {
+    static class FakeInjector implements FaultInjector {
         Set<FaultKind> supported = EnumSet.allOf(FaultKind.class);
         Verification active = Verification.ACTIVE;
+        boolean throwOnVerifyActive;
         Verification clean = Verification.INACTIVE;
         int failCloseOn = -1; // n 번째 close 에서 실패(1부터)
         int injects;
@@ -78,6 +79,9 @@ class ScenarioRunnerTest {
             return new FaultHandle() {
                 @Override
                 public Verification verifyActive() {
+                    if (throwOnVerifyActive) {
+                        throw new IllegalStateException("verify boom");
+                    }
                     return active;
                 }
 
@@ -286,5 +290,35 @@ class ScenarioRunnerTest {
             assertThat(e.scenarioId()).isEqualTo("K2");
             assertThat(e.source()).isEqualTo("report");
         });
+    }
+
+    @Test
+    @DisplayName("REQ-035: 주입 성공 뒤 확인 단계에서 예외가 나도 핸들을 원복하고 INVALID 로 남긴 뒤 중단한다")
+    void exceptionAfterInjectStillRestores() {
+        FakeInjector inj = new FakeInjector();
+        inj.throwOnVerifyActive = true;
+        FakeEnv env = new FakeEnv(inj);
+        List<Cell> cells = run(unit(null, ScenarioId.S1, ScenarioId.S2), env);
+        assertThat(inj.closes).as("핸들 원복").isEqualTo(1);
+        assertThat(cells).extracting(Cell::verdict).containsExactly(Verdict.INVALID, Verdict.INVALID);
+        assertThat(cells.get(0).evidence()).contains("verify boom");
+        assertThat(env.discarded).isTrue();
+    }
+
+    @Test
+    @DisplayName("REQ-028: 같은 관측을 내는 두 주입기로 같은 단위를 돌리면 셀 판정(verdict·minMet·idealMet)이 같다")
+    void sameObservationSameVerdictAcrossInjectors() {
+        FakeInjector a = new FakeInjector();
+        FakeInjector b = new FakeInjector() {
+            @Override
+            public String name() {
+                return "other";
+            }
+        };
+        List<Cell> ca = run(unit(null, ScenarioId.S1, ScenarioId.S2, ScenarioId.S3, ScenarioId.S4, ScenarioId.S5), new FakeEnv(a));
+        List<Cell> cb = run(unit(null, ScenarioId.S1, ScenarioId.S2, ScenarioId.S3, ScenarioId.S4, ScenarioId.S5), new FakeEnv(b));
+        assertThat(cb).extracting(Cell::verdict, Cell::minMet, Cell::idealMet)
+                .isEqualTo(ca.stream().map(c -> org.assertj.core.groups.Tuple.tuple(c.verdict(), c.minMet(), c.idealMet())).toList());
+        assertThat(cb).extracting(Cell::evidence).isEqualTo(ca.stream().map(Cell::evidence).toList());
     }
 }

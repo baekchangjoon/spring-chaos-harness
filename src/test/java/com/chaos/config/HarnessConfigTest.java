@@ -215,13 +215,20 @@ class HarnessConfigTest {
     }
 
     @Test
-    @DisplayName("REQ-020: infraOnly self-test 에서 service.* 변수를 쓰는 주입기는 거부된다")
+    @DisplayName("REQ-020: 설정 주입기는 infraOnly self-test 를 돌므로 service.* 변수를 쓰면 로드 시 거부된다")
     void infraOnlyServiceVarRejected() throws IOException {
-        HarnessConfig cfg = load(withInjector(DOCKER_PAUSE.replace(
+        ConfigException e = fail(withInjector(DOCKER_PAUSE.replace(
                 "[docker, pause, \"${chaos.dep.container}\"]", "[docker, pause, \"${chaos.service.container}\"]")));
-        assertThatThrownBy(() -> ConfigLoader.validateForInfraOnly("docker-pause", cfg.injectors().get("docker-pause")))
-                .isInstanceOf(ConfigException.class).hasMessageContaining("service.container");
-        ConfigLoader.validateForInfraOnly("toxiproxy", cfg.injectors().get("toxiproxy"));
+        assertThat(e.getMessage()).contains("service.container");
+        assertThat(e.yamlPath()).isEqualTo("injectors.docker-pause.faults.DOWN_BLACKHOLE");
+    }
+
+    @Test
+    @DisplayName("REQ-018: 닫히지 않은 ${ 는 YAML 경로를 담은 ConfigException 이다")
+    void unclosedTokenFails() throws IOException {
+        assertThat(fail(withInjector(DOCKER_PAUSE.replace("[docker, pause, \"${chaos.dep.container}\"]",
+                "[docker, pause, \"${chaos.dep.container\"]"))).yamlPath())
+                .isEqualTo("injectors.docker-pause.faults.DOWN_BLACKHOLE.inject[2]");
     }
 
     @Test

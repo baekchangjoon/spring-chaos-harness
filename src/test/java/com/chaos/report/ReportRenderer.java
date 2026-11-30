@@ -79,7 +79,8 @@ public final class ReportRenderer {
             Map<String, Change> changes = ChangeClassifier.classify(base, current, plannedKeys);
             Map<Change, Long> counts = new EnumMap<>(Change.class);
             changes.values().forEach(ch -> counts.merge(ch, 1L, Long::sum));
-            sb.append("기준선 `baseline-2026-08-10`(f2e996b) 대비: ").append(counts.entrySet().stream()
+            Cell first = baseline.values().iterator().next();
+            sb.append("기준선 `").append(first.runId()).append("`(").append(first.harnessSha()).append(") 대비: ").append(counts.entrySet().stream()
                     .map(e -> e.getKey().display() + " " + e.getValue()).collect(Collectors.joining(" / ")))
               .append("\n\n");
             sb.append("| 도메인 | 서비스 | 시나리오 | 주입기 | 배선 | 기준선 | 현재 | 분류 |\n");

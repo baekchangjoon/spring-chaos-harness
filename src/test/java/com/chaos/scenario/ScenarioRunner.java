@@ -131,9 +131,23 @@ public final class ScenarioRunner {
                 return;
             }
             long injectMs = ms(t0);
+            OnceHandle once = new OnceHandle(h);
+            try {
+                afterInject(s, kind, once, injectMs);
+            } catch (RuntimeException e) {
+                // 확인·측정 중 예외: 장애가 남지 않게 원복하고, 판정할 수 없으므로 INVALID 후 중단한다
+                boolean restored = once.closeQuietly();
+                add(s, Verdict.INVALID, false, false, "INVALID(주입 후 오류: " + e.getMessage() + ")");
+                journal(s, kind, injectMs, 0, null, restored ? null : Verification.ACTIVE, e.getMessage());
+                abort("선행 원복 실패");
+            }
+        }
+
+        private void afterInject(ScenarioId s, FaultKind kind, OnceHandle h, long injectMs) {
+            FaultInjector inj = env.injector();
             Verification va = h.verifyActive();
             if (va == Verification.INACTIVE) {
-                boolean restored = closeQuietly(h);
+                boolean restored = h.closeQuietly();
                 add(s, Verdict.INVALID, false, false, "INVALID(주입 실패: verifyActive=INACTIVE)");
                 Verification vc = restored ? inj.verifyClean(dep) : Verification.ACTIVE;
                 journal(s, kind, injectMs, 0, va, vc, "verifyActive=INACTIVE");
@@ -156,7 +170,7 @@ public final class ScenarioRunner {
                 case S5 -> {
                     env.probe(stim, 10); // degraded 상태 통과
                     r0 = System.nanoTime();
-                    restored = closeQuietly(h);
+                    restored = h.closeQuietly();
                     recovered = restored && env.awaitBaseline(stim, baseline.status(), 30);
                     j = ScenarioJudge.s5(recovered, baseline.status());
                     finish(s, kind, j, mark, injectMs, ms(r0), va, restored, recovered);
@@ -165,7 +179,7 @@ public final class ScenarioRunner {
                 default -> throw new IllegalStateException("SPI 시나리오가 아님: " + s);
             }
             r0 = System.nanoTime();
-            restored = closeQuietly(h);
+            restored = h.closeQuietly();
             finish(s, kind, j, mark, injectMs, ms(r0), va, restored, null);
         }
 
@@ -203,12 +217,29 @@ public final class ScenarioRunner {
             env.discard();
         }
 
-        private static boolean closeQuietly(FaultHandle h) {
-            try {
-                h.close();
-                return true;
-            } catch (RestoreFailedException e) {
-                return false;
+        /** 원복을 한 번만 시도하는 핸들 래퍼(예외 경로와 정상 경로가 겹쳐도 두 번 원복하지 않는다). */
+        private static final class OnceHandle {
+            private final FaultHandle h;
+            private Boolean result;
+
+            OnceHandle(FaultHandle h) {
+                this.h = h;
+            }
+
+            Verification verifyActive() {
+                return h.verifyActive();
+            }
+
+            boolean closeQuietly() {
+                if (result == null) {
+                    try {
+                        h.close();
+                        result = true;
+                    } catch (RestoreFailedException e) {
+                        result = false;
+                    }
+                }
+                return result;
             }
         }
 

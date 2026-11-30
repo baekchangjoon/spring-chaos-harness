@@ -145,6 +145,34 @@ class ImageFreshnessTest {
     }
 
     @Test
+    @DisplayName("REQ-046: 이미지가 없으면 '라벨 없음'이 아니라 '이미지 없음'으로 보고한다")
+    void missingImageReported() throws IOException {
+        TargetConfig t = dockerBuild(repo(), null);
+        assertThat(ImageFreshness.check(t, tmp).reasons()).anyMatch(x -> x.contains("이미지 없음"))
+                .noneMatch(x -> x.contains("라벨 없음"));
+    }
+
+    @Test
+    @DisplayName("REQ-044: 하니스 Dockerfile 빌드의 임시 컨텍스트 디렉터리는 빌드 후 지워진다")
+    void tempBuildContextRemoved() throws IOException {
+        Path r = repo();
+        Path df = Files.createDirectories(tmp.resolve("docker/ctx")).resolve("Dockerfile");
+        Files.writeString(df, "FROM alpine:3.20\nCOPY app.jar /app.jar\n");
+        TargetConfig t = target(r, null, "dockerfile:docker/ctx/Dockerfile",
+                "mkdir -p target && echo x > target/app-1.jar", "target/app-*.jar");
+        java.util.function.Supplier<Long> count = () -> {
+            try (var s = Files.list(Path.of(System.getProperty("java.io.tmpdir")))) {
+                return s.filter(p -> p.getFileName().toString().startsWith("chaos-img-")).count();
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        };
+        long before = count.get();
+        build(t);
+        assertThat(count.get()).isEqualTo(before);
+    }
+
+    @Test
     @DisplayName("REQ-046: 기본은 경고, strict 면 실패")
     void strictFailsWarnOtherwise() {
         ImageFreshness.Report stale = new ImageFreshness.Report("t", List.of("라벨 없음"), false);

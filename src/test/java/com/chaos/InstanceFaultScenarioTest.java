@@ -61,7 +61,12 @@ class InstanceFaultScenarioTest {
         }
         for (ScenarioId s : unit.scenarios()) {
             try {
-                out.add(measure(unit, s, stack, instance, ep, baseline, img, rev, ctx));
+                Cell c = measure(unit, s, stack, instance, ep, baseline, img, rev, ctx);
+                out.add(c);
+                if (!c.minMet()) {
+                    // 복구되지 않은 컨테이너에서 다음 시나리오를 돌리지 않는다(ScenarioRunner 와 같은 규칙)
+                    return ScenarioClassSupport.fillMissing(unit, out, "baseline 미복귀", ctx);
+                }
             } catch (RuntimeException e) {
                 // 측정한 셀은 유지하고, 컨테이너 상태를 알 수 없으므로 나머지는 INVALID 로 남긴다
                 return ScenarioClassSupport.fillMissing(unit, out,
@@ -77,8 +82,12 @@ class InstanceFaultScenarioTest {
                 case I1 -> {
                     // 프로세스 프리즈 — 무응답이 정상 관측, 해제 후 복귀해야 한다.
                     instance.freeze();
-                    HttpProbe.Result frozen = probe(stack.baseUri(), ep, 10);
-                    instance.unfreeze();
+                    HttpProbe.Result frozen;
+                    try {
+                        frozen = probe(stack.baseUri(), ep, 10);
+                    } finally {
+                        instance.unfreeze();
+                    }
                     boolean ok = awaitBaseline(stack.baseUri(), ep, baseline.status(), 60);
                     yield judged(unit, s, ok, ok && !frozen.responded(),
                             "프리즈 중 " + (frozen.responded() ? "status=" + frozen.status() : "무응답")
@@ -97,8 +106,12 @@ class InstanceFaultScenarioTest {
                 case I3 -> {
                     // CPU 압박 — 5% 코어에서도 유한 시간 내 응답(느려지되 죽지 않음).
                     instance.throttleCpu(5);
-                    HttpProbe.Result t = probe(stack.baseUri(), ep, 30);
-                    instance.restoreCpu();
+                    HttpProbe.Result t;
+                    try {
+                        t = probe(stack.baseUri(), ep, 30);
+                    } finally {
+                        instance.restoreCpu();
+                    }
                     boolean back = awaitBaseline(stack.baseUri(), ep, baseline.status(), 60);
                     yield judged(unit, s, t.responded() && back, t.responded() && t.ms() < 10_000 && back,
                             "5%코어에서 " + (t.responded() ? "status=" + t.status() + " (" + t.ms() + "ms)" : "무응답")
@@ -107,11 +120,15 @@ class InstanceFaultScenarioTest {
                 case I4 -> {
                     // 메모리 압박 — OOM 이 나더라도 재기동으로 복구되어야 한다.
                     instance.limitMemory(96);
-                    probe(stack.baseUri(), ep, 20);
-                    boolean oom = instance.wasOomKilled();
-                    instance.restoreMemory();
-                    if (!instance.isRunning()) {
-                        instance.restart();
+                    boolean oom;
+                    try {
+                        probe(stack.baseUri(), ep, 20);
+                        oom = instance.wasOomKilled();
+                    } finally {
+                        instance.restoreMemory();
+                        if (!instance.isRunning()) {
+                            instance.restart();
+                        }
                     }
                     boolean ok = awaitBaseline(stack.baseUri(), ep, baseline.status(), 120);
                     yield judged(unit, s, ok, ok && !oom,

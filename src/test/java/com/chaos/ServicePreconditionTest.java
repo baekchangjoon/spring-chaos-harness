@@ -5,7 +5,7 @@ import static io.restassured.RestAssured.given;
 import com.chaos.config.ConfigLoader;
 import com.chaos.config.TargetConfig;
 import com.chaos.image.ImageFreshness;
-import com.chaos.injector.Injectors;
+import com.chaos.injector.ToxiproxyInjector;
 import com.chaos.injector.FaultHandle;
 import com.chaos.injector.FaultSpec;
 import com.chaos.support.ChaosStack;
@@ -34,7 +34,7 @@ class ServicePreconditionTest {
         // REQ-046: 이미지 노후 점검(기본 경고, -Pchaos.strictImages=true 면 실패)
         ImageFreshness.enforce(ImageFreshness.check(target, ConfigLoader.rootDir()), ImageFreshness.strictFromSystem());
         try (ChaosStack stack = ChaosStack.forTarget(target, Map.of(),
-                Injectors.create("toxiproxy", ConfigLoader.loadDefault()))) {
+                new ToxiproxyInjector("toxiproxy"))) {
             stack.start();
             given().baseUri(stack.baseUri())
                     .when().get(target.baseline())
@@ -48,7 +48,7 @@ class ServicePreconditionTest {
     void dbFaultReachesServiceThroughProxy() {
         var cfg = ConfigLoader.loadDefault();
         TargetConfig t = cfg.publicTargets().isEmpty() ? cfg.targets().get(0) : cfg.publicTargets().get(0);
-        try (ChaosStack stack = ChaosStack.forTarget(t, Map.of(), Injectors.create("toxiproxy", cfg))) {
+        try (ChaosStack stack = ChaosStack.forTarget(t, Map.of(), new ToxiproxyInjector("toxiproxy"))) {
             stack.start();
             HttpProbe.Result base = HttpProbe.probe(stack.baseUri(), t.stimulus(), 10);
             assertThat(base.responded()).isTrue();
@@ -56,8 +56,8 @@ class ServicePreconditionTest {
             try (FaultHandle h = stack.injector().inject(FaultSpec.down(Dependency.DB))) {
                 during = HttpProbe.probe(stack.baseUri(), t.stimulus(), 15);
             }
-            assertThat(during.timedOut() || during.status() != base.status())
-                    .as("장애가 서비스 응답에 드러나야 한다: " + during).isTrue();
+            assertThat(during.timedOut() || during.status() >= 500)
+                    .as("장애가 서비스 응답(5xx 또는 타임아웃)에 드러나야 한다: " + during).isTrue();
             assertThat(HttpProbe.awaitBaseline(stack.baseUri(), t.stimulus(), base.status(), 30)).isTrue();
         }
     }
