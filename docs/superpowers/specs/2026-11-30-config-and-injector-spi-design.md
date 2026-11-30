@@ -1,6 +1,6 @@
 # spring-chaos-harness 1단계: 설정 파일 대상 정의 + 주입기 교체 구조 + 운영 정비 — 설계문서
 
-- 작성일: 2026-11-30 (개정 1: 외부 맥락 없는 빌더 점검 + 3벤더 리뷰 반영. 반영 내역은 부록 A / 개정 2: 결함 수정 범위 제거, 사용자 결정)
+- 작성일: 2026-11-30 (개정 1: 외부 맥락 없는 빌더 점검 + 3벤더 리뷰 반영. 반영 내역은 부록 A / 개정 2: 결함 수정 범위 제거, 사용자 결정 / 개정 3: 요구사항명세 리뷰 역전파, 5.14)
 - 상태: 설계(brainstorming 산출물). 요구사항명세·구현 이전
 - 브랜치/worktree: `feat/config-injector-spi` / `<workspace>/spring-chaos-harness-wt-injector`
 - 기준 커밋: `f2e996b` (2026-08-10)
@@ -105,7 +105,7 @@ chaos-harness.yaml ─► validateChaosConfig(Gradle, 실패 시 모든 태스�
 | 파일 | 내용 | 쓰임 |
 |---|---|---|
 | `chaos-harness.yaml`(루트) | 6개 대상 전부: tainted 5 + petclinic. runs는 현행 범위를 그대로 재현 | 로컬 전체 실행 |
-| `config/ci-public.yaml` | petclinic | CI 게이트, quickstart |
+| `config/ci-public.yaml` | petclinic. 주입기 toxiproxy·docker-pause, runs는 5.14-1 | CI 게이트, quickstart |
 
 **경로 규칙**: 모든 상대경로의 기준은 **하니스 레포 루트**다. 설정 파일 위치와 무관하다.
 
@@ -166,6 +166,8 @@ runs:
   - { targets: [diary, auth-user, petclinic], domains: [INSTANCE] }
   - { targets: [petclinic], injectors: [toxiproxy, docker-pause], domains: [DB],
       scenarios: [S1, S1b, S2, S3, S5] }
+  - { targets: [petclinic], injectors: [docker-pause], domains: [DB], scenarios: [S1b],
+      wiring: { DB: direct } }
 ```
 
 ### 5.3 주입기 SPI와 스택 배선 (G2)
@@ -191,7 +193,7 @@ public enum Verification { ACTIVE, INACTIVE, UNVERIFIED }
 public enum FaultKind { DOWN_REFUSE, DOWN_BLACKHOLE, LATENCY, RESET, TIMEOUT, BANDWIDTH }  // 2단계 확장
 public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long> params) {}
 ```
-- `StackSpec`(기동 전, 쓰기): `addContainer(GenericContainer, alias)`(라벨 `test-run` 자동 부착), `serviceEnv(k, v)`, `serviceCapAdd(cap)`, `serviceBind(host, container)`, `directWiring(dep)`(DB·REDIS만, KAFKA는 오류).
+- `StackSpec`(기동 전, 쓰기): `addContainer(GenericContainer, alias)`(라벨 `test-run` 자동 부착), `serviceEnv(k, v)`, `serviceCapAdd(cap)`, `serviceBind(host, container)`. 배선(`proxied`/`direct`)은 주입기가 아니라 **설정의 `runs[].wiring`이 정한다**(5.14-2). `StackSpec.wiring(dep)`은 읽기 전용이다.
 - `StackContext`(기동 후, 읽기): `containerId(role)`(role = `service`/`db`/`kafka`/`redis`/추가 alias), `proxy(dep)`(toxiproxy 배선일 때만), `network()`, `runId()`, `wiring(dep)`(`proxied`/`direct`).
 
 **장애 의미 구분**: Toxiproxy의 비활성화는 **연결 거부**(`DOWN_REFUSE`)다. `docker pause`는 TCP 핸드셰이크는 성립하지만 응답이 오지 않는 **블랙홀**(`DOWN_BLACKHOLE`)이다. 둘을 같은 "down"으로 기록하면 비교 데이터가 오염되므로 FaultKind로 분리한다. Toxiproxy는 `timeout` toxic(0 = 무기한)으로 `DOWN_BLACKHOLE`도 지원한다.
@@ -224,7 +226,7 @@ public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long>
 
 **확장점 실증(1단계 범위)**
 - 테스트 전용 주입기 `SidecarProbeInjector`(src/test 하위, 설정에 노출하지 않음)로 `customize`를 검증한다: 라벨 붙은 사이드카를 추가하고, 서비스 env를 주입하고, `onStackStarted`가 컨테이너 ID를 받는지 확인한다. 스택 종료 후 사이드카가 남지 않는지도 본다.
-- `docker-pause`를 `directWiring(DB)`로 1회 돌려 `wiring=direct` 셀을 생성한다(DB 한정).
+- 루트·공개 설정의 `wiring: { DB: direct }` runs 항목으로 docker-pause S1b를 1회 돌려 `wiring=direct` 셀을 생성한다(DB 한정).
 
 ### 5.4 시나리오 카탈로그
 | ID | 이름 | 필요 수단 | 도메인 | 대상 요건 | 판정식(불변) |
@@ -263,7 +265,7 @@ public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long>
 
 **수명 모델**
 1. 실행마다 원자료를 `build/chaos/<runId>/cells.jsonl`, `journal.jsonl`에 쓴다(`runId` = 시각 + 짧은 난수).
-2. 병합 저장소 `docs/reports/gap-cells.json`(커밋 대상)은 키 `injector|domain|service|scenario`로 병합하며, 이번 실행이 이긴다. 셀마다 출처 필드가 있으므로 병합된 과거 행도 자기 출처를 정직하게 보여준다.
+2. 병합 저장소 `docs/reports/gap-cells.json`(커밋 대상)은 키 `injector|wiring|domain|service|scenarioId`로 병합하며, 이번 실행이 이긴다(키 규칙은 5.14-3). 셀마다 출처 필드가 있으므로 병합된 과거 행도 자기 출처를 정직하게 보여준다.
 3. `docs/resilience-gap-report.md`는 병합 저장소를 **렌더링한 산출물**이다. Markdown을 다시 파싱하지 않는다. 그래서 하단 절이 사라지거나 행이 잘못 파싱되는 문제가 없다.
    - 열: `주입기 | 배선 | 도메인 | 서비스 | 시나리오 | verdict | 최소신호 | 이상신호 | 근거 | 실행`
    - 정렬: 도메인 → 서비스 → 시나리오 → 주입기
@@ -346,6 +348,59 @@ public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long>
 | REQ-011 | 유지 | 유지 |
 | REQ-012 | 스크립트 → `buildImages` | 개정 |
 | REQ-013 | 컨테이너 + 주입 잔존·이미지 잔존 | 개정 |
+
+### 5.14 개정 3 보강 (요구사항명세 리뷰 역전파)
+1. **공개 설정 내용**: 대상 petclinic. 주입기는 toxiproxy와 docker-pause다. runs는 다음과 같다.
+   - toxiproxy DB 기본 시나리오(S1·S2·S3·S4·S5·S6)
+   - toxiproxy·docker-pause DB `[S1, S1b, S2, S3, S5]`
+   - docker-pause DB `[S1b]` + `wiring: {DB: direct}`
+   - INSTANCE `[petclinic]`
+   - KAFKA/REDIS 대상은 없다.
+2. **배선 지정**: `runs[].wiring`은 `{DB|REDIS: direct|proxied}`이며 생략 시 `proxied`다. KAFKA에 `direct`를 쓰면 의미 검증 오류다.
+   - `runs[].injectors`는 domains에 DB/KAFKA/REDIS가 있으면 필수다. INSTANCE만 있으면 지정할 수 없다.
+3. **셀 키와 시나리오 ID**: 키는 `injector|wiring|domain|service|scenarioId`다.
+   - `scenarioId`는 `S1`, `S1b`, `S2`~`S6`, `K1`, `K2`, `I1`~`I4` 중 하나이고, 표시 라벨(`S1 down` 등 기준선 표기 유지)은 별도 필드다. S1b 라벨은 `S1b down-blackhole`이다.
+   - SPI 밖 셀은 injector·wiring을 고정한다: S6은 `jdbc-side`/`direct`, INSTANCE는 `docker-api`/`n/a`. S4·K1/K2는 실행 주입기와 배선을 따른다.
+   - 기준선 이관은 라벨의 첫 토큰을 ID로 정규화한다. 출처 고정값은 `wiring`(위 규칙, 나머지는 `proxied`), `imageId=unknown`, `sourceRev=unknown`, `timestamp=2026-08-10T00:00:00Z`다.
+   - `source.dir`가 없는 대상의 `sourceRev`는 이미지 라벨 값이고, 라벨도 없으면 `unknown`이다.
+4. **기준선 비교 원본**: 불변 스냅샷 `docs/reports/baseline-2026-08-10.json`(이관기 산출, 이후 수정 금지)이다. 병합 저장소가 아니다. 렌더링 시 다음 전이 표로 분류한다. 현재 설정 외 대상(숨긴 셀)은 변화 절에서 뺀다.
+
+   | 기준선 \ 현재 | PASS | RED | NS | NA | INVALID | 없음(계획에 있으나 아직 미실행) | 없음(현재 계획에 없음) |
+   |---|---|---|---|---|---|---|---|
+   | PASS | 유지(pass) | 신규 red | 판정 불가(N/S) | 판정 불가(N/A) | 판정 불가(INVALID) | 미실행 | 사라진 셀 |
+   | RED | 해소 | 유지(red) | 판정 불가(N/S) | 판정 불가(N/A) | 판정 불가(INVALID) | 미실행 | 사라진 셀 |
+   | NA | 판정 변경 | 판정 변경 | 판정 변경 | 유지(N/A) | 판정 불가(INVALID) | 미실행 | 사라진 셀 |
+   | 없음 | 신규 셀 | 신규 셀 | 신규 셀 | 신규 셀 | 신규 셀 | — | — |
+
+5. **`verifyReport` 태스크**: 게이트 밖이며 `ignoreFailures` 없는 Gradle 태스크다. 사용법은 `./gradlew chaosReport verifyReport`이고, `chaosReport` 뒤에 `mustRunAfter`로 둔다.
+   - 입력: 최신 `build/chaos/<runId>/`와 병합 저장소.
+   - 검사: K1/K2 skip 메타, S1/S1b 분리, 판정 근거 형식, direct 셀, 시나리오 경계 `verifyClean`, 셀 출처, 저널 요약 생성.
+   - 실패 시 non-zero로 끝난다. 검증 로직은 순수 함수로 두고, 픽스처 단위 테스트(태그 `Unit`)로 별도 검증한다.
+   - 실행 메타는 `build/chaos/<runId>/meta.json`에 둔다(`skipped[]`, 설정 경로, 하니스 SHA). 렌더링 리포트 머리말에도 요약한다.
+6. **빌드 계약 검증 스크립트**: `scripts/verify-build-contracts.sh`는 Gradle 동작 자체를 out-of-process로 검증한다. 게이트 안에서 Gradle을 중첩 실행하지 않기 위해서다. CI와 로컬 모두에서 실행한다.
+   - 잘못된 설정 → `test`·`chaosReport`·`buildImages` 모두 non-zero, 그리고 `docs/reports/**`·`docs/resilience-gap-report.md`·`docs/injector-journal/**`의 `git diff`가 비어 있음
+   - `verifyGateCoverage`가 기대 클래스 누락을 잡음(임시 설정의 기대 목록에 가짜 클래스를 추가하는 방식)
+   - `buildImages` 부분 실패
+7. **`verifyGateCoverage` 적용 조건**: `-Ptags`나 `--tests` 필터가 있으면 경고만 하고 생략한다. "실행됨"은 skip이 아닌 testcase가 1건 이상인 것을 말한다.
+8. **기본 설정과 env 치환**: `-Pchaos.config`가 없으면 기본은 루트 `chaos-harness.yaml`이고, 지정 파일이 없으면 `validateChaosConfig`가 경로를 담아 실패한다. `${env:NAME}`에 기본값이 없고 환경변수도 없으면 로드 오류다.
+   - `source.dir`가 디스크에 없는 것은 설정 오류가 아니라 `buildImages` 단계의 대상별 실패다.
+   - `${chaos.*}` 허용 변수: `dep.container`, `dep.host`, `dep.port`, `service.container`, `fault.ms`, `fault.kbps`, `run.id`. 추가로 `kafkaChain.payloadTemplate`에서만 `uuid`(매 발행마다 새 값), `now`(ISO-8601)를 쓸 수 있다.
+9. **0건 대상 처리**: 실행 계획상 어떤 도메인의 대상이 0건이면, 해당 시나리오 클래스는 JUnit 인자 0건 오류 없이 skip하고 `meta.json`의 `skipped[]`에 남긴다. 방법은 `allowZeroInvocations` 또는 계획 기반 러너다(빌더 재량).
+10. **JDBC 프로브 타임아웃 단위**: MySQL은 `connectTimeout=3000&socketTimeout=3000`(ms), PostgreSQL은 `connectTimeout=3&socketTimeout=3`(초)다.
+    - self-test의 `assertTimeoutPreemptively(30s)`는 주입~원복 확인 구간에 적용한다. `infraOnly` 스택 기동은 클래스 단위 `@BeforeAll`이며 포함하지 않는다. 원복 확인 대기 상한은 10초다.
+11. **REQ-002(서비스 JDBC 프록시 경유 실증) 유지**: 공개 대상 서비스 스택에서 DB `DOWN_REFUSE` 주입 시 서비스의 `stimulus` 엔드포인트가 baseline과 다른 결과(5xx 또는 타임아웃)를 내는지 보는 게이트 테스트(`ServicePreconditionTest#dbFaultReachesServiceThroughProxy`)를 둔다.
+12. **baseline 실패와 미복귀**:
+    - 실행 단위의 baseline 확립이 실패하면 그 단위에 계획된 셀을 모두 `INVALID(baseline 실패)`로 기록한다(옛 Assumption skip 대체).
+    - 시나리오 경계에서 `verifyClean`=INACTIVE인데 30초 안에 baseline에 복귀하지 못하면, 남은 시나리오를 `INVALID(baseline 미복귀)`로 기록한다(주입기 원복 실패와 근거로 구분).
+    - 주입 직후 `verifyActive`=INACTIVE여도 `close`와 `verifyClean`을 수행한다.
+13. **노후 판정의 ref 의미**: 다음은 각각 독립 사유다.
+    - `revision`이 현재 HEAD SHA와 다름
+    - `source.ref`가 있는데 HEAD 브랜치가 그것과 다름(`ref 불일치`)
+    - detached HEAD면 라벨 `chaos.ref=detached`(`source.ref`가 있으면 불일치로 판정)
+14. **누수 점검 범위**: 각 JVM의 `RUN_ID`를 `build/chaos/run-ids.txt`에 덧붙인다. 스위트 종료 후 그 id 전부에 대해 `label=test-run=<id>` 필터로 컨테이너·네트워크·이미지 0건을 확인한다. CI 단계만 키 단독 필터를 허용한다(러너가 전용이므로).
+15. **`build-images.sh` 래퍼 호환**: 인자는 대상 이름(`auth-user`)이다. 옛 이름 `authuser`는 별칭으로 받는다. `PETCLINIC_DIR`는 `${env:PETCLINIC_DIR:-../spring-petclinic}`로 계속 지원한다.
+16. **`LeakGateTest` 대상**: 설정의 첫 `public` 대상이다. 없으면 첫 대상을 쓰고 경고를 남긴다.
+17. **수용 테스트 표기 규약**: 자동 수용 테스트는 `@DisplayName`에 REQ-ID를 넣는다. 수동·CI 검증 REQ는 매트릭스에 증거(Actions run URL, 커밋 SHA, runId, 기록 문서 절)를 남긴다.
 
 ## 6. E2E / 수용 테스트 (외부 루프)
 최상위 실행 수준은 "Testcontainers로 띄운 실제 컨테이너를 HTTP/JDBC로 찌르는 out-of-process 블랙박스"다.
