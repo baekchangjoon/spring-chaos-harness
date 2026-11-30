@@ -596,6 +596,23 @@ docs/reports/2026-08-10-baseline.md, baseline-2026-08-10.json, gap-cells.json (�
 ---
 
 ## 개정 1 (2026-11-30, 계획 리뷰 반영 — 각 태스크 본문보다 이 절이 우선한다)
+
+**태스크별 적용 지도**(Gemini G-I1): 아래 태스크를 수행할 때는 본문과 함께 표시된 행을 반드시 읽는다.
+- Task 2: I10, S-I7, S-I14, G-I2
+- Task 3: I11, I17, I18
+- Task 4: I1, I14, I15, I16
+- Task 5: I9, I19, G-I5
+- Task 6: I9, I18
+- Task 7: I2, I3, S-I13, G-I6
+- Task 8: I1, I2, I4, I13, I17, S-I6, G-I3, G-I9
+- Task 10: I1, I13
+- Task 11: I5, I17, S-I10, S-I11, G-I4
+- Task 12: I7, I8, S-I15
+- Task 13: I12, I18, S-I16, S-I17
+- Task 14: I9, I21, G-I8
+- Task 15: I6, I12, I13, S-I15, G-I3, G-I7
+- Task 16: I7
+
 | 리뷰 | 결정 |
 |---|---|
 | I1 | Task 4는 옛 `Faults`/`Targets`/`ChaosTarget`을 지우지 않는다. 새 SPI·`StackWiring`·새 `ChaosStack` 팩토리를 병존시킨다(옛 `forTarget(ChaosTarget)`·`faults()`는 어댑터로 유지). 옛 타입 삭제는 마지막 호출처가 이관되는 Task 8(시나리오)·Task 10(게이트) 끝에서 한다. 모든 태스크의 마지막 step에 `./gradlew compileTestJava` 통과를 포함한다. |
@@ -628,4 +645,13 @@ docs/reports/2026-08-10-baseline.md, baseline-2026-08-10.json, gap-cells.json (�
 | Sonnet S-I15 | `gate.yml`은 `defaults.run.working-directory: spring-chaos-harness`를 쓰고, artifact 경로에 접두사를 붙인다. petclinic 체크아웃은 `ref: main`이다. 설정에 `source.ref`를 두지 않으므로 detached HEAD는 불일치가 아니다. `mvnw package` 후 추적 파일이 dirty한지는 Task 12에서 확인한다(`target/`는 untracked). |
 | Sonnet S-I16 | `BuildTaskTest`의 Unit 태그 단언과 `gateExpectedClasses` 도입을 Task 1로 당긴다. |
 | Sonnet S-I17 | 계약 스크립트는 게이트 결과가 없으면 "gate results missing"으로 실패한다. 양성 대조(같은 태스크를 extraExpected 없이 실행하면 통과)를 둔다. |
+| Gemini G-I1 | 본문 인라인 수정 대신 위 "태스크별 적용 지도"를 둔다. 이 계획은 인라인 실행(executing-plans)이고, 실행자가 태스크 착수 때 지도에 표시된 행을 읽는다. 서브에이전트 실행으로 바꾸면 브리프에 해당 행을 붙여 넣는다. |
+| Gemini G-I2 | `RunPlanner.kafkaChainUnits(cfg) -> List<RunUnit>`이다(domain=KAFKA, scenarios=[K1,K2], injector=그 대상 KAFKA runs의 첫 주입기). `RunPlanner.cells(HarnessConfig) -> List<PlannedCell>`이 `plan(cfg)`와 `kafkaChainUnits(cfg)`를 합쳐 81셀을 낸다. `cells(List<RunUnit>)`은 내부 헬퍼다. |
+| Gemini G-I3 | `scripts/verify-no-leaks.sh`는 Task 8이 만든다(Files·Step 추가). `gate.yml`의 누수 단계는 이 스크립트 실행으로 바꾼다. |
+| Gemini G-I4 | I5·I17과 같은 결정(근거 검사 범위 한정, `verifyReport.mustRunAfter renderReport`). 본문 Task 11보다 우선한다. |
+| Gemini G-I5 | `HarnessSelfTest`는 `PER_CLASS` 인스턴스 필드 `Map<DbKind, ChaosStack>`을 지연 기동해 캐시하고 `@AfterAll`에서 모두 close한다. 주입기마다 스택을 새로 띄우지 않는다(같은 infraOnly 스택에 주입기만 바꾼다. `onStackStarted`는 주입기 첫 사용 때 1회). |
+| Gemini G-I6 | `s1/s2/s3/s6(Result r, Result baseline)`, `s4(PoolResult pr)`, `s5(boolean recovered)`. S1b는 `s1`을 쓴다. |
+| Gemini G-I7 | tainted job은 시크릿이 있을 때 `actions/checkout`을 5회 실행한다(`repository: baekchangjoon/tainted-spring-<name>`, `token: ${{ secrets.TAINTED_READ_TOKEN }}`, `path: tainted-spring-<name>`). 그다음 `./gradlew buildImages test -Pchaos.strictImages=true`(루트 설정)를 실행한다. REQ-064는 연기 상태이므로 구현만 하고 검증은 하지 않는다. |
+| Gemini G-I8 | `DocDriftTest`는 `build/chaos/gradle-tasks.txt`가 없으면(IDE 단독 실행) `build.gradle`에서 `tasks.register('<name>'`과 Gradle 기본 태스크 목록(`test`, `build`, `clean`, `dependencies`)으로 대체 집합을 만들고 경고를 출력한다. |
+| Gemini G-I9 | Task 8 Step 3의 기대 셀 구성: toxiproxy·proxied DB 6(S1,S1b,S2,S3,S4,S5) + jdbc-side DB 1(S6) + docker-pause·proxied DB 5(S1,S1b,S2,S3,S5. S1b 외 N/S) + docker-pause·direct DB 1(S1b) + docker-api INSTANCE 4(I1~I4) = 17. |
 | Sonnet S-I18 | jackson-bom 2.17.2는 `./gradlew dependencies`로 확인했다(wiremock 3.9.2의 databind 2.17.2와 일치). YAML 로드 단위 테스트가 정렬 오류를 조기에 잡는다. |
