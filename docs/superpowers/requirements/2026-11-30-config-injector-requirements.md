@@ -456,56 +456,64 @@
 ## 추적 매트릭스
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-017 | YAML 대상만 실행 | `HarnessConfigTest#loadsOnlyConfiguredTargets`, `ServicePreconditionTest`(공개 설정) | E2E+unit | 🔴 planned |
-| REQ-018 | 구문 오류 즉시 실패 | `HarnessConfigTest#syntaxErrorsReportYamlPath` | unit | 🔴 planned |
-| REQ-019 | 의미 오류 실패 | `HarnessConfigTest#semanticErrorsReportYamlPath` | unit | 🔴 planned |
-| REQ-020 | 치환 문법 | `HarnessConfigTest#substitutionRules` | unit | 🔴 planned |
-| REQ-021 | 설정 오류 시 태스크 실패·리포트 불변 | `scripts/verify-build-contracts.sh`(invalid-config 단계) | E2E | 🔴 planned |
-| REQ-022 | 기준선 실행 범위 재현 | `RunPlannerTest#rootConfigReproducesBaselineScope` | unit | 🔴 planned |
-| REQ-023 | K1/K2 skip 명시 | `RunPlannerTest#kafkaChainOnlyForConfiguredTargets`, `ReportVerifierTest#kafkaChainSkipRecorded` | unit+E2E | 🔴 planned |
-| REQ-024 | Toxiproxy 6종 × PG/MySQL | `HarnessSelfTest#faultSymptoms[toxiproxy]` | E2E | 🔴 planned |
-| REQ-025 | command DOWN_BLACKHOLE | `HarnessSelfTest#faultSymptoms[docker-pause]` | E2E | 🔴 planned |
-| REQ-026 | 미지원 → 예외 | `HarnessSelfTest#unsupportedFaultThrows` | E2E | 🔴 planned |
-| REQ-027 | 거부/블랙홀 분리 | `ReportVerifierTest#s1AndS1bDistinct` + `verifyReport` 실행 | E2E | 🔴 planned |
-| REQ-028 | 판정식 주입기 무관 | `ScenarioJudgeTest#sameProbeSameVerdictAcrossInjectors`, `ReportVerifierTest#evidenceFormatMatches` | unit+E2E | 🔴 planned |
-| REQ-029 | customize 확장점 | `InjectorExtensionSelfTest#sidecarCustomization` | E2E | 🔴 planned |
-| REQ-030 | direct 배선 | `InjectorExtensionSelfTest#directWiringDb`, `ReportVerifierTest#directCellExists` | E2E | 🔴 planned |
-| REQ-031 | command 프로세스 관리 | `CommandInjectorTest#timeoutKillsDescendants`, `CommandInjectorTest#noShellInterpretation`, `CommandInjectorTest#recoverRetriedOnce`, `CommandInjectorTest#largeOutputNoDeadlock` | unit | 🔴 planned |
-| REQ-032 | N/S 셀 | `ScenarioRunnerTest#unsupportedRecordsNs` | unit | 🔴 planned |
-| REQ-033 | N/A 셀 | `ScenarioRunnerTest#notApplicableRecordsNa` | unit | 🔴 planned |
-| REQ-034 | 주입 실패 INVALID | `ScenarioRunnerTest#injectionInactiveRecordsInvalid` | unit | 🔴 planned |
-| REQ-035 | 원복 실패 처리 | `ScenarioRunnerTest#restoreFailureKeepsMeasuredAndInvalidatesRest` | unit | 🔴 planned |
-| REQ-036 | 경계 원복 확인·미복귀 | `ReportVerifierTest#verifyCleanRecordedPerScenario`, `ScenarioRunnerTest#baselineNotRecoveredInvalidatesRest` | E2E+unit | 🔴 planned |
-| REQ-037 | verdict 명시·합계 | `GapReportTest#verdictStoredAndTotalsPerVerdict` | unit | 🔴 planned |
-| REQ-038 | 셀 출처 메타 | `ReportVerifierTest#cellsHaveProvenance` | E2E | 🔴 planned |
-| REQ-039 | 저장소 왕복·숨김 | `GapReportTest#roundTripAndHiddenCount` | unit | 🔴 planned |
-| REQ-040 | 기준선 이관 | `BaselineMigrationTest#migrates74CellsWith12Red` | unit | 🔴 planned |
-| REQ-041 | 변화 분류 | `GapReportTest#changeClassification` | unit | 🔴 planned |
-| REQ-042 | 저널 원자료·요약 | CI `git diff --exit-code docs/` 단계, `ReportVerifierTest#journalSummaryGenerated`, `JournalTest#summaryAggregates` | E2E+unit | 🔴 planned |
-| REQ-043 | 최신 이미지 재실행 | 실행 결과물(`docs/resilience-gap-report.md` runId·변화 절) | E2E | 🔴 planned |
-| REQ-044 | buildImages 단일 근거·부분 실패 | `scripts/verify-build-contracts.sh`(build-images 단계) | E2E | 🔴 planned |
-| REQ-045 | 이미지 라벨 | `ImageFreshnessTest#builtImageHasLabels` | E2E | 🔴 planned |
-| REQ-046 | 노후 감지·strict | `ImageFreshnessTest#staleWhenNoLabels`, `ImageFreshnessTest#staleWhenNewCommit`, `ImageFreshnessTest#staleWhenRefMismatch`, `ImageFreshnessTest#staleWhenBuiltDirty`, `ImageFreshnessTest#staleWhenWorktreeDirty`, `ImageFreshnessTest#staleWhenHarnessDockerfileChanged`, `ImageFreshnessTest#strictFailsWarnOtherwise`, `ImageFreshnessTest#skipsWhenNoSourceDir` | integration | 🔴 planned |
-| REQ-047 | 공개 설정 게이트 green | 게이트 실행(공개 설정) | E2E | 🔴 planned |
-| REQ-048 | 게이트 실행 커버리지 | `scripts/verify-build-contracts.sh`(gate-coverage 단계) | E2E | 🔴 planned |
-| REQ-049 | 컨테이너·이미지 잔존 0 | `LeakGateTest#noResidualContainers`(확장), CI 누수 단계 | E2E | 🔴 planned |
-| REQ-050 | CI 게이트 실행 | `gate.yml` 실행 기록 | E2E | 🔴 planned |
-| REQ-051 | 시크릿 없음 분기 | `gate.yml` 실행 기록 | E2E | 🔴 planned |
-| REQ-052 | chaosReport 수동 job | `gate.yml` workflow_dispatch 실행 기록 | E2E | 🔴 planned |
-| REQ-053 | Sonar JDK 21 | `sonar.yml` 실행 기록 | E2E | 🔴 planned |
-| REQ-054 | self-test 유한 시간 | `HarnessSelfTest`(preemptive timeout) | E2E | 🔴 planned |
-| REQ-055 | 문서 참조 실재 | `DocDriftTest#referencesExist`, `DocDriftTest#detectsMissingTask` | unit | 🔴 planned |
-| REQ-056 | 드리프트 정정 | `DocDriftTest` + 리뷰 | unit | 🔴 planned |
-| REQ-057 | 외부인 quickstart | `docs/onboarding-check-2026-11.md` | 수동 E2E | 🔴 planned |
-| REQ-058 | 신뢰 경계 명시 | `DocDriftTest#readmeStatesTrustBoundary` | unit | 🔴 planned |
-| REQ-059 | verifyReport 엄격 검사 | `ReportVerifierTest#detectsEachViolation`, `ReportVerifierTest#failsWhenNoArtifacts` + `verifyReport` 실행 | unit+E2E | 🔴 planned |
-| REQ-060 | 0건 도메인 skip | `ReportVerifierTest#emptyDomainsSkippedRecorded` + 공개 설정 리포트 실행 | E2E | 🔴 planned |
-| REQ-061 | baseline 실패 INVALID | `ScenarioRunnerTest#baselineFailureRecordsInvalid` | unit | 🔴 planned |
-| REQ-062 | 서비스 경유 실증 | `ServicePreconditionTest#dbFaultReachesServiceThroughProxy` | E2E | 🔴 planned |
-| REQ-063 | 시나리오 ID 키 | `GapReportTest#keyUsesScenarioId` | unit | 🔴 planned |
+| REQ-017 | YAML 대상만 실행 | `HarnessConfigTest#loadsOnlyConfiguredTargets`, `ServicePreconditionTest`(공개 설정) | E2E+unit | 🟢 green |
+| REQ-018 | 구문 오류 즉시 실패 | `HarnessConfigTest#syntaxErrorsReportYamlPath` | unit | 🟢 green |
+| REQ-019 | 의미 오류 실패 | `HarnessConfigTest#semanticErrorsReportYamlPath` | unit | 🟢 green |
+| REQ-020 | 치환 문법 | `HarnessConfigTest#substitutionRules` | unit | 🟢 green |
+| REQ-021 | 설정 오류 시 태스크 실패·리포트 불변 | `scripts/verify-build-contracts.sh`(invalid-config 단계) | E2E | 🟢 green |
+| REQ-022 | 기준선 실행 범위 재현 | `RunPlannerTest#rootConfigReproducesBaselineScope` | unit | 🟢 green |
+| REQ-023 | K1/K2 skip 명시 | `RunPlannerTest#kafkaChainOnlyForConfiguredTargets`, `ReportVerifierTest#kafkaChainSkipRecorded` | unit+E2E | 🟢 green |
+| REQ-024 | Toxiproxy 6종 × PG/MySQL | `HarnessSelfTest#faultSymptoms[toxiproxy]` | E2E | 🟢 green |
+| REQ-025 | command DOWN_BLACKHOLE | `HarnessSelfTest#faultSymptoms[docker-pause]` | E2E | 🟢 green |
+| REQ-026 | 미지원 → 예외 | `HarnessSelfTest#unsupportedFaultThrows` | E2E | 🟢 green |
+| REQ-027 | 거부/블랙홀 분리 | `ReportVerifierTest#s1AndS1bDistinct` + `verifyReport` 실행 | E2E | 🟢 green |
+| REQ-028 | 판정식 주입기 무관 | `ScenarioJudgeTest#sameProbeSameVerdictAcrossInjectors`, `ReportVerifierTest#evidenceFormatMatches` | unit+E2E | 🟢 green |
+| REQ-029 | customize 확장점 | `InjectorExtensionSelfTest#sidecarCustomization` | E2E | 🟢 green |
+| REQ-030 | direct 배선 | `InjectorExtensionSelfTest#directWiringDb`, `ReportVerifierTest#directCellExists` | E2E | 🟢 green |
+| REQ-031 | command 프로세스 관리 | `CommandInjectorTest#timeoutKillsDescendants`, `CommandInjectorTest#noShellInterpretation`, `CommandInjectorTest#recoverRetriedOnce`, `CommandInjectorTest#largeOutputNoDeadlock` | unit | 🟢 green |
+| REQ-032 | N/S 셀 | `ScenarioRunnerTest#unsupportedRecordsNs` | unit | 🟢 green |
+| REQ-033 | N/A 셀 | `ScenarioRunnerTest#notApplicableRecordsNa` | unit | 🟢 green |
+| REQ-034 | 주입 실패 INVALID | `ScenarioRunnerTest#injectionInactiveRecordsInvalid` | unit | 🟢 green |
+| REQ-035 | 원복 실패 처리 | `ScenarioRunnerTest#restoreFailureKeepsMeasuredAndInvalidatesRest` | unit | 🟢 green |
+| REQ-036 | 경계 원복 확인·미복귀 | `ReportVerifierTest#verifyCleanRecordedPerScenario`, `ScenarioRunnerTest#baselineNotRecoveredInvalidatesRest` | E2E+unit | 🟢 green |
+| REQ-037 | verdict 명시·합계 | `GapReportTest#verdictStoredAndTotalsPerVerdict` | unit | 🟢 green |
+| REQ-038 | 셀 출처 메타 | `ReportVerifierTest#cellsHaveProvenance` | E2E | 🟢 green |
+| REQ-039 | 저장소 왕복·숨김 | `GapReportTest#roundTripAndHiddenCount` | unit | 🟢 green |
+| REQ-040 | 기준선 이관 | `BaselineMigrationTest#migrates74CellsWith12Red` | unit | 🟢 green |
+| REQ-041 | 변화 분류 | `GapReportTest#changeClassification` | unit | 🟢 green |
+| REQ-042 | 저널 원자료·요약 | CI `git diff --exit-code docs/` 단계, `ReportVerifierTest#journalSummaryGenerated`, `JournalTest#summaryAggregates` | E2E+unit | 🟢 green |
+| REQ-043 | 최신 이미지 재실행 | 실행 결과물(`docs/resilience-gap-report.md` runId·변화 절) | E2E | 🟢 green |
+| REQ-044 | buildImages 단일 근거·부분 실패 | `scripts/verify-build-contracts.sh`(build-images 단계) | E2E | 🟢 green |
+| REQ-045 | 이미지 라벨 | `ImageFreshnessTest#builtImageHasLabels` | E2E | 🟢 green |
+| REQ-046 | 노후 감지·strict | `ImageFreshnessTest#staleWhenNoLabels`, `ImageFreshnessTest#staleWhenNewCommit`, `ImageFreshnessTest#staleWhenRefMismatch`, `ImageFreshnessTest#staleWhenBuiltDirty`, `ImageFreshnessTest#staleWhenWorktreeDirty`, `ImageFreshnessTest#staleWhenHarnessDockerfileChanged`, `ImageFreshnessTest#strictFailsWarnOtherwise`, `ImageFreshnessTest#skipsWhenNoSourceDir` | integration | 🟢 green |
+| REQ-047 | 공개 설정 게이트 green | 게이트 실행(공개 설정) | E2E | 🟢 green |
+| REQ-048 | 게이트 실행 커버리지 | `scripts/verify-build-contracts.sh`(gate-coverage 단계) | E2E | 🟢 green |
+| REQ-049 | 컨테이너·이미지 잔존 0 | `LeakGateTest#noResidualContainers`(확장), CI 누수 단계 | E2E | 🟢 green |
+| REQ-050 | CI 게이트 실행 | `gate.yml` 실행 기록 | E2E | 🟢 green |
+| REQ-051 | 시크릿 없음 분기 | `gate.yml` 실행 기록 | E2E | 🟢 green |
+| REQ-052 | chaosReport 수동 job | `gate.yml` workflow_dispatch 실행 기록 | E2E | 🟢 green |
+| REQ-053 | Sonar JDK 21 | `sonar.yml` 실행 기록 | E2E | 🟢 green |
+| REQ-054 | self-test 유한 시간 | `HarnessSelfTest`(preemptive timeout) | E2E | 🟢 green |
+| REQ-055 | 문서 참조 실재 | `DocDriftTest#referencesExist`, `DocDriftTest#detectsMissingTask` | unit | 🟢 green |
+| REQ-056 | 드리프트 정정 | `DocDriftTest` + 리뷰 | unit | 🟢 green |
+| REQ-057 | 외부인 quickstart | `docs/onboarding-check-2026-11.md` | 수동 E2E | 🟢 green |
+| REQ-058 | 신뢰 경계 명시 | `DocDriftTest#readmeStatesTrustBoundary` | unit | 🟢 green |
+| REQ-059 | verifyReport 엄격 검사 | `ReportVerifierTest#detectsEachViolation`, `ReportVerifierTest#failsWhenNoArtifacts` + `verifyReport` 실행 | unit+E2E | 🟢 green |
+| REQ-060 | 0건 도메인 skip | `ReportVerifierTest#emptyDomainsSkippedRecorded` + 공개 설정 리포트 실행 | E2E | 🟢 green |
+| REQ-061 | baseline 실패 INVALID | `ScenarioRunnerTest#baselineFailureRecordsInvalid` | unit | 🟢 green |
+| REQ-062 | 서비스 경유 실증 | `ServicePreconditionTest#dbFaultReachesServiceThroughProxy` | E2E | 🟢 green |
+| REQ-063 | 시나리오 ID 키 | `GapReportTest#keyUsesScenarioId` | unit | 🟢 green |
 | REQ-064 | 시크릿 있음 경로 | `gate.yml` 실행 기록 | E2E | 🔵 deferred(사용자 결정 2026-11-30) |
 
-Coverage: 0/47 green (0%) — target 100% (대상: Must 44 + 미연기 Should 3). 제외: REQ-064(Should, 🔵 연기, 사용자 결정 2026-11-30). 개정 기존 REQ(001~016)는 별도로 green 유지 필수.
+Coverage: 47/47 green (100%) — 대상: Must 44 + 미연기 Should 3. 제외: REQ-064(Should, 🔵 연기, 사용자 결정 2026-11-30).
+
+### 검증 증거 (2026-11-30)
+- 게이트(공개 설정): `./gradlew test -Pchaos.config=config/ci-public.yaml` green, `verifyGateCoverage` OK. 로컬과 CI 모두.
+- 게이트(루트 설정, strict 노후 점검): `./gradlew buildImages test -Pchaos.strictImages=true` green, 이미지 6/6 빌드.
+- 리포트(루트 설정): `./gradlew chaosReport verifyReport` → `verifyReport: OK`, 실행 `20261130-152835-6561`, 81셀(pass 60 / red 14 / N/S 4 / N/A 3 / INVALID 0).
+- 빌드 계약: `scripts/verify-build-contracts.sh` 11/11 PASS. 누수: `scripts/verify-no-leaks.sh` 0.
+- 외부인 quickstart(REQ-057): 맥락 없는 에이전트가 빈 디렉터리에서 완주, 실행 `20261130-154723-9860` — `docs/onboarding-check-2026-11.md`.
+- CI(REQ-050·051·052): GitHub Actions run 46362103259(커밋 639e343) — gate·report(PR 라벨 `run-report`)·tainted(시크릿 없음 경로) 성공. REQ-053: SonarQube 워크플로 run 46362082084 성공(JDK 21). 개정 기존 REQ(001~016)는 별도로 green 유지 필수.
 
 ## 비고
 - "시크릿 있음" 경로는 REQ-064(Should)로 분리했다. 사용자가 `TAINTED_READ_TOKEN`을 등록하지 않으면 🔵 연기로 표시한다.

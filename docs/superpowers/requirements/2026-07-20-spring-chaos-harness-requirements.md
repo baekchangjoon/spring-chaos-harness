@@ -151,29 +151,29 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-001 | 스택 기동·정상상태 확립 | `ServicePreconditionTest#stack_starts_and_baseline_ok` (설정의 대상 전부) | E2E | 🟡 재검증 대기 |
-| REQ-002 | DB Toxiproxy 경유 실증 | `ServicePreconditionTest#dbFaultReachesServiceThroughProxy`(서비스 수준), `HarnessSelfTest#faultSymptoms`(프로브 수준) | E2E | 🟡 재검증 대기 |
-| REQ-003 | 네트워크 장애 정확성(개정: 5종 → 6종) | `HarnessSelfTest#faultSymptoms` | E2E | 🟡 재검증 대기 |
-| REQ-004 | 복구 감지 | `HarnessSelfTest#faultSymptoms`(원복 후 10초 내 정상 쿼리) | E2E | 🟡 재검증 대기 |
-| REQ-005 | SQL 병리(엔진별) | `SqlFaultsSelfTest#pgSqlFaults`, `SqlFaultsSelfTest#mysqlSqlFaults` | E2E | 🟡 재검증 대기 |
-| REQ-006a | S1 down 완주 | `DbFaultScenarioTest#scenarios` | E2E | 🟡 재검증 대기 |
-| REQ-006b | S2 latency 완주 | `DbFaultScenarioTest#scenarios` | E2E | 🟡 재검증 대기 |
-| REQ-006c | S3 reset 완주 | `DbFaultScenarioTest#scenarios` | E2E | 🟡 재검증 대기 |
-| REQ-006d | S4 pool 고갈 완주 | `DbFaultScenarioTest#scenarios` | E2E | 🟡 재검증 대기 |
-| REQ-006e | S5 recover 완주 | `DbFaultScenarioTest#scenarios` | E2E | 🟡 재검증 대기 |
-| REQ-006f | S6 lock 완주(개정: 비적용은 N/A) | `DbFaultScenarioTest#scenarios`, `ScenarioRunnerTest#notApplicableRecordsNa` | E2E | 🟡 재검증 대기 |
-| REQ-007 | 정상상태 실패 vs 격차 red 분리 | `ScenarioRunnerTest#baselineFailureRecordsInvalid`, `BuildTaskTest#tagContract` | unit/int | 🟡 재검증 대기 |
-| REQ-008 | 격차 리포트 산출(개정: 병합 저장소 + 렌더링) | `GapReportTest#verdictStoredAndTotalsPerVerdict`, `GapReportTest#roundTripAndHiddenCount` | unit | 🟡 재검증 대기 |
-| REQ-009 | 결정성(재현) | `HarnessSelfTest#faultSymptoms`(2회 재현) | E2E | 🟡 재검증 대기 |
-| REQ-010 | 게이트/리포트 태스크 분리 | `BuildTaskTest#tagContract` + build.gradle `test`(HarnessSelfTest+Precondition+Unit) vs `chaosReport`(non-gating) | integration | 🟡 재검증 대기 |
+| REQ-001 | 스택 기동·정상상태 확립 | `ServicePreconditionTest#stack_starts_and_baseline_ok` (설정의 대상 전부) | E2E | 🟢 green(2026-11-30) |
+| REQ-002 | DB Toxiproxy 경유 실증 | `ServicePreconditionTest#dbFaultReachesServiceThroughProxy`(서비스 수준), `HarnessSelfTest#faultSymptoms`(프로브 수준) | E2E | 🟢 green(2026-11-30) |
+| REQ-003 | 네트워크 장애 정확성(개정: 5종 → 6종) | `HarnessSelfTest#faultSymptoms` | E2E | 🟢 green(2026-11-30) |
+| REQ-004 | 복구 감지 | `HarnessSelfTest#faultSymptoms`(원복 후 10초 내 정상 쿼리) | E2E | 🟢 green(2026-11-30) |
+| REQ-005 | SQL 병리(엔진별) | `SqlFaultsSelfTest#pgSqlFaults`, `SqlFaultsSelfTest#mysqlSqlFaults` | E2E | 🟢 green(2026-11-30) |
+| REQ-006a | S1 down 완주 | `DbFaultScenarioTest#scenarios` | E2E | 🟢 green(2026-11-30) |
+| REQ-006b | S2 latency 완주 | `DbFaultScenarioTest#scenarios` | E2E | 🟢 green(2026-11-30) |
+| REQ-006c | S3 reset 완주 | `DbFaultScenarioTest#scenarios` | E2E | 🟢 green(2026-11-30) |
+| REQ-006d | S4 pool 고갈 완주 | `DbFaultScenarioTest#scenarios` | E2E | 🟢 green(2026-11-30) |
+| REQ-006e | S5 recover 완주 | `DbFaultScenarioTest#scenarios` | E2E | 🟢 green(2026-11-30) |
+| REQ-006f | S6 lock 완주(개정: 비적용은 N/A) | `DbFaultScenarioTest#scenarios`, `ScenarioRunnerTest#notApplicableRecordsNa` | E2E | 🟢 green(2026-11-30) |
+| REQ-007 | 정상상태 실패 vs 격차 red 분리 | `ScenarioRunnerTest#baselineFailureRecordsInvalid`, `BuildTaskTest#tagContract` | unit/int | 🟢 green(2026-11-30) |
+| REQ-008 | 격차 리포트 산출(개정: 병합 저장소 + 렌더링) | `GapReportTest#verdictStoredAndTotalsPerVerdict`, `GapReportTest#roundTripAndHiddenCount` | unit | 🟢 green(2026-11-30) |
+| REQ-009 | 결정성(재현) | `HarnessSelfTest#faultSymptoms`(2회 재현) | E2E | 🟢 green(2026-11-30) |
+| REQ-010 | 게이트/리포트 태스크 분리 | `BuildTaskTest#tagContract` + build.gradle `test`(HarnessSelfTest+Precondition+Unit) vs `chaosReport`(non-gating) | integration | 🟢 green(2026-11-30) |
 | REQ-011 | 보강 문서·업로드 | docs/db-chaos-guide.md 작성 + Drive + Evernote(guide는 ENML 검증 오류로 실패, 나머지 성공) | manual | 🟢 green(guide Evernote만 예외) |
-| REQ-012 | petclinic 이미지(개정: `buildImages`) | 2026-11-30 명세 REQ-044 (`scripts/verify-build-contracts.sh`) | E2E | 🟡 재검증 대기 |
-| REQ-013 | 컨테이너·네트워크 누수 0 게이트 | `LeakGateTest#noResidualContainers`, `scripts/verify-no-leaks.sh` | integration | 🟡 재검증 대기 |
-| REQ-014 | 의존성 비종속 장애 주입(개정: SPI 경유) | `KafkaFaultScenarioTest#scenarios`, `RedisFaultScenarioTest#scenarios` | E2E | 🟡 재검증 대기 |
-| REQ-015 | Kafka/Redis 장애 시나리오(개정: 대상 0건 skip) | `KafkaFaultScenarioTest#scenarios`, `KafkaChainScenarioTest#consumptionChain`, `RedisFaultScenarioTest#scenarios` | E2E | 🟡 재검증 대기 |
-| REQ-016 | 인스턴스 장애(개정: docker-api/n/a 고정) | `InstanceFaultScenarioTest#scenarios` | E2E | 🟡 재검증 대기 |
+| REQ-012 | petclinic 이미지(개정: `buildImages`) | 2026-11-30 명세 REQ-044 (`scripts/verify-build-contracts.sh`) | E2E | 🟢 green(2026-11-30) |
+| REQ-013 | 컨테이너·네트워크 누수 0 게이트 | `LeakGateTest#noResidualContainers`, `scripts/verify-no-leaks.sh` | integration | 🟢 green(2026-11-30) |
+| REQ-014 | 의존성 비종속 장애 주입(개정: SPI 경유) | `KafkaFaultScenarioTest#scenarios`, `RedisFaultScenarioTest#scenarios` | E2E | 🟢 green(2026-11-30) |
+| REQ-015 | Kafka/Redis 장애 시나리오(개정: 대상 0건 skip) | `KafkaFaultScenarioTest#scenarios`, `KafkaChainScenarioTest#consumptionChain`, `RedisFaultScenarioTest#scenarios` | E2E | 🟢 green(2026-11-30) |
+| REQ-016 | 인스턴스 장애(개정: docker-api/n/a 고정) | `InstanceFaultScenarioTest#scenarios` | E2E | 🟢 green(2026-11-30) |
 
-Coverage: 2026-11-30 재검증 진행 중 — 최종 상태는 1단계 완료 시 갱신한다.
+Coverage: REQ-001~016 green 21/21 (100%) — 2026-11-30 재검증(공개·루트 설정 게이트, 루트 설정 리포트 실행 `20261130-152835-6561`).
 
 
 ## 인프라 확장 (2026-07-21 완료) — REQ-014~016
