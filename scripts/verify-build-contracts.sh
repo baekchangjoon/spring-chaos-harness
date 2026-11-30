@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# 빌드 계약 검증(REQ-021/044/048, REQ-042 selftest 저널). Gradle 동작 자체를 out-of-process 로 확인한다 —
+# 게이트(./gradlew test) 안에서 Gradle 을 중첩 실행하지 않기 위해서다(설계 5.14-6).
+# 전제: 직전에 게이트(./gradlew test …)가 실행되어 build/test-results/test 가 있다.
+set -euo pipefail
+
+HARNESS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$HARNESS_DIR"
+WORK="$HARNESS_DIR/build/contract"
+RUN_TAG="contract-$$-$(date +%s)"
+fail=0
+
+cleanup() {
+  docker images -q --filter "label=test-run=$RUN_TAG" | xargs -r docker rmi -f >/dev/null 2>&1 || true
+  rm -rf "$WORK"
+}
+trap cleanup EXIT INT TERM
+
+pass() { echo "PASS  $1"; }
+bad() { echo "FAIL  $1" >&2; fail=1; }
+expect_fail() { # $1=설명, 나머지=명령
+  local what="$1"; shift
+  if "$@" >"$WORK/out.log" 2>&1; then bad "$what (성공해 버림)"; else pass "$what"; fi
+}
+checksum() {
+  { find docs/reports docs/resilience-gap-report.md docs/injector-journal -type f 2>/dev/null || true; } \
+    | sort | xargs -r shasum | shasum | cut -d' ' -f1
+}
+
+rm -rf "$WORK" && mkdir -p "$WORK"
+
+# 1) 잘못된 설정 → test/chaosReport/buildImages 모두 non-zero, 리포트·저널 불변(REQ-021)
+printf 'version: 1\nbogus: true\n' > "$WORK/invalid.yaml"
+before="$(checksum)"
+for task in test chaosReport buildImages; do
+  expect_fail "잘못된 설정으로 $task 실패" ./gradlew -q "$task" "-Pchaos.config=build/contract/invalid.yaml"
+done
+[[ "$(checksum)" == "$before" ]] && pass "잘못된 설정 실행 후 docs 리포트·저널 불변" || bad "docs 가 바뀌었다"
+
+# 2) 게이트 커버리지 검증(REQ-048)
+if ! ls build/test-results/test/*.xml >/dev/null 2>&1; then
+  echo "FAIL  gate results missing — 게이트(./gradlew test)를 먼저 실행한다" >&2
+  exit 1
+fi
+if ./gradlew -q verifyGateCoverage >"$WORK/out.log" 2>&1; then pass "verifyGateCoverage 양성 대조"; else bad "verifyGateCoverage 양성 대조"; cat "$WORK/out.log" >&2; fi
+expect_fail "기대 클래스 누락 시 verifyGateCoverage 실패" \
+  ./gradlew -q verifyGateCoverage -Pchaos.extraExpected=com.chaos.DoesNotExistTest
+
+# 3) buildImages 부분 실패·필터·별칭(REQ-044)
+repo="$WORK/repo"
+mkdir -p "$repo" && printf 'FROM alpine:3.20\nCOPY . /src\n' > "$repo/Dockerfile"
+git -C "$repo" init -q -b main
+git -C "$repo" -c user.email=t@t -c user.name=t add . >/dev/null
+git -C "$repo" -c user.email=t@t -c user.name=t commit -qm init
+target_yaml() { # $1=이름 $2=이미지 $3=dir
+  cat <<Y
+  - name: $1
+    image: $2
+    port: 1
+    profile: p
+    health: /h
+    baseline: /b
+    stimulus: /s
+    db: { kind: mysql, schema: s }
+    source: { dir: "$3", build: docker-build }
+Y
+}
+{
+  echo "version: 1"; echo "targets:"
+  target_yaml missing chaos-contract-missing:test "$WORK/does-not-exist"
+  target_yaml ok "chaos-contract-ok:$RUN_TAG" "$repo"
+  echo "injectors:"; echo "  toxiproxy: { type: toxiproxy }"
+  echo "runs:"; echo "  - { targets: [missing, ok], injectors: [toxiproxy], domains: [DB] }"
+} > "$WORK/missing-source.yaml"
+if ./gradlew -q buildImages -Pchaos.config=build/contract/missing-source.yaml >"$WORK/out.log" 2>&1; then
+  bad "부분 실패인데 성공으로 끝남"
+else
+  grep -q "실패: \[missing\]" "$WORK/out.log" && pass "부분 실패 시 실패 목록과 non-zero" || bad "실패 목록 출력 없음"
+fi
+docker image inspect "chaos-contract-ok:$RUN_TAG" >/dev/null 2>&1 && pass "실패 대상이 있어도 나머지 대상은 빌드됨" || bad "성공 대상 이미지 없음"
+docker image tag "chaos-contract-ok:$RUN_TAG" "chaos-contract-ok:$RUN_TAG-keep" >/dev/null 2>&1 || true
+docker rmi -f "chaos-contract-ok:$RUN_TAG" "chaos-contract-ok:$RUN_TAG-keep" >/dev/null 2>&1 || true
+if ./gradlew -q buildImages -Pchaos.config=build/contract/missing-source.yaml -Pchaos.targets=ok >"$WORK/out.log" 2>&1 \
+   && ! grep -q "^BUILD missing" "$WORK/out.log"; then pass "-Pchaos.targets 필터"; else bad "-Pchaos.targets 필터"; fi
+docker rmi -f "chaos-contract-ok:$RUN_TAG" >/dev/null 2>&1 || true
+{
+  echo "version: 1"; echo "targets:"
+  target_yaml auth-user "chaos-contract-alias:$RUN_TAG" "$repo"
+  echo "injectors:"; echo "  toxiproxy: { type: toxiproxy }"
+  echo "runs:"; echo "  - { targets: [auth-user], injectors: [toxiproxy], domains: [DB] }"
+} > "$WORK/alias.yaml"
+if CHAOS_CONFIG=build/contract/alias.yaml scripts/build-images.sh authuser >"$WORK/out.log" 2>&1 \
+   && grep -q "OK  auth-user" "$WORK/out.log"; then pass "build-images.sh 옛 이름 authuser 별칭"; else bad "build-images.sh 별칭"; fi
+docker rmi -f "chaos-contract-alias:$RUN_TAG" >/dev/null 2>&1 || true
+
+# 4) 게이트가 남긴 selftest 저널(REQ-042)
+if grep -qs '"source":"selftest"' build/chaos/*/journal.jsonl; then pass "게이트 저널에 source=selftest 행"; else bad "selftest 저널 행 없음"; fi
+
+[[ "$fail" == "0" ]] && echo "빌드 계약 검증 통과" || { echo "빌드 계약 검증 실패" >&2; exit 1; }
