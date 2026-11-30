@@ -219,4 +219,10 @@ class ReportVerifierTest {
         Files.createDirectories(chaos.resolve("20991231-235959-ffff"));
         assertThat(RunMetaIo.latestReportDir(chaos)).contains(runDir);
     }
+
+    @Test
+    @DisplayName("REQ-076/077: S0·S7 셀도 HTTP 증거 형식 검사를 받는다")
+    void httpEvidenceIncludesS0S7() {
+        assertThat(ReportVerifier.HTTP_EVIDENCE).contains(ScenarioId.S0, ScenarioId.S7);
+    }
 }

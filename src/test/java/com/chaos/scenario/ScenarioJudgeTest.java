@@ -46,4 +46,24 @@ class ScenarioJudgeTest {
         assertThat(ScenarioJudge.s6(http(500, 10), BASE).idealMet()).isTrue();
         assertThat(ScenarioJudge.s6(HANG, BASE).minMet()).isFalse();
     }
+
+    @Test
+    @DisplayName("REQ-076: S7 은 S1 과 같은 기준 — 유한 시간 응답이 최소, 503 이 이상")
+    void s7() {
+        assertThat(ScenarioJudge.s7(http(503, 10), BASE).minMet()).isTrue();
+        assertThat(ScenarioJudge.s7(http(503, 10), BASE).idealMet()).isTrue();
+        assertThat(ScenarioJudge.s7(http(500, 10), BASE).idealMet()).isFalse();
+        assertThat(ScenarioJudge.s7(http(500, 10), BASE).minMet()).isTrue();
+        assertThat(ScenarioJudge.s7(HANG, BASE).minMet()).isFalse();
+    }
+
+    @Test
+    @DisplayName("REQ-077: S0 은 응답이 있으면 최소, <500 이면 이상, 응답이 없으면 RED")
+    void s0NoResponseIsRed() {
+        assertThat(ScenarioJudge.s0(http(200, 30)).minMet()).isTrue();
+        assertThat(ScenarioJudge.s0(http(200, 30)).idealMet()).isTrue();
+        assertThat(ScenarioJudge.s0(http(500, 30)).idealMet()).isFalse();
+        assertThat(ScenarioJudge.s0(HANG).minMet()).isFalse();
+        assertThat(ScenarioJudge.s0(http(200, 30)).evidence()).startsWith("status=200 (30ms");
+    }
 }

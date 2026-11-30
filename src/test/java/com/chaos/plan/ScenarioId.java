@@ -10,6 +10,8 @@ import java.util.Set;
  * 시나리오 카탈로그(설계 5.4). 셀 키에는 {@link #id()} 를 쓰고, 표시 라벨은 기준선 표기를 유지한다.
  */
 public enum ScenarioId {
+    // 2단계: 주입 없이 판정 요청 1회(변형 이미지 교란 측정, 설계 6.2). 기본 시나리오에 없다.
+    S0("S0", "S0 no-fault", Set.of(Domain.DB), null),
     S1("S1", "S1 down", Set.of(Domain.DB, Domain.KAFKA, Domain.REDIS), FaultKind.DOWN_REFUSE),
     // 이름 규칙 예외: 이 이름이 셀 키(scenarioId)와 gap-cells.json 직렬화 값이라 바꾸면 기준선과 키가 깨진다
     S1b("S1b", "S1b down-blackhole", Set.of(Domain.DB, Domain.KAFKA, Domain.REDIS), FaultKind.DOWN_BLACKHOLE), // NOSONAR java:S115
@@ -18,6 +20,8 @@ public enum ScenarioId {
     S4("S4", "S4 pool-exhaust", Set.of(Domain.DB), FaultKind.LATENCY),
     S5("S5", "S5 recover", Set.of(Domain.DB, Domain.KAFKA, Domain.REDIS), FaultKind.DOWN_REFUSE),
     S6("S6", "S6 table-lock", Set.of(Domain.DB), null),
+    // 2단계: 의존성 호출 예외(앱 내부 도구만, 설계 6.2). 기본 시나리오에 없다.
+    S7("S7", "S7 call-error", Set.of(Domain.DB), FaultKind.CALL_ERROR),
     K1("K1", "K1 consume-chain", Set.of(Domain.KAFKA), null), // 주입 없이 소비 체인만 확인
     K2("K2", "K2 catch-up-after-outage", Set.of(Domain.KAFKA), FaultKind.DOWN_REFUSE),
     I1("I1", "I1 freeze", Set.of(Domain.INSTANCE), null),

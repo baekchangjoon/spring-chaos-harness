@@ -41,6 +41,16 @@ public final class ScenarioJudge {
                 recovered ? "복구 후 status=" + baselineStatus + " 복귀" : "30s 내 복구 실패");
     }
 
+    /** S7 호출 예외 — S1 과 같은 기준(의존성 실패 시 빨리, 명시적으로 실패). */
+    public static Judgement s7(HttpProbe.Result r, HttpProbe.Result baseline) {
+        return s1(r, baseline);
+    }
+
+    /** S0 무장애 — 유한 시간 응답이면 최소, 5xx 가 아니면 이상. 증거는 상태·응답 시간. */
+    public static Judgement s0(HttpProbe.Result r) {
+        return new Judgement(r.responded(), r.isHttpStatus() && r.status() < 500, r.evidence(r));
+    }
+
     /** S6 테이블 락 — 무한 hang 금지, 이상 = 5xx 빠른 실패(락/쿼리 타임아웃). */
     public static Judgement s6(HttpProbe.Result r, HttpProbe.Result baseline) {
         return new Judgement(r.responded(), r.isHttpStatus() && r.status() >= 500, r.evidence(baseline));

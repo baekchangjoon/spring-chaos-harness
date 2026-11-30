@@ -80,6 +80,8 @@ public final class ScenarioRunner {
                     add(s, Verdict.INVALID, false, false, "INVALID(" + abort + ")");
                 } else if (s == ScenarioId.S6) {
                     runS6();
+                } else if (s == ScenarioId.S0) {
+                    addJudged(ScenarioId.S0, ScenarioJudge.s0(env.probe(stim, 15)), "");
                 } else {
                     runSpi(s);
                 }
@@ -164,6 +166,7 @@ public final class ScenarioRunner {
             long r0;
             switch (s) {
                 case S1, S1b -> j = ScenarioJudge.s1(env.probe(stim, 15), baseline);
+                case S7 -> j = ScenarioJudge.s7(env.probe(stim, 15), baseline);
                 case S2 -> j = ScenarioJudge.s2(env.probe(stim, 40), baseline);
                 case S3 -> j = ScenarioJudge.s3(env.probe(stim, 15), baseline);
                 case S4 -> j = ScenarioJudge.s4(env.concurrent(stim, 15, 30));
@@ -250,6 +253,7 @@ public final class ScenarioRunner {
                 case S2 -> FaultSpec.latency(dep, 3000);
                 case S3 -> FaultSpec.reset(dep);
                 case S4 -> FaultSpec.latency(dep, 2000);
+                case S7 -> FaultSpec.callError(dep);
                 default -> throw new IllegalStateException(s.toString());
             };
         }

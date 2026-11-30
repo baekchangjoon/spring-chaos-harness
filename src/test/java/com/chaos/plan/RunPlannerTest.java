@@ -185,4 +185,12 @@ class RunPlannerTest {
             Files.deleteIfExists(f);
         }
     }
+
+    @Test
+    @DisplayName("REQ-078: S0·S7 은 DB 기본 시나리오에 없다")
+    void defaultsExcludeS0S7() {
+        assertThat(ScenarioId.defaults(com.chaos.config.Domain.DB)).doesNotContain(ScenarioId.S0, ScenarioId.S7);
+        assertThat(RunPlanner.cells(root())).extracting(PlannedCell::scenario)
+                .doesNotContain(ScenarioId.S0, ScenarioId.S7);
+    }
 }

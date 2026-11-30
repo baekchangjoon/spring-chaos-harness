@@ -35,7 +35,7 @@ public final class ReportVerifier {
     static final Pattern EVIDENCE = Pattern.compile("^(status=\\d+ \\(\\d+ms, \\d+B\\)|무한 hang|연결 실패\\[).*");
 
     static final Set<ScenarioId> HTTP_EVIDENCE = EnumSet.of(
-            ScenarioId.S1, ScenarioId.S1b, ScenarioId.S2, ScenarioId.S3, ScenarioId.S6);
+            ScenarioId.S0, ScenarioId.S1, ScenarioId.S1b, ScenarioId.S2, ScenarioId.S3, ScenarioId.S6, ScenarioId.S7);
 
     private ReportVerifier() {
     }
