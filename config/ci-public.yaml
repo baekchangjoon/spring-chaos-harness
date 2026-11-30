@@ -1,0 +1,42 @@
+# 공개 설정 — 공개 대상(petclinic)만. CI 게이트와 README Quickstart 용(설계 5.14-1).
+# 상대경로는 하니스 레포 루트 기준이다(이 파일이 config/ 에 있어도 ../spring-petclinic 은 sibling).
+# 이 파일의 command 주입기는 임의 명령을 실행한다 — 신뢰 경계 안에서만 쓴다(README 참고).
+version: 1
+
+targets:
+  - name: petclinic
+    image: chaos-petclinic:local
+    port: 8080
+    profile: mysql
+    health: /actuator/health
+    baseline: /owners?lastName=
+    stimulus: /owners?lastName=
+    db: { kind: mysql, schema: petclinic, lockTable: owners }
+    source:
+      dir: "${env:PETCLINIC_DIR:-../spring-petclinic}"
+      build: dockerfile:docker/petclinic/Dockerfile
+      jarBuild: "./mvnw -q -DskipTests package"
+      artifact: "target/spring-petclinic-*.jar"
+    visibility: public
+
+injectors:
+  toxiproxy: { type: toxiproxy }
+  docker-pause:
+    type: command
+    faults:
+      DOWN_BLACKHOLE:
+        inject: [docker, pause, "${chaos.dep.container}"]
+        recover: [docker, unpause, "${chaos.dep.container}"]
+        verify: [docker, inspect, -f, "{{.State.Paused}}", "${chaos.dep.container}"]
+        verifyExpect: "true"
+      DOWN_REFUSE: unsupported
+      LATENCY: unsupported
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+
+runs:
+  - { targets: [petclinic], injectors: [toxiproxy], domains: [DB] }
+  - { targets: [petclinic], injectors: [toxiproxy, docker-pause], domains: [DB], scenarios: [S1, S1b, S2, S3, S5] }
+  - { targets: [petclinic], injectors: [docker-pause], domains: [DB], scenarios: [S1b], wiring: { DB: direct } }
+  - { targets: [petclinic], domains: [INSTANCE] }

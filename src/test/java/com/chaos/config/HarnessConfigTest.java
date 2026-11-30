@@ -1,0 +1,256 @@
+package com.chaos.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.chaos.injector.FaultKind;
+import com.chaos.support.Unit;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+@Unit
+class HarnessConfigTest {
+
+    static final Path ROOT = Path.of(System.getProperty("user.dir")).toAbsolutePath();
+
+    @TempDir
+    Path tmp;
+
+    /** 유효한 최소 대상 1개 + toxiproxy 주입기 + DB runs. 테스트마다 일부를 바꿔 쓴다. */
+    static final String VALID = """
+            version: 1
+            targets:
+              - name: petclinic
+                image: chaos-petclinic:local
+                port: 8080
+                profile: mysql
+                health: /actuator/health
+                baseline: /owners?lastName=
+                stimulus: /owners?lastName=
+                db: { kind: mysql, schema: petclinic, lockTable: owners }
+            injectors:
+              toxiproxy: { type: toxiproxy }
+            runs:
+              - { targets: [petclinic], injectors: [toxiproxy], domains: [DB] }
+            """;
+
+    private Path write(String yaml) throws IOException {
+        Path f = tmp.resolve("c.yaml");
+        Files.writeString(f, yaml);
+        return f;
+    }
+
+    private HarnessConfig load(String yaml) throws IOException {
+        return ConfigLoader.load(write(yaml), Map.of(), ROOT);
+    }
+
+    private ConfigException fail(String yaml) throws IOException {
+        Path f = write(yaml);
+        try {
+            ConfigLoader.load(f, Map.of(), ROOT);
+        } catch (ConfigException e) {
+            assertThat(e.file()).isEqualTo(f);
+            assertThat(e.getMessage()).contains(f.toString());
+            return e;
+        }
+        throw new AssertionError("ConfigException expected");
+    }
+
+    @Test
+    @DisplayName("REQ-017: YAML이 정의한 대상만 로드된다")
+    void loadsOnlyConfiguredTargets() throws IOException {
+        HarnessConfig cfg = load(VALID);
+        assertThat(cfg.targets()).extracting(TargetConfig::name).containsExactly("petclinic");
+        assertThat(cfg.target("petclinic").db().lockTable()).isEqualTo("owners");
+    }
+
+    @Test
+    @DisplayName("REQ-017: 루트 설정(6대상)과 공개 설정(petclinic)이 로드된다")
+    void rootAndPublicConfigsLoad() {
+        HarnessConfig root = ConfigLoader.load(ROOT.resolve("chaos-harness.yaml"), Map.of(), ROOT);
+        assertThat(root.targets()).extracting(TargetConfig::name)
+                .containsExactlyInAnyOrder("diary", "analytics", "mindgraph", "auth-user", "community", "petclinic");
+        HarnessConfig pub = ConfigLoader.load(ROOT.resolve("config/ci-public.yaml"), Map.of(), ROOT);
+        assertThat(pub.targets()).extracting(TargetConfig::name).containsExactly("petclinic");
+        assertThat(pub.injectors()).containsOnlyKeys("toxiproxy", "docker-pause");
+    }
+
+    @Test
+    @DisplayName("REQ-017: 존재하지 않는 설정 파일은 경로를 담아 실패한다")
+    void missingFileFails() {
+        Path missing = tmp.resolve("nope.yaml");
+        assertThatThrownBy(() -> ConfigLoader.load(missing, Map.of(), ROOT))
+                .isInstanceOf(ConfigException.class)
+                .hasMessageContaining(missing.toString());
+    }
+
+    static Stream<Arguments> syntaxErrors() {
+        return Stream.of(
+                Arguments.of(VALID.replace("port: 8080", "prot: 8080"), "targets[0].prot"),
+                Arguments.of(VALID.replace("    port: 8080\n", ""), "targets[0].port"),
+                Arguments.of(VALID.replace("port: 8080", "port: null"), "targets[0].port"),
+                Arguments.of(VALID.replace("kind: mysql", "kind: oracle"), "targets[0].db.kind"),
+                Arguments.of(VALID.replace("type: toxiproxy", "type: chaosmesh"), "injectors.toxiproxy.type"));
+    }
+
+    @ParameterizedTest(name = "{1}")
+    @MethodSource("syntaxErrors")
+    @DisplayName("REQ-018: 구문 오류는 YAML 경로를 담아 실패한다")
+    void syntaxErrorsReportYamlPath(String yaml, String yamlPath) throws IOException {
+        assertThat(fail(yaml).yamlPath()).isEqualTo(yamlPath);
+    }
+
+    static final String CMD_ALL_UNSUPPORTED = """
+              cmd:
+                type: command
+                faults:
+                  DOWN_REFUSE: unsupported
+                  DOWN_BLACKHOLE: unsupported
+                  LATENCY: unsupported
+                  RESET: unsupported
+                  BANDWIDTH: unsupported
+            """;
+
+    static Stream<Arguments> semanticErrors() {
+        return Stream.of(
+                Arguments.of(VALID.replace("targets: [petclinic], injectors", "targets: [ghost], injectors"), "runs[0].targets[0]"),
+                Arguments.of(VALID.replace("domains: [DB]", "domains: [REDIS]"), "runs[0].domains"),
+                Arguments.of(VALID.replace("injectors: [toxiproxy]", "injectors: [nope]"), "runs[0].injectors[0]"),
+                Arguments.of(VALID.replace("targets:\n  - name: petclinic",
+                        "targets:\n  - name: petclinic\n    image: x\n    port: 1\n    profile: p\n    health: /h\n"
+                                + "    baseline: /b\n    stimulus: /s\n    db: { kind: mysql, schema: s }\n  - name: petclinic"),
+                        "targets[1].name"),
+                Arguments.of(VALID.replace("  toxiproxy: { type: toxiproxy }\n",
+                        "  toxiproxy: { type: toxiproxy }\n" + CMD_ALL_UNSUPPORTED), "injectors.cmd.faults.TIMEOUT"),
+                Arguments.of(VALID.replace("domains: [DB] }", "domains: [DB], wiring: { KAFKA: direct } }"), "runs[0].wiring.KAFKA"),
+                Arguments.of(VALID.replace("version: 1", "version: 2"), "version"),
+                Arguments.of(VALID.replace("    db: { kind",
+                        "    source: { dir: ../x }\n    db: { kind"), "targets[0].source.build"),
+                Arguments.of(VALID.replace("injectors: [toxiproxy], ", ""), "runs[0].injectors"),
+                Arguments.of(VALID.replace("domains: [DB]", "domains: [INSTANCE]"), "runs[0].injectors"),
+                Arguments.of(VALID.replace("domains: [DB] }", "domains: [DB], wiring: { DB: direct } }"), "runs[0].wiring.DB"));
+    }
+
+    @ParameterizedTest(name = "{1}")
+    @MethodSource("semanticErrors")
+    @DisplayName("REQ-019: 의미 오류는 로드 시 YAML 경로를 담아 실패한다")
+    void semanticErrorsReportYamlPath(String yaml, String yamlPath) throws IOException {
+        assertThat(fail(yaml).yamlPath()).isEqualTo(yamlPath);
+    }
+
+    static final String DOCKER_PAUSE = """
+              docker-pause:
+                type: command
+                faults:
+                  DOWN_BLACKHOLE:
+                    inject: [docker, pause, "${chaos.dep.container}"]
+                    recover: [docker, unpause, "${chaos.dep.container}"]
+                    verify: [docker, inspect, -f, "{{.State.Paused}}", "${chaos.dep.container}"]
+                    verifyExpect: "true"
+                  DOWN_REFUSE: unsupported
+                  LATENCY: unsupported
+                  RESET: unsupported
+                  TIMEOUT: unsupported
+                  BANDWIDTH: unsupported
+            """;
+
+    private String withInjector(String block) {
+        return VALID.replace("  toxiproxy: { type: toxiproxy }\n", "  toxiproxy: { type: toxiproxy }\n" + block);
+    }
+
+    @Test
+    @DisplayName("REQ-020: 치환 문법 — 리터럴 {{…}} 보존, 미정의/비허용 변수 오류, 이스케이프, env 기본값")
+    void substitutionRules() throws IOException {
+        HarnessConfig cfg = load(withInjector(DOCKER_PAUSE));
+        var cmd = (CommandInjectorConfig) cfg.injectors().get("docker-pause");
+        FaultCommandConfig bh = cmd.faults().get(FaultKind.DOWN_BLACKHOLE).orElseThrow();
+        assertThat(bh.verify()).contains("{{.State.Paused}}");
+        assertThat(cmd.faults().get(FaultKind.LATENCY)).isEmpty();
+        assertThat(Substitution.chaosVars(bh.inject(), Map.of("dep.container", "abc")))
+                .containsExactly("docker", "pause", "abc");
+
+        assertThat(fail(withInjector(DOCKER_PAUSE.replace("[docker, pause, \"${chaos.dep.container}\"]",
+                "[docker, pause, \"${chaos.foo}\"]"))).yamlPath())
+                .isEqualTo("injectors.docker-pause.faults.DOWN_BLACKHOLE.inject[2]");
+        assertThat(fail(withInjector(DOCKER_PAUSE.replace("[docker, pause, \"${chaos.dep.container}\"]",
+                "[docker, pause, \"${env:X}\"]"))).getMessage()).contains("허용되지 않은");
+        assertThat(fail(withInjector(DOCKER_PAUSE.replace("[docker, pause, \"${chaos.dep.container}\"]",
+                "[docker, pause, \"${chaos.uuid}\"]"))).getMessage()).contains("chaos.uuid");
+
+        HarnessConfig esc = load(withInjector(DOCKER_PAUSE.replace("[docker, pause, \"${chaos.dep.container}\"]",
+                "[docker, pause, \"$${chaos.x}\", \"${chaos.dep.container}\"]")));
+        FaultCommandConfig escBh = ((CommandInjectorConfig) esc.injectors().get("docker-pause"))
+                .faults().get(FaultKind.DOWN_BLACKHOLE).orElseThrow();
+        assertThat(Substitution.chaosVars(escBh.inject(), Map.of("dep.container", "c")))
+                .containsExactly("docker", "pause", "${chaos.x}", "c");
+
+        String withSource = VALID.replace("    db: { kind",
+                "    source: { dir: \"${env:P:-../x}\", build: docker-build }\n    db: { kind");
+        assertThat(load(withSource).target("petclinic").source().dir()).isEqualTo(ROOT.resolve("../x").normalize());
+        assertThat(fail(VALID.replace("    db: { kind",
+                "    source: { dir: \"${env:P}\", build: docker-build }\n    db: { kind")).yamlPath())
+                .isEqualTo("targets[0].source.dir");
+    }
+
+    @Test
+    @DisplayName("REQ-020: payloadTemplate 의 ${chaos.uuid} 는 렌더링마다 새 값")
+    void payloadTemplateUuid() throws IOException {
+        HarnessConfig cfg = load(VALID.replace("    db: { kind",
+                "    dependencies: { kafka: true }\n"
+                        + "    kafkaChain: { topic: t, payloadTemplate: '{\"id\":\"${chaos.uuid}\",\"at\":\"${chaos.now}\"}',"
+                        + " resultPath: /r, jsonPath: n }\n    db: { kind"));
+        KafkaChainConfig kc = cfg.target("petclinic").kafkaChain();
+        String a = kc.renderPayload();
+        String b = kc.renderPayload();
+        assertThat(a).doesNotContain("${").isNotEqualTo(b);
+    }
+
+    @Test
+    @DisplayName("REQ-020: infraOnly self-test 에서 service.* 변수를 쓰는 주입기는 거부된다")
+    void infraOnlyServiceVarRejected() throws IOException {
+        HarnessConfig cfg = load(withInjector(DOCKER_PAUSE.replace(
+                "[docker, pause, \"${chaos.dep.container}\"]", "[docker, pause, \"${chaos.service.container}\"]")));
+        assertThatThrownBy(() -> ConfigLoader.validateForInfraOnly("docker-pause", cfg.injectors().get("docker-pause")))
+                .isInstanceOf(ConfigException.class).hasMessageContaining("service.container");
+        ConfigLoader.validateForInfraOnly("toxiproxy", cfg.injectors().get("toxiproxy"));
+    }
+
+    @Test
+    @DisplayName("REQ-020: 상대경로는 설정 파일 위치와 무관하게 하니스 루트 기준")
+    void relativePathsResolveFromRepoRoot() {
+        HarnessConfig pub = ConfigLoader.load(ROOT.resolve("config/ci-public.yaml"), Map.of(), ROOT);
+        assertThat(pub.target("petclinic").source().dir()).isEqualTo(ROOT.resolve("../spring-petclinic").normalize());
+    }
+
+    @Test
+    @DisplayName("공백·한글이 든 경로도 그대로 해석된다")
+    void pathWithSpacesResolves() throws IOException {
+        String yaml = VALID.replace("    db: { kind",
+                "    source: { dir: \"${env:D}\", build: docker-build }\n    db: { kind");
+        HarnessConfig cfg = ConfigLoader.load(write(yaml), Map.of("D", "/tmp/내 드라이브/x"), ROOT);
+        assertThat(cfg.target("petclinic").source().dir()).isEqualTo(Path.of("/tmp/내 드라이브/x"));
+    }
+
+    @Test
+    @DisplayName("REQ-018: 중복 맵 키는 오류다")
+    void duplicateKeyFails() throws IOException {
+        assertThat(fail(VALID.replace("    port: 8080\n", "    port: 8080\n    port: 8081\n")).getMessage())
+                .contains("Duplicate");
+    }
+
+    @Test
+    @DisplayName("빈 파일·매핑이 아닌 YAML 은 파일 경로를 담아 실패한다")
+    void emptyOrNonMappingFileFails() throws IOException {
+        fail("");
+        fail("- a\n- b\n");
+    }
+}
