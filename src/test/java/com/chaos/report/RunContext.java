@@ -27,17 +27,19 @@ public final class RunContext {
         // 강제 종료(Ctrl-C/SIGTERM) 경로에서도 이 실행의 도구 보조 컨테이너를 지운다(REQ-073). 1회만 등록한다.
         Runtime.getRuntime().addShutdownHook(new Thread(() -> com.chaos.support.HelperSweeper.sweepRunHelpers(id),
                 "chaos-helper-sweep"));
-        return new RunContext(id, null, new FileJournal(buildChaosDir().resolve(id).resolve("journal.jsonl")));
+        return new RunContext(id, null, new FileJournal(buildChaosDir().resolve(id).resolve("journal.jsonl")), null);
     }
 
     private final String runId;
     private volatile String harnessSha;
     private volatile Journal journal;
+    private final Path buildChaos; // null = 하니스 루트의 build/chaos
 
-    private RunContext(String runId, String harnessSha, Journal journal) {
+    private RunContext(String runId, String harnessSha, Journal journal, Path buildChaos) {
         this.runId = runId;
         this.harnessSha = harnessSha;
         this.journal = journal;
+        this.buildChaos = buildChaos;
     }
 
     public static RunContext current() {
@@ -46,7 +48,12 @@ public final class RunContext {
 
     /** 테스트용 독립 컨텍스트. */
     public static RunContext of(String runId, String harnessSha, Journal journal) {
-        return new RunContext(runId, harnessSha, journal);
+        return new RunContext(runId, harnessSha, journal, null);
+    }
+
+    /** 테스트용 독립 컨텍스트(실행 디렉터리 위치 지정). */
+    public static RunContext of(String runId, String harnessSha, Journal journal, Path buildChaos) {
+        return new RunContext(runId, harnessSha, journal, buildChaos);
     }
 
     private static String newRunId() {
@@ -63,7 +70,7 @@ public final class RunContext {
     }
 
     public Path dir() {
-        return buildChaosDir().resolve(runId);
+        return (buildChaos == null ? buildChaosDir() : buildChaos).resolve(runId);
     }
 
     /** 하니스 커밋(짧은 SHA). git 이 없으면 unknown. */
@@ -120,8 +127,11 @@ public final class RunContext {
      */
     public synchronized void finish(HarnessConfig cfg) {
         Path root = cfg.root();
+        com.chaos.config.ReportConfig rc = cfg.report();
         try {
-            Path storeFile = root.resolve("docs/reports/gap-cells.json");
+            // 셀 저장소는 설정이 정한다(REQ-075). 비교 실행은 gap 저장소·기준선 비교를 건드리지 않는다.
+            Path storeFile = root.resolve(rc.cellStore());
+            Files.createDirectories(storeFile.getParent());
             CellStore store = CellStore.load(storeFile);
             store.merge(cells);
             store.save(storeFile);
@@ -129,12 +139,23 @@ public final class RunContext {
                 Files.createDirectories(dir());
                 Files.writeString(dir().resolve("cells.jsonl"), "");
             }
+            if (rc.keepJournals()) {
+                Path copy = root.resolve("docs/reports/compare-journals/" + runId + ".jsonl");
+                Files.createDirectories(copy.getParent());
+                Path src = dir().resolve("journal.jsonl");
+                if (Files.exists(src)) {
+                    Files.copy(src, copy, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } else {
+                    Files.writeString(copy, "");
+                }
+            }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
         List<String> skipped = RunPlanner.skipped(cfg);
         skipped.forEach(s -> System.out.println("[chaos] 생략: " + s));
-        RunMetaIo.write(dir(), new RunMeta(runId, root.relativize(cfg.file()).toString(), harnessSha(), skipped));
+        RunMetaIo.write(dir(), new RunMeta(runId, root.relativize(cfg.file()).toString(), harnessSha(), skipped,
+                rc.cellStore()));
     }
 
     static String git(String... args) {

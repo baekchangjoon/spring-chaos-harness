@@ -49,6 +49,26 @@ public final class RunMetaIo {
         }
     }
 
+    /** cellStore 가 같은 실행 중 최신(REQ-075). cellStore 없는 이전 meta 는 gap 저장소로 본다. */
+    public static Optional<Path> latestReportDir(Path buildChaos, String cellStore) {
+        if (!Files.isDirectory(buildChaos)) {
+            return Optional.empty();
+        }
+        try (Stream<Path> s = Files.list(buildChaos)) {
+            return s.filter(Files::isDirectory)
+                    .filter(p -> RUN_DIR.matcher(p.getFileName().toString()).matches())
+                    .filter(p -> Files.exists(p.resolve("meta.json")) && Files.exists(p.resolve("cells.jsonl")))
+                    .filter(p -> read(p).storeOrGap().equals(cellStore))
+                    .max(Comparator.comparing(p -> p.getFileName().toString()));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    public static Optional<RunMeta> latest(Path buildChaos, String cellStore) {
+        return latestReportDir(buildChaos, cellStore).map(RunMetaIo::read);
+    }
+
     public static Optional<RunMeta> latest(Path buildChaos) {
         return latestReportDir(buildChaos).map(RunMetaIo::read);
     }

@@ -89,17 +89,9 @@ public final class ReportVerifier {
             if (judged && HTTP_EVIDENCE.contains(c.scenario()) && !EVIDENCE.matcher(c.evidence()).matches()) {
                 v.add("근거 형식 불일치: " + c.key() + " → " + c.evidence());
             }
-            // 5. 원복 확인(REQ-036) — 실제 주입이 일어난 판정 SPI 셀
+            // 5. 원복 확인(REQ-036·081) — 실제 주입이 일어난 판정 SPI 셀. 셀 키 전체와 시도 수로 매칭한다
             if (judged && c.scenario().viaSpi() && cfg.injectors().containsKey(c.injector())) {
-                Optional<Journal.JournalEntry> e = journal.stream()
-                        .filter(j -> "report".equals(j.source()) && c.injector().equals(j.injector())
-                                && c.service().equals(j.target()) && c.scenario().id().equals(j.scenarioId()))
-                        .findFirst();
-                if (e.isEmpty()) {
-                    v.add("저널에 verifyClean 기록 없음: " + c.key());
-                } else if (!cleanOk(e.get().verifyClean(), cfg.injectors().get(c.injector()), need.orElse(null))) {
-                    v.add("verifyClean 이 허용값이 아님(" + e.get().verifyClean() + "): " + c.key());
-                }
+                v.addAll(journalViolations(c, journal, cfg.injectors().get(c.injector())));
             }
             // 6. 출처(REQ-038)
             for (String f : new String[]{c.runId(), c.injector(), c.imageId(), c.sourceRev(), c.harnessSha(), c.timestamp()}) {
@@ -110,7 +102,15 @@ public final class ReportVerifier {
             }
         }
 
-        // 7. 쓰인 설정 주입기의 저널 요약(REQ-042)
+        // 8. 비교 실행 검사(REQ-075) — 이번 runId 의 계획 셀만
+        if (cfg.report().isCompare()) {
+            v.addAll(compareViolations(cfg, meta, cells));
+        }
+
+        // 7. 쓰인 설정 주입기의 저널 요약(REQ-042) — gap 리포트를 렌더링하는 설정에서만
+        if (!cfg.report().gapReport()) {
+            return v;
+        }
         Set<String> used = new HashSet<>();
         cells.forEach(c -> {
             if (cfg.injectors().containsKey(c.injector())) {
@@ -121,6 +121,118 @@ public final class ReportVerifier {
             if (!Files.exists(cfg.root().resolve("docs/injector-journal/" + inj + ".md"))) {
                 v.add("저널 요약 없음: docs/injector-journal/" + inj + ".md");
             }
+        }
+        return v;
+    }
+
+    /** 셀 키 전체(주입기·대상·시나리오 + 도메인·배선)로 매칭되는 source=report 행. 1단계 행(도메인·배선 null)도 매칭한다. */
+    static List<Journal.JournalEntry> rowsFor(Cell c, List<Journal.JournalEntry> journal) {
+        return journal.stream()
+                .filter(j -> "report".equals(j.source()) && c.injector().equals(j.injector())
+                        && c.service().equals(j.target()) && c.scenario().id().equals(j.scenarioId())
+                        && (j.domain() == null || j.domain().equals(c.domain().name()))
+                        && (j.wiring() == null || j.wiring().equals(c.wiring().display())))
+                .toList();
+    }
+
+    /** 행 없음, 판정 시도보다 행이 적음, verifyClean 이 허용값이 아님을 위반으로 낸다(REQ-081). */
+    static List<String> journalViolations(Cell c, List<Journal.JournalEntry> journal, InjectorConfig ic) {
+        List<String> v = new ArrayList<>();
+        List<Journal.JournalEntry> rows = rowsFor(c, journal);
+        if (rows.isEmpty()) {
+            v.add("저널에 verifyClean 기록 없음: " + c.key());
+            return v;
+        }
+        if (c.attempts() != null) {
+            long judged = c.attempts().stream()
+                    .filter(a -> a.verdict() == Verdict.PASS || a.verdict() == Verdict.RED).count();
+            if (rows.size() < judged) {
+                v.add("저널 행 부족(" + rows.size() + " < 판정 시도 " + judged + "): " + c.key());
+            }
+        }
+        FaultKind need = c.scenario().requiredFault().orElse(null);
+        for (Journal.JournalEntry j : rows) {
+            if (!cleanOk(j.verifyClean(), ic, need)) {
+                v.add("verifyClean 이 허용값이 아님(" + j.verifyClean() + ", 시도 " + j.attempt() + "): " + c.key());
+                break;
+            }
+        }
+        return v;
+    }
+
+    /**
+     * 비교 실행 검사(REQ-075): ① 계획 키가 이번 runId 로 저장소에 있다 ② 이번 셀·시도에 INVALID 가 없다
+     * ③ 측정 셀(SPI·S0, NS 제외)의 attempts 수 = 반복 수 ④ 저널 사본이 있다 ⑤ CTK 결과.
+     */
+    static List<String> compareViolations(HarnessConfig cfg, RunMeta meta, List<Cell> cells) {
+        List<String> v = new ArrayList<>();
+        Path root = cfg.root();
+        Map<String, Cell> store = new HashMap<>();
+        CellStore.load(root.resolve(cfg.report().cellStore())).cells().forEach(c -> store.put(c.key(), c));
+        Map<String, Integer> repeat = new HashMap<>();
+        for (com.chaos.plan.RunUnit u : RunPlanner.plan(cfg)) {
+            for (ScenarioId s : u.scenarios()) {
+                repeat.put(RunPlanner.cellOf(u, s).key(), u.repeatOf(s));
+            }
+        }
+        for (PlannedCell pc : RunPlanner.cells(cfg)) {
+            Cell c = store.get(pc.key());
+            if (c == null || !meta.runId().equals(c.runId())) {
+                v.add("비교 저장소에 이번 실행 셀 없음: " + pc.key());
+            }
+        }
+        for (Cell c : cells) {
+            if (c.verdict() == Verdict.INVALID) {
+                v.add("비교 실행에 INVALID 셀: " + c.key() + " → " + c.evidence());
+            }
+            if (c.attempts() != null && c.attempts().stream().anyMatch(a -> a.verdict() == Verdict.INVALID)) {
+                v.add("비교 실행에 INVALID 시도: " + c.key());
+            }
+            boolean measured = c.scenario().viaSpi() || c.scenario() == ScenarioId.S0;
+            if (measured && c.verdict() != Verdict.NS && c.verdict() != Verdict.INVALID) {
+                int n = repeat.getOrDefault(c.key(), 1);
+                int got = c.attempts() == null ? 0 : c.attempts().size();
+                if (got != n) {
+                    v.add("attempts 수 불일치(" + got + " ≠ 반복 " + n + "): " + c.key());
+                }
+            }
+        }
+        if (cfg.report().keepJournals()
+                && !Files.exists(root.resolve("docs/reports/compare-journals/" + meta.runId() + ".jsonl"))) {
+            v.add("저널 사본 없음: docs/reports/compare-journals/" + meta.runId() + ".jsonl");
+        }
+        if (com.chaos.ctk.CtkConditions.applies(cfg)) {
+            v.addAll(ctkViolations(root, meta.runId()));
+        }
+        return v;
+    }
+
+    /** CTK 결과(REQ-097): 이번 runId, 기대 실험 3개, 모두 잔존 clean. */
+    static List<String> ctkViolations(Path root, String runId) {
+        List<String> v = new ArrayList<>();
+        Path f = root.resolve("docs/reports/ctk-results.json");
+        if (!Files.exists(f)) {
+            v.add("CTK 결과 없음: " + f);
+            return v;
+        }
+        CtkResults r;
+        try {
+            r = CellStore.MAPPER.readValue(f.toFile(), CtkResults.class);
+        } catch (java.io.IOException e) {
+            v.add("CTK 결과를 읽을 수 없다: " + e.getMessage());
+            return v;
+        }
+        if (!runId.equals(r.runId())) {
+            v.add("CTK 결과 runId 가 이번 실행이 아님: " + r.runId() + " ≠ " + runId);
+        }
+        List<String> names = r.experiments() == null ? List.of()
+                : r.experiments().stream().map(CtkResults.Experiment::name).toList();
+        if (!new HashSet<>(names).equals(new HashSet<>(CtkResults.EXPECTED))) {
+            v.add("CTK 실험 3개가 아님: " + names);
+        }
+        if (r.experiments() != null) {
+            r.experiments().stream().filter(x -> !"clean".equals(x.residual()))
+                    .forEach(x -> v.add("CTK 실험 후 장애 잔존: " + x.name() + " residual=" + x.residual()));
         }
         return v;
     }

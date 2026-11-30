@@ -12,7 +12,7 @@ public final class VerifyReportCli {
 
     public static void main(String[] args) {
         HarnessConfig cfg = ConfigLoader.loadDefault();
-        var dir = RunMetaIo.latestReportDir(cfg.root().resolve("build/chaos"));
+        var dir = RunMetaIo.latestReportDir(cfg.root().resolve("build/chaos"), cfg.report().cellStore());
         if (dir.isEmpty()) {
             System.err.println("verifyReport: 산출물 없음 — build/chaos 에 meta.json·cells.jsonl 이 있는 실행이 없다");
             System.exit(1);

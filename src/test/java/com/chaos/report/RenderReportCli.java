@@ -21,7 +21,15 @@ public final class RenderReportCli {
     }
 
     public static void main(String[] args) throws IOException {
-        HarnessConfig cfg = ConfigLoader.loadDefault();
+        run(ConfigLoader.loadDefault());
+    }
+
+    /** gapReport: false(비교 실행)면 아무것도 쓰지 않는다(REQ-075). */
+    public static void run(HarnessConfig cfg) throws IOException {
+        if (!cfg.report().gapReport()) {
+            System.out.println("report rendering skipped: report.gapReport=false (" + cfg.report().cellStore() + ")");
+            return;
+        }
         Path root = cfg.root();
         Files.writeString(root.resolve("docs/resilience-gap-report.md"), render(cfg));
         System.out.println("report rendered: " + root.resolve("docs/resilience-gap-report.md"));
@@ -31,7 +39,7 @@ public final class RenderReportCli {
     /** 최신 리포트 실행의 저널 원자료 → docs/injector-journal/&lt;injector&gt;.md(설정 주입기 중 쓰인 것만). */
     public static void renderJournals(HarnessConfig cfg) throws IOException {
         Path root = cfg.root();
-        var dir = RunMetaIo.latestReportDir(root.resolve("build/chaos"));
+        var dir = RunMetaIo.latestReportDir(root.resolve("build/chaos"), cfg.report().cellStore());
         if (dir.isEmpty()) {
             return;
         }
@@ -61,7 +69,7 @@ public final class RenderReportCli {
         }
         Set<String> planned = RunPlanner.cells(cfg).stream().map(PlannedCell::key).collect(Collectors.toSet());
         Set<String> targets = cfg.targets().stream().map(TargetConfig::name).collect(Collectors.toSet());
-        RunMeta meta = RunMetaIo.latest(root.resolve("build/chaos"))
+        RunMeta meta = RunMetaIo.latest(root.resolve("build/chaos"), cfg.report().cellStore())
                 .orElse(new RunMeta("-", root.relativize(cfg.file()).toString(), "-", RunPlanner.skipped(cfg)));
         Path notesFile = root.resolve("docs/reports/notes.md");
         Optional<String> notes = Files.exists(notesFile) ? Optional.of(Files.readString(notesFile)) : Optional.empty();

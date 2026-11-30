@@ -225,4 +225,119 @@ class ReportVerifierTest {
     void httpEvidenceIncludesS0S7() {
         assertThat(ReportVerifier.HTTP_EVIDENCE).contains(ScenarioId.S0, ScenarioId.S7);
     }
+
+    // ------------------------------------------------------------ 2단계(REQ-075·081)
+
+    @Test
+    @DisplayName("REQ-075: gapReport: false 면 저널 요약 부재는 위반이 아니다")
+    void journalSummaryNotRequiredWhenGapReportOff() throws IOException {
+        Files.writeString(root.resolve("config/ci-public.yaml"), "report: { gapReport: false }\n"
+                + Files.readString(REPO.resolve("config/ci-public.yaml")));
+        cfg = ConfigLoader.load(root.resolve("config/ci-public.yaml"), Map.of(), root);
+        assertThat(verify(f -> f.summaries = false)).noneMatch(x -> x.contains("저널 요약"));
+    }
+
+    @Test
+    @DisplayName("REQ-081: 저널 행은 셀 키 전체(도메인·배선)로 매칭되고, 행 수가 판정 시도보다 적거나 ACTIVE 면 위반")
+    void journalMatchesFullCellKeyAndAttempts() {
+        Cell db = new Cell(RUN, "netem", com.chaos.config.Wiring.DIRECT, com.chaos.config.Domain.DB, "auth-user",
+                ScenarioId.S1, "S1 down", Verdict.RED, false, false, "무한 hang", "i", "r", "s", "t");
+        Cell redis = new Cell(RUN, "netem", com.chaos.config.Wiring.DIRECT, com.chaos.config.Domain.REDIS, "auth-user",
+                ScenarioId.S1, "S1 down", Verdict.RED, false, false, "무한 hang", "i", "r", "s", "t");
+        var rowDb = new Journal.JournalEntry(RUN, "s", "netem", "auth-user", "S1", com.chaos.injector.FaultKind.DOWN_REFUSE,
+                1, 1, Verification.ACTIVE, Verification.INACTIVE, null, "report", "DB", "direct", 1, "independent", null);
+        assertThat(ReportVerifier.rowsFor(db, List.of(rowDb))).hasSize(1);
+        assertThat(ReportVerifier.rowsFor(redis, List.of(rowDb))).isEmpty();
+        // 1단계 행(도메인·배선 없음)은 호환을 위해 매칭된다
+        var legacy = new Journal.JournalEntry(RUN, "s", "netem", "auth-user", "S1", com.chaos.injector.FaultKind.DOWN_REFUSE,
+                1, 1, Verification.ACTIVE, Verification.INACTIVE, null, "report");
+        assertThat(ReportVerifier.rowsFor(redis, List.of(legacy))).hasSize(1);
+
+        Attempt a = Attempt.http(Verdict.RED, false, false, "TIMEOUT", 15000, false, "무한 hang");
+        Cell rep = new Cell(RUN, "netem", com.chaos.config.Wiring.DIRECT, com.chaos.config.Domain.DB, "auth-user",
+                ScenarioId.S1, "S1 down", Verdict.RED, false, false, "무한 hang", "i", "r", "s", "t", List.of(a, a), false);
+        assertThat(ReportVerifier.journalViolations(rep, List.of(rowDb), null)).anyMatch(x -> x.contains("저널 행 부족"));
+        var active = new Journal.JournalEntry(RUN, "s", "netem", "auth-user", "S1", com.chaos.injector.FaultKind.DOWN_REFUSE,
+                1, 1, Verification.ACTIVE, Verification.ACTIVE, null, "report", "DB", "direct", 2, "independent", null);
+        assertThat(ReportVerifier.journalViolations(rep, List.of(rowDb, active), null)).anyMatch(x -> x.contains("verifyClean"));
+        assertThat(ReportVerifier.journalViolations(rep, List.of(rowDb, rowDb), null)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("REQ-081: KafkaChain K2 행(도메인 KAFKA)도 셀과 매칭된다")
+    void k2RowMatches() {
+        Cell k2 = new Cell(RUN, "toxiproxy", com.chaos.config.Wiring.PROXIED, com.chaos.config.Domain.KAFKA, "analytics",
+                ScenarioId.K2, "K2", Verdict.PASS, true, true, "ok", "i", "r", "s", "t");
+        var row = new Journal.JournalEntry(RUN, "s", "toxiproxy", "analytics", "K2", com.chaos.injector.FaultKind.DOWN_REFUSE,
+                1, 1, Verification.ACTIVE, Verification.INACTIVE, null, "report", "KAFKA", "proxied", 1, "independent", null);
+        assertThat(ReportVerifier.rowsFor(k2, List.of(row))).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("REQ-075: 비교 검사는 이번 runId 의 계획 셀만 보고 INVALID·attempts 부족·사본 없음을 위반으로 본다")
+    void compareChecksScopedToRun() throws IOException {
+        Files.writeString(root.resolve("config/ci-public.yaml"),
+                "report: { cellStore: docs/reports/compare-cells.json, gapReport: false, keepJournals: true }\n"
+                        + Files.readString(REPO.resolve("config/ci-public.yaml")));
+        cfg = ConfigLoader.load(root.resolve("config/ci-public.yaml"), Map.of(), root);
+        Attempt one = Attempt.http(Verdict.RED, false, false, "TIMEOUT", 15000, false, "무한 hang");
+        java.util.function.Consumer<Fixture> compare = f -> {
+            f.cells.replaceAll(c -> c.verdict() == Verdict.NS || !(c.scenario().viaSpi() || c.scenario() == ScenarioId.S0) ? c
+                    : new Cell(c.runId(), c.injector(), c.wiring(), c.domain(), c.service(), c.scenario(), c.label(),
+                    c.verdict(), c.minMet(), c.idealMet(), c.evidence(), c.imageId(), c.sourceRev(), c.harnessSha(),
+                    c.timestamp(), List.of(one), false));
+        };
+        java.util.function.Function<Fixture, List<String>> run = f -> {
+            try {
+                write(f);
+                List<Cell> store = new ArrayList<>(f.cells);
+                // 다른 실행의 INVALID 셀(계획 밖 대상)은 이번 검사 대상이 아니다
+                store.add(new Cell("20261101-000000-0000", "netem", com.chaos.config.Wiring.DIRECT,
+                        com.chaos.config.Domain.DB, "auth-user", ScenarioId.S1, "S1", Verdict.INVALID, false, false,
+                        "INVALID(x)", "i", "r", "s", "t"));
+                CellStore cs = CellStore.load(root.resolve("docs/reports/compare-cells.json"));
+                cs.merge(store);
+                cs.save(root.resolve("docs/reports/compare-cells.json"));
+                return ReportVerifier.verify(runDir, cfg);
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        };
+        Fixture ok = ok();
+        compare.accept(ok);
+        Files.createDirectories(root.resolve("docs/reports/compare-journals"));
+        Files.writeString(root.resolve("docs/reports/compare-journals/" + RUN + ".jsonl"), "");
+        assertThat(run.apply(ok)).isEmpty();
+
+        Fixture invalid = ok();
+        compare.accept(invalid);
+        replace(invalid, "toxiproxy", "proxied", ScenarioId.S3, c -> with(c, Verdict.INVALID, "INVALID(주입 실패: x)"));
+        assertThat(run.apply(invalid)).anyMatch(x -> x.contains("INVALID"));
+
+        Fixture noAttempts = ok();
+        assertThat(run.apply(noAttempts)).anyMatch(x -> x.contains("attempts"));
+
+        Files.delete(root.resolve("docs/reports/compare-journals/" + RUN + ".jsonl"));
+        Fixture noCopy = ok();
+        compare.accept(noCopy);
+        assertThat(run.apply(noCopy)).anyMatch(x -> x.contains("저널 사본"));
+    }
+
+    @Test
+    @DisplayName("REQ-075/097: CTK 결과는 이번 runId·실험 3개·잔존 clean 이어야 한다")
+    void ctkResultChecks() throws IOException {
+        Path f = root.resolve("docs/reports/ctk-results.json");
+        Files.createDirectories(f.getParent());
+        CtkResults ok = new CtkResults(RUN, List.of(
+                new CtkResults.Experiment("s2-cm4sb-latency", "completed", 1, true, "clean"),
+                new CtkResults.Experiment("s7-cm4sb-error", "deviated", 1, true, "clean"),
+                new CtkResults.Experiment("s1-toxiproxy-down", "deviated", 1, true, "clean")), null);
+        CellStore.MAPPER.writeValue(f.toFile(), ok);
+        assertThat(ReportVerifier.ctkViolations(root, RUN)).isEmpty();
+        assertThat(ReportVerifier.ctkViolations(root, "other")).anyMatch(x -> x.contains("runId"));
+        CellStore.MAPPER.writeValue(f.toFile(), new CtkResults(RUN, List.of(ok.experiments().get(0),
+                new CtkResults.Experiment("s7-cm4sb-error", "deviated", 1, true, "active")), null));
+        assertThat(ReportVerifier.ctkViolations(root, RUN)).anyMatch(x -> x.contains("3개"))
+                .anyMatch(x -> x.contains("잔존"));
+    }
 }
