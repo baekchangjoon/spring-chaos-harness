@@ -86,6 +86,49 @@ class HarnessConfigTest {
     }
 
     @Test
+    @DisplayName("REQ-107: 모든 대상이 SERVICE 도메인을 가지고 SERVICE 기본 시나리오는 빈 목록이다")
+    void serviceDomainOnAllTargets() {
+        HarnessConfig root = ConfigLoader.load(ROOT.resolve("chaos-harness.yaml"), Map.of(), ROOT);
+        assertThat(root.targets()).allMatch(t -> t.hasDomain(Domain.SERVICE));
+        assertThat(com.chaos.plan.ScenarioId.defaults(Domain.SERVICE)).isEmpty();
+    }
+
+    static java.util.Set<String> planKeys(HarnessConfig cfg) {
+        return com.chaos.plan.RunPlanner.cells(cfg).stream().map(com.chaos.plan.PlannedCell::key)
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
+    static java.util.Set<String> keyFile(String rel) throws IOException {
+        return Files.readAllLines(ROOT.resolve(rel)).stream().filter(l -> !l.isBlank())
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
+    @Test
+    @DisplayName("REQ-112: 기존 설정 5개가 자원 장애 종류를 선언한 채 로드되고 계획 키가 3단계 이전과 같다")
+    void existingConfigsLoadWithResourceKinds() throws IOException {
+        HarnessConfig root = ConfigLoader.load(ROOT.resolve("chaos-harness.yaml"), Map.of(), ROOT);
+        // 루트 = 기준선 74키 + 명시 추가 7키(REQ-022 테스트가 정확한 81키를 고정한다)
+        assertThat(planKeys(root)).containsAll(keyFile("src/test/resources/report-fixtures/baseline-keys.txt"))
+                .hasSize(81);
+        Map<String, String> snap = Map.of(
+                "config/ci-public.yaml", "ci-public.keys",
+                "config/compare-authuser-local.yaml", "compare-authuser-local.keys",
+                "src/test/resources/service-selftest-netem.yaml", "service-selftest-netem.keys");
+        for (var e : snap.entrySet()) {
+            HarnessConfig cfg = ConfigLoader.load(ROOT.resolve(e.getKey()), Map.of(), ROOT);
+            assertThat(planKeys(cfg)).as(e.getKey())
+                    .isEqualTo(keyFile("src/test/resources/plan-snapshots/" + e.getValue()));
+        }
+        HarnessConfig cmp = ConfigLoader.load(ROOT.resolve("config/compare-petclinic.yaml"), Map.of(), ROOT);
+        assertThat(planKeys(cmp)).containsAll(keyFile("src/test/resources/plan-snapshots/compare-petclinic-phase2.keys"));
+        for (HarnessConfig cfg : List.of(root, cmp)) {
+            cfg.injectors().values().stream().filter(CommandInjectorConfig.class::isInstance)
+                    .map(CommandInjectorConfig.class::cast)
+                    .forEach(c -> assertThat(c.faults()).containsKeys(FaultKind.CPU_SATURATE, FaultKind.MEM_PRESSURE));
+        }
+    }
+
+    @Test
     @DisplayName("REQ-017: 존재하지 않는 설정 파일은 경로를 담아 실패한다")
     void missingFileFails() {
         Path missing = tmp.resolve("nope.yaml");
@@ -122,6 +165,8 @@ class HarnessConfigTest {
                   LATENCY: unsupported
                   RESET: unsupported
                   BANDWIDTH: unsupported
+                  CPU_SATURATE: unsupported
+                  MEM_PRESSURE: unsupported
                   CALL_ERROR: unsupported
             """;
 
@@ -185,6 +230,8 @@ class HarnessConfigTest {
                   RESET: unsupported
                   TIMEOUT: unsupported
                   BANDWIDTH: unsupported
+                  CPU_SATURATE: unsupported
+                  MEM_PRESSURE: unsupported
                   CALL_ERROR: unsupported
             """;
 
@@ -344,6 +391,8 @@ class HarnessConfigTest {
                   RESET: unsupported
                   TIMEOUT: unsupported
                   BANDWIDTH: unsupported
+                  CPU_SATURATE: unsupported
+                  MEM_PRESSURE: unsupported
                   CALL_ERROR: unsupported
             """;
 

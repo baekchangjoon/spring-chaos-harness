@@ -61,6 +61,9 @@ class ServiceInjectorSelfTest {
             case TIMEOUT -> FaultSpec.timeout(Dependency.DB, 1000);
             case BANDWIDTH -> FaultSpec.bandwidth(Dependency.DB, 50);
             case CALL_ERROR -> FaultSpec.callError(Dependency.DB);
+            // 자원 장애는 SERVICE 대상이다(3단계). 의존성 self-test 에서는 미지원 경로로만 쓰인다
+            case CPU_SATURATE -> FaultSpec.cpuSaturate(4);
+            case MEM_PRESSURE -> FaultSpec.memPressure(335544320L, 85, 683, 587);
         };
     }
 

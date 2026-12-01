@@ -18,7 +18,7 @@ public record TargetConfig(String name, String image, int port, String profile, 
 
     public boolean hasDomain(Domain d) {
         return switch (d) {
-            case DB, INSTANCE -> true;
+            case DB, INSTANCE, SERVICE -> true; // 모든 대상에 서비스가 있다
             case KAFKA -> dependencies.kafka();
             case REDIS -> dependencies.redis() != null;
         };

@@ -110,6 +110,7 @@ public class ChaosStack implements AutoCloseable {
             case DB -> true;
             case KAFKA -> target != null && target.dependencies().kafka();
             case REDIS -> target != null && target.dependencies().redis() != null;
+            case SERVICE -> false; // 서비스 자신 — 의존성 훅·프록시 대상이 아니다
         };
     }
 
@@ -390,6 +391,19 @@ public class ChaosStack implements AutoCloseable {
         return DockerClientFactory.instance().client().inspectContainerCmd(service.getContainerId()).exec().getImageId();
     }
 
+    /**
+     * 장애 대상별 argv 변수(컨테이너 없이 계산). SERVICE 는 dep.* 없이 service.*·run.id·stack.id 만 준다
+     * (3단계 설계 5.1, REQ-108).
+     */
+    static Map<String, String> varsFor(Dependency dep, String depContainerId, int depPort, String serviceContainerId,
+                                       Integer servicePort, String runId, String stackId) {
+        if (dep == Dependency.SERVICE) {
+            return StackVars.computeService(serviceContainerId, servicePort, runId, stackId);
+        }
+        return StackVars.compute(depContainerId, StackWiring.alias(dep), depPort, serviceContainerId, servicePort,
+                runId, stackId);
+    }
+
     public StackContext context() {
         return new StackContext() {
             @Override
@@ -433,10 +447,11 @@ public class ChaosStack implements AutoCloseable {
                     case DB -> dbPort();
                     case KAFKA -> StackWiring.proxyPort(Dependency.KAFKA);
                     case REDIS -> 6379;
+                    case SERVICE -> 0;
                 };
-                return StackVars.compute(containerId(StackWiring.alias(dep)), StackWiring.alias(dep), depPort,
-                        service == null ? null : service.getContainerId(), service == null ? null : target.port(),
-                        RUN_ID, stackId);
+                String depId = dep == Dependency.SERVICE ? null : containerId(StackWiring.alias(dep));
+                return varsFor(dep, depId, depPort, service == null ? null : service.getContainerId(),
+                        service == null ? null : target.port(), RUN_ID, stackId);
             }
 
             @Override

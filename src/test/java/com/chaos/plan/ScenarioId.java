@@ -84,6 +84,7 @@ public enum ScenarioId {
             case KAFKA -> List.of(S1, S2, S3, S5, K1, K2);
             case REDIS -> List.of(S1, S2, S3, S5);
             case INSTANCE -> List.of(I1, I2, I3, I4);
+            case SERVICE -> List.of(); // 자원 시나리오는 명시할 때만 돈다(3단계 설계 5.2)
         };
     }
 }

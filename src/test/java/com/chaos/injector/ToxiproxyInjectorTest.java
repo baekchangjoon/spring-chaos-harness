@@ -29,4 +29,18 @@ class ToxiproxyInjectorTest {
         assertThat(inj.verifyMode()).isEqualTo(VerifyMode.INDEPENDENT);
         assertThat(inj.prepareFailure()).isEmpty();
     }
+
+    @Test
+    @DisplayName("REQ-111: Toxiproxy 지원 집합은 명시 6종이고 CPU_SATURATE 주입은 UnsupportedFaultException")
+    void explicitSupportedSet() {
+        ToxiproxyInjector inj = new ToxiproxyInjector("toxiproxy");
+        java.util.Set<FaultKind> six = java.util.EnumSet.of(FaultKind.DOWN_REFUSE, FaultKind.DOWN_BLACKHOLE,
+                FaultKind.LATENCY, FaultKind.RESET, FaultKind.TIMEOUT, FaultKind.BANDWIDTH);
+        for (Dependency d : Dependency.values()) {
+            assertThat(inj.supported(d)).as(d.name()).isEqualTo(six);
+        }
+        assertThatThrownBy(() -> inj.inject(FaultSpec.cpuSaturate(4))).isInstanceOf(UnsupportedFaultException.class);
+        assertThatThrownBy(() -> inj.inject(FaultSpec.memPressure(1, 85, 1, 1)))
+                .isInstanceOf(UnsupportedFaultException.class);
+    }
 }

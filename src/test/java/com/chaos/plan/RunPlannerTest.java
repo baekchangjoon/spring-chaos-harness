@@ -110,6 +110,14 @@ class RunPlannerTest {
     }
 
     @Test
+    @DisplayName("REQ-115: 명시 전용 SERVICE 도메인은 skipped 에 '대상 0건'으로 나오지 않는다(루트 빈 목록, ci-public 기존 목록)")
+    void skippedExcludesServiceDomain() {
+        assertThat(RunPlanner.skipped(root())).isEmpty();
+        assertThat(RunPlanner.skipped(pub())).containsExactlyInAnyOrder(
+                "kafkaChain 대상 없음으로 K1/K2 생략", "KAFKA 대상 0건", "REDIS 대상 0건");
+    }
+
+    @Test
     @DisplayName("REQ-022: 공개 설정 계획은 petclinic 17셀이다")
     void publicConfigPlansSeventeenCells() {
         assertThat(RunPlanner.cells(pub())).hasSize(17);
