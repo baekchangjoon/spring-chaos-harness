@@ -379,4 +379,84 @@ class ReportVerifierTest {
         assertThat(ReportVerifier.ctkViolations(root, RUN)).anyMatch(x -> x.contains("3개"))
                 .anyMatch(x -> x.contains("잔존"));
     }
+
+    // ------------------------------------------------------------ 3단계(REQ-114·122·124·152)
+
+    static com.chaos.injector.FaultInjector cpuOnly() {
+        Map<com.chaos.injector.FaultKind, java.util.Optional<com.chaos.config.FaultCommandConfig>> faults =
+                new java.util.EnumMap<>(com.chaos.injector.FaultKind.class);
+        for (com.chaos.injector.FaultKind k : com.chaos.injector.FaultKind.values()) {
+            faults.put(k, java.util.Optional.empty());
+        }
+        faults.put(com.chaos.injector.FaultKind.CPU_SATURATE, java.util.Optional.of(
+                new com.chaos.config.FaultCommandConfig(List.of("true"), List.of("true"), null, null, 5)));
+        return new com.chaos.injector.CommandInjector("res", new com.chaos.config.CommandInjectorConfig(faults),
+                Path.of("build/tmp/res"));
+    }
+
+    static Cell svc(ScenarioId s, Verdict v, String evidence) {
+        return new Cell(RUN, "res", com.chaos.config.Wiring.NA, com.chaos.config.Domain.SERVICE, "petclinic", s,
+                s.label(), v, v == Verdict.PASS, false, evidence, "i", "r", "s", "t");
+    }
+
+    @Test
+    @DisplayName("REQ-152: 지원 집합은 셀의 도메인 대상으로 계산한다 — CPU_SATURATE 만 지원하는 주입기의 SERVICE 셀 PASS·DB 셀 N/S 는 위반 0")
+    void supportedPerDomain() {
+        com.chaos.injector.FaultInjector inj = cpuOnly();
+        Cell r1 = svc(ScenarioId.R1, Verdict.PASS, "status=200 (100ms, 17B), 부하 CPU 98%");
+        Cell s1 = new Cell(RUN, "res", com.chaos.config.Wiring.DIRECT, com.chaos.config.Domain.DB, "petclinic",
+                ScenarioId.S1, "S1 down", Verdict.NS, false, false, "N/S: res 은(는) DOWN_REFUSE 미지원", "i", "r", "s", "t");
+        assertThat(ReportVerifier.supportViolations(r1, inj)).isEmpty();
+        assertThat(ReportVerifier.supportViolations(s1, inj)).isEmpty();
+        Cell r2ns = svc(ScenarioId.R2, Verdict.PASS, "status=200 (100ms, 17B)");
+        assertThat(ReportVerifier.supportViolations(r2ns, inj)).anyMatch(x -> x.contains("미지원 장애인데 N/S 가 아님"));
+        Cell r1ns = svc(ScenarioId.R1, Verdict.NS, "N/S");
+        assertThat(ReportVerifier.supportViolations(r1ns, inj)).anyMatch(x -> x.contains("지원하는 장애인데 N/S"));
+    }
+
+    @Test
+    @DisplayName("REQ-114: SERVICE 셀은 journal wiring n/a·domain SERVICE 행과 매칭된다")
+    void serviceJournalMatches() {
+        Cell r1 = svc(ScenarioId.R1, Verdict.PASS, "status=200 (100ms, 17B)");
+        var row = new Journal.JournalEntry(RUN, "s", "res", "petclinic", "R1", com.chaos.injector.FaultKind.CPU_SATURATE,
+                1, 1, Verification.ACTIVE, Verification.INACTIVE, null, "report", "SERVICE", "n/a", 1, "independent", null);
+        assertThat(ReportVerifier.rowsFor(r1, List.of(row))).hasSize(1);
+        var dbRow = new Journal.JournalEntry(RUN, "s", "res", "petclinic", "R1", com.chaos.injector.FaultKind.CPU_SATURATE,
+                1, 1, Verification.ACTIVE, Verification.INACTIVE, null, "report", "DB", "direct", 1, "independent", null);
+        assertThat(ReportVerifier.rowsFor(r1, List.of(dbRow))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("REQ-122: 사망 행(died=true)도 verifyClean INACTIVE·행 수 검사를 그대로 받는다")
+    void diedRowCleanRequired() {
+        Attempt red = new Attempt(Verdict.RED, false, false, "-", null, null, null, null, null, false, "컨테이너 사망(inject)");
+        Cell r2 = new Cell(RUN, "res", com.chaos.config.Wiring.NA, com.chaos.config.Domain.SERVICE, "petclinic",
+                ScenarioId.R2, "R2 mem-pressure", Verdict.RED, false, false, "컨테이너 사망(inject)", "i", "r", "s", "t",
+                List.of(red), false);
+        java.util.function.BiFunction<Verification, Integer, Journal.JournalEntry> row = (vc, n) -> new Journal.JournalEntry(
+                RUN, "s", "res", "petclinic", "R2", com.chaos.injector.FaultKind.MEM_PRESSURE, 1, 1,
+                Verification.UNVERIFIED, vc, null, "report", "SERVICE", "n/a", n, "independent", null, true);
+        assertThat(ReportVerifier.journalViolations(r2, List.of(row.apply(Verification.INACTIVE, 1)), null)).isEmpty();
+        assertThat(ReportVerifier.journalViolations(r2, List.of(row.apply(Verification.ACTIVE, 1)), null))
+                .anyMatch(x -> x.contains("verifyClean"));
+        assertThat(ReportVerifier.journalViolations(r2, List.of(), null)).anyMatch(x -> x.contains("저널"));
+    }
+
+    @Test
+    @DisplayName("REQ-124: S8·R1·R2 판정 셀의 증거는 HTTP 형식 또는 컨테이너 사망(<단계>) 형식이어야 한다(빈 문자열은 위반)")
+    void resourceEvidenceChecked() {
+        assertThat(ReportVerifier.HTTP_EVIDENCE).contains(ScenarioId.S8, ScenarioId.R1, ScenarioId.R2);
+        assertThat(ReportVerifier.evidenceViolation(svc(ScenarioId.R1, Verdict.PASS, ""))).isPresent();
+        assertThat(ReportVerifier.evidenceViolation(svc(ScenarioId.R1, Verdict.RED, "컨테이너 사망(probe)"))).isEmpty();
+        assertThat(ReportVerifier.evidenceViolation(svc(ScenarioId.R2, Verdict.RED, "컨테이너 사망(final)"))).isEmpty();
+        assertThat(ReportVerifier.evidenceViolation(svc(ScenarioId.R2, Verdict.RED, "컨테이너 사망(elsewhere)"))).isPresent();
+        assertThat(ReportVerifier.evidenceViolation(svc(ScenarioId.R1, Verdict.PASS,
+                "status=200 (100ms, 17B), 부하 CPU 98%"))).isEmpty();
+        assertThat(ReportVerifier.evidenceViolation(svc(ScenarioId.R2, Verdict.PASS,
+                "status=200 (100ms, 17B), 메모리 701/1024MB"))).isEmpty();
+        Cell s8 = new Cell(RUN, "toxiproxy", com.chaos.config.Wiring.PROXIED, com.chaos.config.Domain.DB, "petclinic",
+                ScenarioId.S8, "S8 latency+300ms", Verdict.PASS, true, true, "", "i", "r", "s", "t");
+        assertThat(ReportVerifier.evidenceViolation(s8)).isPresent();
+        assertThat(ReportVerifier.evidenceViolation(svc(ScenarioId.R1, Verdict.INVALID, "INVALID(부하 소실: x)"))).isEmpty();
+    }
 }

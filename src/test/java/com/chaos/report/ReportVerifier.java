@@ -5,6 +5,7 @@ import com.chaos.config.FaultCommandConfig;
 import com.chaos.config.HarnessConfig;
 import com.chaos.config.InjectorConfig;
 import com.chaos.config.Wiring;
+import com.chaos.injector.FaultInjector;
 import com.chaos.injector.FaultKind;
 import com.chaos.injector.Injectors;
 import com.chaos.injector.Verification;
@@ -35,7 +36,11 @@ public final class ReportVerifier {
     static final Pattern EVIDENCE = Pattern.compile("^(status=\\d+ \\(\\d+ms, \\d+B\\)|무한 hang|연결 실패\\[).*");
 
     static final Set<ScenarioId> HTTP_EVIDENCE = EnumSet.of(
-            ScenarioId.S0, ScenarioId.S1, ScenarioId.S1b, ScenarioId.S2, ScenarioId.S3, ScenarioId.S6, ScenarioId.S7);
+            ScenarioId.S0, ScenarioId.S1, ScenarioId.S1b, ScenarioId.S2, ScenarioId.S3, ScenarioId.S6, ScenarioId.S7,
+            ScenarioId.S8, ScenarioId.R1, ScenarioId.R2);
+
+    /** 자원 시도에서 컨테이너가 사망한 RED 셀의 증거(3단계 설계 5.3, REQ-124). 부하 접미는 없다. */
+    static final Pattern DEATH_EVIDENCE = Pattern.compile("^컨테이너 사망\\((inject|verify|probe|final)\\)$");
 
     private ReportVerifier() {
     }
@@ -66,29 +71,17 @@ public final class ReportVerifier {
             }
         }
 
-        Map<String, Set<FaultKind>> supported = new HashMap<>();
+        Map<String, FaultInjector> injectors = new HashMap<>();
         for (String name : cfg.injectors().keySet()) {
-            supported.put(name, Injectors.create(name, cfg).supported(com.chaos.support.Dependency.DB));
+            injectors.put(name, Injectors.create(name, cfg));
         }
 
         for (Cell c : cells) {
             boolean judged = c.verdict() == Verdict.PASS || c.verdict() == Verdict.RED;
-            // 3. 지원/미지원과 N/S 의 일치(REQ-027)
-            Optional<FaultKind> need = c.scenario().requiredFault();
-            Set<FaultKind> sup = supported.get(c.injector());
-            if (need.isPresent() && sup != null) {
-                boolean isSupported = sup.contains(need.get());
-                if (isSupported && c.verdict() == Verdict.NS) {
-                    v.add("지원하는 장애인데 N/S: " + c.key());
-                }
-                if (!isSupported && c.verdict() != Verdict.NS) {
-                    v.add("미지원 장애인데 N/S 가 아님(" + c.scenario().id() + "): " + c.key());
-                }
-            }
-            // 4. 근거 형식(REQ-028) — HttpProbe 근거를 쓰는 시나리오의 판정 셀만
-            if (judged && HTTP_EVIDENCE.contains(c.scenario()) && !EVIDENCE.matcher(c.evidence()).matches()) {
-                v.add("근거 형식 불일치: " + c.key() + " → " + c.evidence());
-            }
+            // 3. 지원/미지원과 N/S 의 일치(REQ-027) — 지원 집합은 셀 도메인의 대상으로 계산한다(REQ-152)
+            v.addAll(supportViolations(c, injectors.get(c.injector())));
+            // 4. 근거 형식(REQ-028·124) — HttpProbe 근거를 쓰는 시나리오의 판정 셀만
+            evidenceViolation(c).ifPresent(v::add);
             // 5. 원복 확인(REQ-036·081) — 실제 주입이 일어난 판정 SPI 셀. 셀 키 전체와 시도 수로 매칭한다
             if (judged && c.scenario().viaSpi() && cfg.injectors().containsKey(c.injector())) {
                 v.addAll(journalViolations(c, journal, cfg.injectors().get(c.injector())));
@@ -126,6 +119,42 @@ public final class ReportVerifier {
             }
         }
         return v;
+    }
+
+    /**
+     * 지원/미지원과 N/S 의 일치(REQ-027). 지원 집합은 셀 도메인의 장애 대상으로 계산한다 — SERVICE 셀은
+     * supported(SERVICE), DB 셀은 supported(DB)(3단계 설계 5.10, REQ-152). 설정 밖 주입기(jdbc-side 등)는 검사하지 않는다.
+     */
+    static List<String> supportViolations(Cell c, FaultInjector inj) {
+        Optional<FaultKind> need = c.scenario().requiredFault();
+        if (need.isEmpty() || inj == null || !c.domain().viaSpi()) {
+            return List.of();
+        }
+        boolean isSupported = inj.supported(c.domain().dependency()).contains(need.get());
+        if (isSupported && c.verdict() == Verdict.NS) {
+            return List.of("지원하는 장애인데 N/S: " + c.key());
+        }
+        if (!isSupported && c.verdict() != Verdict.NS) {
+            return List.of("미지원 장애인데 N/S 가 아님(" + c.scenario().id() + "): " + c.key());
+        }
+        return List.of();
+    }
+
+    /**
+     * 판정 셀(PASS·RED)의 근거 형식(REQ-028·124). HTTP 형식(접미 표식·관측 부하 허용)이거나, RED 셀이면
+     * 컨테이너 사망(&lt;단계&gt;) 형식이어야 한다.
+     */
+    static Optional<String> evidenceViolation(Cell c) {
+        boolean judged = c.verdict() == Verdict.PASS || c.verdict() == Verdict.RED;
+        if (!judged || !HTTP_EVIDENCE.contains(c.scenario())) {
+            return Optional.empty();
+        }
+        String ev = c.evidence() == null ? "" : c.evidence();
+        if (EVIDENCE.matcher(ev).matches()
+                || (c.verdict() == Verdict.RED && DEATH_EVIDENCE.matcher(ev).matches())) {
+            return Optional.empty();
+        }
+        return Optional.of("근거 형식 불일치: " + c.key() + " → " + ev);
     }
 
     /** 이번 실행 셀마다 저장소의 같은 키 셀이 같은 runId·verdict 인지 본다(병합 누락·덮어쓰기 검출). */
