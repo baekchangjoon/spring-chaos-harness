@@ -12,7 +12,7 @@
 | 같은 설정(3000ms 지연) | 판정 요청 응답 시간 | 근거 셀 |
 |---|---|---|
 | Toxiproxy(프록시, TCP 스트림) | 39.1~39.2초(3회) | `toxiproxy|proxied|DB|petclinic|S2` |
-| tc netem(DB netns, 패킷) | 40초 초과(3회). 직전 실행은 39.1초 1회·40초 초과 2회 | `netem|direct|DB|petclinic|S2` |
+| tc netem(DB netns, 패킷) | 40초 초과(3회). 이전 실행에서는 3회 중 1회가 39.1초로 통과(경계 흔들림) | `netem|direct|DB|petclinic|S2` |
 | Pumba(netem) | 40초 초과(3회) | `pumba|direct|DB|petclinic|S2` |
 | ChaosBlade network | 40초 초과(3회) | `chaosblade-net|direct|DB|petclinic|S2` |
 | ChaosBlade JVM(`executeQuery` 호출마다) | 39.2초(3회) | `chaosblade-jvm|direct|DB|petclinic|S2` |
