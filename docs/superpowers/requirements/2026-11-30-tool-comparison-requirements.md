@@ -384,7 +384,7 @@
 | REQ-067 | selfTest 규칙·열거 | `HarnessConfigTest#serviceVarsOnlyForServiceSelfTest`, `SelfTestEnumerationTest#infraAndServiceSplit` | unit | 🔴 planned |
 | REQ-068 | 변형 이미지 해석·검증 | `VariantImagesTest#resolve`, `HarnessConfigTest#imageVariantMustExist`, `HarnessConfigTest#selfTestTargetMustExist`, `ServiceInjectorSelfTest`(이미지 ID) | unit+integration | 🔴 planned |
 | REQ-069 | service.env | `ServiceEnvTest#overridesTargetEnvAndSubstitutesProfile`, `HarnessConfigTest#serviceEnvRejectsArgvVars` | unit | 🔴 planned |
-| REQ-070 | 새 변수·스크립트 경로 | `StackVarsTest#servicePortAndStackId`, `CommandInjectorTest#relativeScriptResolvedAgainstRoot` | unit | 🔴 planned |
+| REQ-070 | 새 변수·스크립트 경로 | `StackVarsTest#servicePortAndStackId`, `CommandInjectorTest#relativeScriptResolvedAgainstRootWithSpaces` | unit | 🔴 planned |
 | REQ-071 | prepare 훅 | `CommandInjectorTest#prepareFailureRecordedNotThrown`, `CommandInjectorTest#prepareScopes`, `HarnessConfigTest#hookScopeVars`, `ScenarioRunnerTest#prepareFailureInvalidatesSpiCells`, `CommandInjectorTest#prepareTimeoutKillsDescendants` | unit | 🔴 planned |
 | REQ-072 | cleanup 훅 | `CommandInjectorTest#cleanupPerDependencyRetriesNeverThrows` | unit | 🔴 planned |
 | REQ-073 | 종료 스윕 | `HelperSweepSelfTest#byStackLabel`, `#tcImageByNetworkMode`, `#shutdownCleanup`, `ServiceInjectorSelfTest`(보조 컨테이너 라벨) | integration | 🔴 planned |

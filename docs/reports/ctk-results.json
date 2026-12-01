@@ -1,0 +1,22 @@
+{
+  "experiments" : [ {
+    "durationMs" : 4484,
+    "name" : "s2-cm4sb-latency",
+    "residual" : "clean",
+    "rolledBack" : true,
+    "status" : "completed"
+  }, {
+    "durationMs" : 1156,
+    "name" : "s7-cm4sb-error",
+    "residual" : "clean",
+    "rolledBack" : true,
+    "status" : "deviated"
+  }, {
+    "durationMs" : 19494,
+    "name" : "s1-toxiproxy-down",
+    "residual" : "clean",
+    "rolledBack" : true,
+    "status" : "failed"
+  } ],
+  "runId" : "20261201-085553-4f95"
+}
