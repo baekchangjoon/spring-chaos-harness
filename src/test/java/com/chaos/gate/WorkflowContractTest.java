@@ -72,4 +72,25 @@ class WorkflowContractTest {
         assertThat(runs(w.path("jobs").path("gate")))
                 .anyMatch(x -> x.contains("validateChaosConfig -Pchaos.config=config/compare-petclinic.yaml"));
     }
+
+    @Test
+    @DisplayName("REQ-145: compare.yml self-test 단계 이름은 \"서비스 스택 self-test\"이고, 누수 검증은 Pumba stress 보조 컨테이너도 본다(REQ-153)")
+    void compareSelfTestStepNameAndStressLeakCheck() throws Exception {
+        JsonNode job = YAML.readTree(ROOT.resolve(".github/workflows/compare.yml").toFile()).path("jobs").path("compare");
+        List<JsonNode> self = new ArrayList<>();
+        List<JsonNode> leak = new ArrayList<>();
+        job.path("steps").forEach(s -> {
+            String run = s.path("run").asText();
+            if (run.contains("serviceSelfTest")) {
+                self.add(s);
+            }
+            if (run.contains("verify-no-leaks.sh")) {
+                leak.add(s);
+            }
+        });
+        assertThat(self).hasSize(1);
+        assertThat(self.get(0).path("name").asText()).isEqualTo("서비스 스택 self-test");
+        assertThat(leak).hasSize(2).allSatisfy(s -> assertThat(s.path("run").asText())
+                .contains("--all-labels").contains("--tc-image").contains("--stress-image"));
+    }
 }

@@ -1,6 +1,6 @@
 # 3단계 설계: 자원 장애 도구 비교와 비교 범위 확장
 
-- 상태: rev 3 (2026-12-01). rev 1 → rev 2: 3-벤더 리뷰(Claude Fable 5.2, GPT 5.6 Sol, GLM-5) 반영. rev 2 → rev 3: 바뀐 부분 재리뷰(Fable)와 추가 spike(§11) 반영. rev 3.1·3.2: 요구사항명세 리뷰에서 역전파된 계약(§10.2, §10.3). rev 3.3: 구현 중 역전파(§10.4). 처리 내역은 §10.
+- 상태: rev 3 (2026-12-01). rev 1 → rev 2: 3-벤더 리뷰(Claude Fable 5.2, GPT 5.6 Sol, GLM-5) 반영. rev 2 → rev 3: 바뀐 부분 재리뷰(Fable)와 추가 spike(§11) 반영. rev 3.1·3.2: 요구사항명세 리뷰에서 역전파된 계약(§10.2, §10.3). rev 3.3: 구현 중 역전파(§10.4). rev 3.4: 문서 태스크에서 정정(§10.5). 처리 내역은 §10.
 - 선행 문서: `2026-11-30-tool-comparison-design.md`(2단계, rev 3), `2026-11-30-config-and-injector-spi-design.md`(1단계)
 - spike 기록: `docs/tool-comparison/spike-2026-12-01.md`
 - 대상 코드 결함은 고치지 않는다(1·2단계와 같다).
@@ -194,9 +194,9 @@ Pumba `stress`는 대상 컨테이너의 cgroup을 부모로 하는 stress-ng �
 ### 5.10 실행 클래스와 리포트
 
 - SERVICE 단위를 소비하는 `@ChaosScenario` 테스트 클래스 `ServiceResourceScenarioTest`를 추가한다. DB·Kafka·Redis·INSTANCE 클래스와 같은 방식이다. 없으면 계획된 R1·R2 셀이 만들어지지 않아 `verifyReport` ①이 실패한다. `@ChaosScenario` 클래스는 `chaosReport`에서만 돌므로 `build.gradle` 게이트 기대 목록(`test` 태스크 결과 대상) 대상이 아니다. 게이트 목록에는 새 단위 테스트 클래스만 넣는다.
-- self-test 열거: `SelfTestMode`에 `RESOURCE`(`selfTest: resource`)를 추가한다. `ServiceInjectorSelfTest`는 `service` 모드만, 새 `ResourceInjectorSelfTest`는 `resource` 모드만 열거한다. CPU·메모리 종류를 의존성 스펙과 "비-2xx 증상" 단언으로 검사하는 일을 막기 위해서다. 무동작·PID 1 종료(`docker kill`)·실패 가짜 주입기는 테스트 전용 설정 `src/test/resources/resource-selftest.yaml`에 두고, 테스트가 그 파일을 직접 로드한다. 새 Docker self-test 2개(`ResourceInjectorSelfTest`, `ResourceLimitRestoreSelfTest`)는 `ServiceSelfTest` 태그라 `serviceSelfTest` 태스크와 `compare.yml` self-test 단계에서 돈다. 설정에 `selfTest: resource` 주입기가 없으면 skip한다.
+- self-test 열거: `SelfTestMode`에 `RESOURCE`(`selfTest: resource`)를 추가한다. `ServiceInjectorSelfTest`는 `service` 모드만, 새 `ResourceInjectorSelfTest`는 `resource` 모드만 열거한다. CPU·메모리 종류를 의존성 스펙과 "비-2xx 증상" 단언으로 검사하는 일을 막기 위해서다. 무동작·PID 1 종료(`docker kill`)·실패 가짜 주입기는 테스트 전용 설정 `src/test/resources/resource-selftest.yaml`에 두고, 테스트가 그 파일을 직접 로드한다. 새 Docker self-test 2개(`ResourceInjectorSelfTest`, `ResourceLimitRestoreSelfTest`)는 `ServiceSelfTest` 태그라 `serviceSelfTest` 태스크와 `compare.yml` self-test 단계에서 돈다. 설정에 `selfTest: resource` 주입기가 없으면 설정 주입기를 열거하는 테스트(REQ-127)만 skip한다. 가짜 주입기 테스트(REQ-128~130)는 `resource-selftest.yaml`을 직접 로드하므로 설정과 무관하게 돌고, petclinic 이미지가 필요하다(rev 3.4).
 - `ReportVerifier`: (1) 지원 집합을 셀의 도메인 대상으로 계산한다(SERVICE 셀은 `supported(SERVICE)`, 지금은 `supported(DB)` 하나). (2) 판정 증거 검사(`HTTP_EVIDENCE`)에 S8·R1·R2를 추가하고, 사망 증거 형식 `컨테이너 사망(<단계>)`을 허용한다. (3) 사망 행(`died: true`)도 verifyClean INACTIVE와 행 수 검사를 그대로 받는다는 회귀 테스트를 둔다.
-- `ComparisonRenderer` 표 2는 셀의 도메인을 열로 표시한다(도메인 목록 하드코딩 없음, 코드로 확인). SERVICE 셀(R1·R2)은 별도 작업 없이 행으로 나온다. 렌더러 변경은 표 1 "설정" 열뿐이다(§5.7).
+- `ComparisonRenderer` 표 2는 셀의 도메인을 열로 표시한다(도메인 목록 하드코딩 없음, 코드로 확인). SERVICE 셀(R1·R2)은 별도 작업 없이 행으로 나온다. 렌더러 변경은 표 1 "설정" 열(§5.7)과, 주입기 열 순서 목록에 자원 도구 4종을 §5.5 표 순서(`shell-stress`, `chaosblade-res`, `stress-ng`, `pumba-stress`)로 더한 것이다(rev 3.4). 목록 밖 주입기는 이름순으로 뒤에 붙어 기준 도구가 가운데에 놓였다.
 - `ReportVerifier` 비교 검사 ①~⑤는 새 시나리오에도 같이 적용된다.
 - 문서 갱신: `docs/tool-comparison/{matrix(생성), usage-notes, selection-guide, decisions, README}.md`. 결정은 D-31부터 번호를 이어 쓴다.
 
@@ -205,6 +205,7 @@ Pumba `stress`는 대상 컨테이너의 cgroup을 부모로 하는 stress-ng �
 - `compare.yml`의 비교 실행 단계는 바꾸지 않는다. petclinic 설정에 S8·R1·R2가 들어가므로 자동으로 포함된다.
 - tainted 저장소는 비공개라 CI에서 체크아웃할 수 없다(REQ-064 시크릿 미등록). 그래서 `compare-community.yaml`·`compare-analytics.yaml`·`compare-authuser-local.yaml` 실행은 로컬 전용이다. README에 명령과 갱신 절차를 적는다.
 - self-test 단계 이름("새 주입기 5종")은 주입기 수가 늘어나므로 "서비스 스택 self-test"로 바꾼다. `WorkflowContractTest`에 이 이름을 단언하는 검사를 새로 넣는다.
+- 두 누수 검증 단계에 `--stress-image`를 더한다(REQ-153 발동, §5.6 3번). CI 러너는 전용이라 호스트 전역 검사가 다른 실행을 잡지 않는다. `WorkflowContractTest`가 함께 단언한다(rev 3.4).
 - 실행 시간 추정: 현재 비교 실행 약 29분(run 46551637596). 추가분은 S8 6도구 × 3회 ≈ 18분, R1·R2 4도구 × 2 × 3회 × 약 1.5분 ≈ 36분, self-test 4종 ≈ 6분이다. 합계 약 90분으로 `timeout-minutes: 180`(D-26) 안이다.
 
 ## 6. 수용(E2E) 테스트
@@ -349,3 +350,9 @@ petclinic 서비스 컨테이너, macOS arm64.
 ### 10.4 구현 중 역전파(rev 3.3)
 
 - chaosblade-res MEM_PRESSURE는 N/S. blade 1.8.2 `mem load --mode ram --mem-percent P`는 호스트 전체 사용률이 MemTotal의 P%에 이를 때까지 채운다(컨테이너 한도·절대 바이트 모드 없음). 1단계가 호스트 RAM의 1%이고 다른 사용량에 따라 0 또는 목표의 2배가 되어 1024MiB 제한 안에서 R2 바이트 목표를 맞출 수 없다. 측정표는 `docs/tool-comparison/decisions.md` "3단계 확인 기록: ChaosBlade mem-percent". 요구사항 rev 2.2.
+
+### 10.5 문서 태스크에서 정정(rev 3.4)
+
+- 자원 self-test skip 범위: §5.10·§10.3은 두 클래스가 모두 skip한다고 적었다. 구현은 REQ-127(설정 주입기 열거)만 skip하고 REQ-128~130은 `resource-selftest.yaml`로 항상 돈다. 그렇지 않으면 자원 주입기가 없는 설정에서 REQ-128~130이 한 번도 실행되지 않는다. 요구사항 rev 2.3(REQ-134·137)과 같다.
+- 표 2 열 순서: 자원 도구 4종을 렌더러의 열 순서 목록에 더했다(§5.10).
+- `compare.yml` 누수 검증에 `--stress-image`를 더했다(§5.11).
