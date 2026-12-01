@@ -230,15 +230,16 @@ INSTANCE는 EC2 인스턴스 장애를 컨테이너 수준으로 근사한 것�
 
 ## 도구 비교 실행
 
-단독 호스트 장애주입 도구 7종을 petclinic DB 경로에서 같은 시나리오로 돌립니다. 결과 해석은
+단독 호스트 장애주입 도구를 petclinic 의 DB 경로(7종)와 서비스 컨테이너 자원(CPU·메모리, 4종)에 같은 시나리오로
+돌립니다. 결과 해석과 비공개 대상(community, analytics, auth-user) 로컬 실행 절차는
 [docs/tool-comparison/](docs/tool-comparison/README.md)에 있습니다.
 
 ```bash
 ./gradlew fetchTools buildImages -Pchaos.config=config/compare-petclinic.yaml   # 도구 받기 + 기본·변형 이미지
 ./gradlew serviceSelfTest -Pchaos.config=config/compare-petclinic.yaml -Pchaos.strictImages=true
-scripts/verify-no-leaks.sh
+scripts/verify-no-leaks.sh --all-labels --tc-image --stress-image
 ./gradlew compareReport -Pchaos.config=config/compare-petclinic.yaml -Pchaos.strictImages=true
-scripts/verify-no-leaks.sh
+scripts/verify-no-leaks.sh --all-labels --tc-image --stress-image
 ```
 
 - `compareReport`는 `fetchTools → chaosReport → verifyReport → renderComparison`입니다. `-Pchaos.config`가 없으면
@@ -246,8 +247,12 @@ scripts/verify-no-leaks.sh
   `docs/tool-comparison/matrix.md`(생성물)이고 gap 리포트·기준선·저널 요약은 바뀌지 않습니다.
 - 변형 이미지는 기본 이미지 ID 를 라벨로 기억합니다. 다른 설정으로 `buildImages`를 돌려 기본 이미지가 다시
   만들어지면 변형이 stale 이 되므로, 비교 전에는 항상 비교 설정으로 `buildImages`를 돌립니다.
-- `serviceSelfTest`는 새 주입기 5종이 실제 서비스 스택에서 장애를 걸고 원복하는지 확인합니다(기본 `test`에는 없음).
-- auth-user 교차 비교는 `config/compare-authuser-local.yaml`로 같은 명령을 돌립니다(tainted 소스 필요).
+- `serviceSelfTest`는 `selfTest: service` 주입기(의존성 장애)와 `selfTest: resource` 주입기(자원 장애)가 실제 서비스
+  스택에서 장애를 걸고 원복하는지 확인합니다(기본 `test`에는 없음).
+- `--stress-image`는 Pumba stress 보조 컨테이너를 호스트 전체에서 찾습니다. 같은 호스트에서 다른 Pumba stress 실험이
+  돌고 있으면 빼고 실행합니다.
+- 비공개 대상 비교(`config/compare-community.yaml`, `config/compare-analytics.yaml`,
+  `config/compare-authuser-local.yaml`)는 tainted 소스가 필요해 로컬에서만 돌립니다.
 
 ## 검증 명령
 
@@ -257,10 +262,10 @@ scripts/verify-no-leaks.sh
 | `./gradlew verifyReport` | 최신 리포트 실행 산출물 검사(계획된 셀 누락, N/S 일치, 근거 형식, 원복 확인, 출처) |
 | `./gradlew renderReport` | 저장소에서 리포트와 주입기 저널 요약을 다시 생성 |
 | `./gradlew fetchTools` | ChaosBlade tarball(sha256 확인)과 도구 이미지를 받는다(`scripts/tools.lock`) |
-| `./gradlew serviceSelfTest` | `selfTest: service` 주입기의 서비스 스택 self-test |
+| `./gradlew serviceSelfTest` | `selfTest: service`·`selfTest: resource` 주입기의 서비스 스택 self-test |
 | `./gradlew compareReport` | 비교 실행(위 절) |
 | `./gradlew renderComparison` | 비교 저장소에서 `docs/tool-comparison/matrix.md` 재생성 |
-| `scripts/verify-no-leaks.sh` | 이번 빌드가 만든 컨테이너·네트워크·이미지 잔존이 0인지 확인(CI 전용 `--all-labels --tc-image`는 라벨 없는 Pumba 보조 컨테이너까지) |
+| `scripts/verify-no-leaks.sh` | 이번 빌드가 만든 컨테이너·네트워크·이미지 잔존이 0인지 확인(`--all-labels --tc-image`는 라벨 없는 Pumba tc 보조 컨테이너까지, `--stress-image`는 Pumba stress 보조 컨테이너까지 — 둘 다 호스트 전역 검사) |
 | `scripts/verify-build-contracts.sh` | 잘못된 설정 처리, 게이트 커버리지, 이미지 빌드 부분 실패를 Gradle 밖에서 확인(게이트 뒤에 실행) |
 | `scripts/build-images.sh [대상…]` | `buildImages` 래퍼(옛 이름 `authuser`도 받음) |
 

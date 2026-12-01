@@ -2,7 +2,7 @@
 
 > 출처(design spec): docs/superpowers/specs/2026-12-01-phase3-resource-faults-design.md (rev 3.1)
 > 완료 정의(DoD): 커버리지 대상 요구사항이 모두 ≥1개의 통과 수용 테스트(또는 아래 표기 규약의 실행 기록)를 가짐. 예외: REQ-140(CI 라벨 run)은 PR을 연 뒤 충족하고 병합 전에 green이어야 한다.
-> REQ-ID는 REQ-107부터 이어 쓴다(REQ-065~106은 2단계 명세). rev 2: 3-벤더 리뷰 반영(맨 끝 처리 표). rev 2.2: chaosblade-res MEM_PRESSURE N/S(구현 중 역전파, 맨 끝).
+> REQ-ID는 REQ-107부터 이어 쓴다(REQ-065~106은 2단계 명세). rev 2: 3-벤더 리뷰 반영(맨 끝 처리 표). rev 2.2: chaosblade-res MEM_PRESSURE N/S(구현 중 역전파, 맨 끝). rev 2.3: 자원 self-test skip 범위 정정(REQ-134·137), 추적 매트릭스 상태 갱신(맨 끝).
 
 ## 표기 규약
 
@@ -242,7 +242,7 @@
 
 ### REQ-134 — self-test 열거가 모드별로 분리된다
 - 유형: Functional / 우선순위: Must
-- 수용기준: Given `selfTest: resource` 주입기, Then `ResourceInjectorSelfTest`만 열거하고 `ServiceInjectorSelfTest`는 열거하지 않는다. `selfTest: service`는 반대다. 새 Docker self-test 클래스 `ResourceInjectorSelfTest`·`ResourceLimitRestoreSelfTest`는 `ServiceSelfTest` 태그이고, `-Pchaos.config` 설정에 `selfTest: resource` 주입기가 없으면 Assumption으로 skip한다(tainted·auth-user 설정의 `serviceSelfTest`에서 petclinic을 요구하지 않게).
+- 수용기준: Given `selfTest: resource` 주입기, Then `ResourceInjectorSelfTest`만 열거하고 `ServiceInjectorSelfTest`는 열거하지 않는다. `selfTest: service`는 반대다. 새 Docker self-test 클래스 `ResourceInjectorSelfTest`·`ResourceLimitRestoreSelfTest`는 `ServiceSelfTest` 태그다. `-Pchaos.config` 설정에 `selfTest: resource` 주입기가 없으면 설정 주입기를 열거하는 REQ-127 테스트(`ResourceInjectorSelfTest#injectorKindOnServiceStack`)만 Assumption skip 1건으로 보인다. REQ-128~130 테스트는 `-Pchaos.config`와 무관하게 `src/test/resources/resource-selftest.yaml`을 직접 로드해 항상 돈다. 그래서 어느 설정의 `serviceSelfTest`든 petclinic 이미지(`chaos-petclinic:local`)가 있어야 한다(rev 2.3).
 - 검증 레벨: Unit(`SelfTestEnumerationTest`)
 
 ### REQ-135 — Pumba stress 확인 결과가 결정 기록에 남는다
@@ -265,7 +265,7 @@
 
 ### REQ-137 — tainted 변형 4개에서 앱 내부 도구가 self-test를 통과한다
 - 유형: Functional / 우선순위: Must
-- 수용기준: Given `config/compare-community.yaml`·`compare-analytics.yaml`, When 각각 `buildImages` → `serviceSelfTest`, Then `ServiceInjectorSelfTest`의 cm4sb·chaosblade-jvm 항목이 각 대상에서 PASSED, 자원 self-test는 skip, 누수 0.
+- 수용기준: Given `config/compare-community.yaml`·`compare-analytics.yaml`, When 각각 `buildImages` → `serviceSelfTest`, Then `ServiceInjectorSelfTest`의 cm4sb·chaosblade-jvm 항목이 각 대상에서 PASSED, 자원 주입기 self-test(REQ-127)는 skip, 자원 러너 self-test(REQ-128~130)는 PASSED, 누수 0(rev 2.3).
 - 검증 레벨: Docker E2E(실행 기록, 로컬)
 
 ### REQ-138 — 비교 매트릭스 표 1은 (설정, 주입기)마다 버전·unit을 표시한다
@@ -369,38 +369,38 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |---|---|---|---|---|
-| REQ-107 | SERVICE 대상 SPI 보존 | `FaultSpecTest`, `StackWiringTest`, `HarnessConfigTest` | Unit | 🔴 planned |
-| REQ-108 | SERVICE 치환 변수 | `ChaosStackEnvTest` | Unit | 🔴 planned |
-| REQ-109 | 자원 FaultKind·팩토리 | `FaultSpecTest` | Unit | 🔴 planned |
-| REQ-110 | 새 치환 변수 범위 | `HarnessConfigTest`, `CommandInjectorTest` | Unit | 🔴 planned |
-| REQ-111 | Toxiproxy 명시 지원 집합 | `ToxiproxyInjectorTest`, `InjectorInfoTest` | Unit | 🔴 planned |
-| REQ-112 | 기존 설정 로드·계획 유지 | `HarnessConfigTest`, `RunPlannerTest` | Unit | 🔴 planned |
-| REQ-113 | wiring.SERVICE 거부 | `HarnessConfigTest` | Unit | 🔴 planned |
-| REQ-114 | SERVICE 단위·셀 키·journal 매칭 | `RunPlannerTest`, `ReportVerifierTest` | Unit | 🔴 planned |
+| REQ-107 | SERVICE 대상 SPI 보존 | `StackWiringTest`, `HarnessConfigTest`, `CommandInjectorTest`, `ScenarioRunnerTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-108 | SERVICE 치환 변수 | `ChaosStackEnvTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-109 | 자원 FaultKind·팩토리 | `FaultSpecTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-110 | 새 치환 변수 범위 | `HarnessConfigTest`, `CommandInjectorTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-111 | Toxiproxy 명시 지원 집합 | `ToxiproxyInjectorTest`, `InjectorInfoTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-112 | 기존 설정 로드·계획 유지 | `HarnessConfigTest`, `RunPlannerTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-113 | wiring.SERVICE 거부 | `HarnessConfigTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-114 | SERVICE 단위·셀 키·journal 매칭 | `RunPlannerTest`, `ReportVerifierTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
 | REQ-115 | skipped·루트 리포트 유지 | `RunPlannerTest` + 루트 `chaosReport`/`verifyReport` 실행 기록 — 루트 run `20261201-221101-89da` verifyReport OK, 81셀(키 집합 동일), INVALID 0, `meta.json.skipped` = [] 동일, 변화 1셀(analytics S4 경계) notes.md 기록, 누수 0 | Unit+E2E | 🟢 green (Task 10) |
-| REQ-116 | SERVICE direct 배선 | `ScenarioClassSupportTest` | Unit | 🔴 planned |
-| REQ-117 | S8 정의·판정 | `ScenarioJudgeTest`, `ScenarioIdTest` | Unit | 🔴 planned |
-| REQ-118 | R1 정의·판정 | `ScenarioRunnerTest` | Unit | 🔴 planned |
-| REQ-119 | R2 정의·점유량 | `ResourceBudgetTest`, `ScenarioRunnerTest` | Unit | 🔴 planned |
-| REQ-120 | 자원 시도 순서·finally | `ScenarioRunnerTest`, `ResourceLimitRestoreSelfTest` | Unit+E2E | 🔴 planned |
-| REQ-121 | 사망 = RED 우선 | `ScenarioRunnerTest` | Unit | 🔴 planned |
-| REQ-122 | 사망 journal 행 | `ScenarioRunnerTest`, `ReportVerifierTest` | Unit | 🔴 planned |
-| REQ-123 | 부하 소실 INVALID | `ScenarioRunnerTest` | Unit | 🔴 planned |
-| REQ-124 | 증거 형식 | `ScenarioRunnerTest`, `ReportVerifierTest` | Unit | 🔴 planned |
-| REQ-152 | 도메인별 지원 집합 검증 | `ReportVerifierTest` | Unit | 🔴 planned |
-| REQ-125 | observe-load 모드 | `ObserveLoadScriptTest` | Unit | 🔴 planned |
-| REQ-126 | verifyCleanCommand | `CommandInjectorTest`, `HarnessConfigTest` | Unit | 🔴 planned |
+| REQ-116 | SERVICE direct 배선 | `ScenarioClassSupportTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-117 | S8 정의·판정 | `ScenarioJudgeTest`, `ScenarioIdTest`, `ScenarioRunnerTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-118 | R1 정의·판정 | `ScenarioRunnerTest`, `ScenarioIdTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-119 | R2 정의·점유량 | `ResourceBudgetTest`, `ScenarioRunnerTest`, `LoadParseTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-120 | 자원 시도 순서·finally | `ScenarioRunnerTest`, `ResourceLimitRestoreSelfTest` | Unit+E2E | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-121 | 사망 = RED 우선 | `ScenarioRunnerTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-122 | 사망 journal 행 | `ScenarioRunnerTest`, `ReportVerifierTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-123 | 부하 소실 INVALID | `ScenarioRunnerTest`, `LoadParseTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-124 | 증거 형식 | `ScenarioRunnerTest`, `ReportVerifierTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-152 | 도메인별 지원 집합 검증 | `ReportVerifierTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-125 | observe-load 모드 | `ObserveLoadScriptTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-126 | verifyCleanCommand | `CommandInjectorTest`, `HarnessConfigTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
 | REQ-127 | 주입기 × 종류 기대 결과 | `ResourceInjectorSelfTest#injectorKindOnServiceStack` (지원 7조합 + chaosblade-res MEM N/S 확인) | Docker E2E | 🟢 green (Task 9, petclinic serviceSelfTest) |
 | REQ-128 | 무동작 주입기 INVALID | `ResourceInjectorSelfTest#noOpInjectorIsInvalid` | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
 | REQ-129 | 실패 경로 제한 원복 | `ResourceLimitRestoreSelfTest#limitsRestoredOnFailurePaths` [failing, verify-error, killer] | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
 | REQ-130 | 사망 실행 완결 | `ResourceLimitRestoreSelfTest#deathAttemptsAreRedAndRunVerifies` | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
-| REQ-131 | 어댑터 공통 규약 | `AdapterScriptTest` | Unit | 🔴 planned |
-| REQ-132 | 어댑터 인자 조립 | `AdapterScriptTest`, `HarnessConfigTest` | Unit | 🔴 planned |
-| REQ-133 | tools.lock 고정 | `ToolsLockTest` | Unit | 🔴 planned |
-| REQ-134 | self-test 모드 분리 | `SelfTestEnumerationTest` | Unit | 🔴 planned |
-| REQ-135 | Pumba 확인 기록 | `DocDriftTest` | Unit | 🔴 planned |
+| REQ-131 | 어댑터 공통 규약 | `AdapterScriptTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-132 | 어댑터 인자 조립 | `AdapterScriptTest`, `HarnessConfigTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-133 | tools.lock 고정 | `ToolsLockTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-134 | self-test 모드 분리 | `SelfTestEnumerationTest`, `HarnessConfigTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-135 | Pumba 확인 기록 | `DocDriftTest#decisionsHavePumbaStressTable` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
 | REQ-153 | 라벨 없는 stress 보조 정리 | `HelperSweepSelfTest#stressHelperByPumbaLabels`, `verify-build-contracts.sh` 7b(`--stress-image` 양성·음성) | Docker E2E | 🟢 green (Task 8; 라벨 불가 확인으로 발동) |
-| REQ-136 | db.kind 클래스 선택 | `AdapterScriptTest`, `HarnessConfigTest` | Unit | 🔴 planned |
+| REQ-136 | db.kind 클래스 선택 | `AdapterScriptTest`, `HarnessConfigTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
 | REQ-137 | tainted self-test | `serviceSelfTest` × 2 실행 기록 | Docker E2E | 🟢 green (Task 9, community·analytics: `ServiceInjectorSelfTest` [cm4sb]·[chaosblade-jvm] PASSED, 누수 0) |
 | REQ-138 | 표 1 설정 열 | `ComparisonRendererTest#table1PerConfigInjectorRows` | Unit | 🟢 green (Task 9) |
 | REQ-146 | 비교 설정 구성 | `RunPlannerTest#comparePetclinicPhase3Cells`, `#compareTaintedConfigs` | Unit | 🟢 green (Task 9) |
@@ -409,15 +409,15 @@
 | REQ-141 | tainted 비교 실행 | `compareReport` × 2 실행 기록 — community run `20261201-215924-6891`, analytics run `20261201-220532-fb86`: 각 verifyReport OK, 15셀(PASS 14 / N/S 1), INVALID 시도 0, attempts = repeat, 누수 0 | E2E | 🟢 green (Task 10) |
 | REQ-142 | auth-user 비교 실행 | `compareReport` 실행 기록 — run `20261201-132143-a08a` verifyReport OK, 40셀, 누수 0(전후), 2단계 매트릭스 REQ-103 🟢 갱신 | E2E | 🟢 green (Task 10) |
 | REQ-143 | SERVICE 셀 실행 | REQ-139 실행 기록(`verifyReport` ①) — run `20261201-212202-0b44`에서 `ServiceResourceScenarioTest` 4단위 PASSED, R1×4·R2×4 셀 생성(R2 chaosblade-res N/S), verifyReport OK | E2E | 🟢 green (Task 10) |
-| REQ-144 | matrix SERVICE·S8 행 | `DocDriftTest#matrixMatchesRender` + 행 단언 | Unit | 🔴 planned |
-| REQ-148 | usage-notes 12개 도구 | `DocDriftTest` | Unit | 🔴 planned |
-| REQ-149 | decisions D-31~38 | `DocDriftTest` | Unit | 🔴 planned |
-| REQ-150 | selection-guide 결론·셀 키 | `DocDriftTest` | Unit | 🔴 planned |
-| REQ-151 | README 로컬 절차 | `DocDriftTest` | Unit | 🔴 planned |
-| REQ-145 | compare.yml 단계 이름 | `WorkflowContractTest` | Unit | 🔴 planned |
-| REQ-147 | 게이트 기대 목록 | `verifyGateCoverage` | Unit | 🔴 planned |
+| REQ-144 | matrix SERVICE·S8 행 | `DocDriftTest#matrixMatchesRender`, `DocDriftTest#matrixHasServiceAndS8Rows` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-148 | usage-notes 12개 도구 | `DocDriftTest#usageNotesHaveRequiredSections`, `DocDriftTest#usageNotesHavePhase3ToolsAndLimits` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-149 | decisions D-31~38 | `DocDriftTest#decisionsHavePhase3Rows` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-150 | selection-guide 결론·셀 키 | `DocDriftTest#selectionGuideCitesExistingCells`, `DocDriftTest#selectionGuideCitesPhase3Cells` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-151 | README 로컬 절차 | `DocDriftTest#readmeHasLocalOnlyProcedure` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-145 | compare.yml 단계 이름 | `WorkflowContractTest#compareSelfTestStepNameAndStressLeakCheck` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-147 | 게이트 기대 목록 | `verifyGateCoverage` — 공개·루트 게이트 모두 `verifyGateCoverage: OK (49 classes)` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
 
-Coverage: 0/47 green (0%) — target 100% (대상: Must 40 + 미연기 Should 7). Could 0, Won't 0. REQ-153은 조건부 Should(라벨을 붙일 수 있으면 🔵로 전환해 분모에서 뺀다).
+Coverage: 46/47 green (97.9%) — target 100% (대상: Must 40 + 미연기 Should 7). 남은 1건은 REQ-140(CI 라벨 실행, PR을 연 뒤 충족). Could 0, Won't 0. REQ-153은 조건부 Should였고 라벨을 붙일 수 없다고 확인돼 발동했다(분모에 포함).
 
 수용 테스트 이름은 계획 단계의 이름이다. 구현에서 실제 클래스·메서드명이 정해지면 이 표를 그 이름으로 바꾼다.
 
@@ -470,3 +470,10 @@ Coverage: 0/47 green (0%) — target 100% (대상: Must 40 + 미연기 Should 7)
 | 사유 | 처리 |
 |---|---|
 | Task 9 self-test에서 chaosblade-res MEM_PRESSURE가 verifyActive INACTIVE(stressor만 OOM-kill). 측정 결과 blade 1.8.2 `mem load --mode ram --mem-percent P`는 P% 할당이 아니라 호스트 전체 사용률이 MemTotal의 P%에 이를 때까지 채운다(32GB 호스트, 사용 약 1.35GB, 1024m 제한: 1%·2% → +0MiB, 5% → 약 +700MiB, 6% → 약 +955MiB). 1단계 = 호스트 RAM 1%(약 328MB)이고 호스트 사용량에 따라 달라져 바이트 목표(약 320MiB)를 맞출 수 없다 | 반영: chaosblade-res는 MEM_PRESSURE를 `unsupported`(N/S)로 선언(도구 한계, INVALID 셀이 아니다). REQ-127 기대표, REQ-146 측정 셀 수(R2 3종) 갱신. 측정표는 decisions.md "3단계 확인 기록: ChaosBlade mem-percent" |
+
+## 문서 태스크에서 정정(rev 2.3)
+
+| 항목 | 처리 |
+|---|---|
+| REQ-134·137 문구가 자원 self-test 두 클래스 모두 skip한다고 적음 | 정정: 설정 주입기를 열거하는 REQ-127 테스트만 skip, REQ-128~130은 `resource-selftest.yaml`로 항상 실행(구현 Ruling, 설계 rev 3.4 §10.5) |
+| 추적 매트릭스의 단위 REQ가 🔴 planned로 남음 | 갱신: 공개 게이트 결과에서 각 REQ-ID를 `@DisplayName`에 단 통과 테스트를 대조해 🟢로 바꾸고, 수용 테스트 칸을 실제 클래스·메서드 이름으로 고침 |

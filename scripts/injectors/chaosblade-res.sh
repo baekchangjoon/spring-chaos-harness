@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # ChaosBlade 자원 어댑터(3단계 설계 5.5). blade 를 stack 범위 prepare 훅에서 대상 컨테이너에 한 번 복사하고(2단계
 # chaosblade-net 방식), cpu fullload / mem load 실험을 만든다. 원복은 기록한 UID 로 destroy(1.8.2 는 --target/--action
-# 형식 destroy 가 실패한다, spike 기록). mem load 는 퍼센트만 받는다 — 기준이 컨테이너 한도가 아니라 호스트 메모리로
-# 보이는 동작은 고치지 않고 측정 대상으로 둔다(사망 경로가 RED 로 기록한다).
+# 형식 destroy 가 실패한다, spike 기록). mem load 의 --mem-percent 는 호스트 전체 사용률(MemTotal 기준) 목표라
+# 컨테이너 바이트 목표를 맞출 수 없어 비교 설정은 MEM_PRESSURE 를 unsupported 로 선언한다(decisions.md). mem 하위 명령은
+# 수동 확인용으로 남긴다.
 #   chaosblade-res.sh prepare <container>
 #   chaosblade-res.sh inject <container> cpu <workers>
 #   chaosblade-res.sh inject <container> mem <bytes> <pct>     (bytes 는 인자 계약만 맞추고 쓰지 않는다)

@@ -19,9 +19,12 @@ import java.util.stream.Collectors;
  */
 public final class ComparisonRenderer {
 
-    /** 열 순서(설계 6.1 표 순서). 목록 밖 주입기는 이름순으로 뒤에 붙는다. */
+    /**
+     * 열 순서(2단계 설계 6.1 표 순서, 이어서 3단계 설계 5.5 자원 도구 순서 — 기준 도구 shell-stress 먼저).
+     * 목록 밖 주입기는 이름순으로 뒤에 붙는다.
+     */
     static final List<String> ORDER = List.of("toxiproxy", "netem", "pumba", "chaosblade-net", "chaosblade-jvm", "cm4sb",
-            "docker-pause");
+            "docker-pause", "shell-stress", "chaosblade-res", "stress-ng", "pumba-stress");
 
     /** CTK 실험 ↔ 대조 하니스 셀 키. */
     static final Map<String, String> CTK_CELL = Map.of(

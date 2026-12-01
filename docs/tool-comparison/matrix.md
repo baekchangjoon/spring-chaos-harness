@@ -25,16 +25,16 @@
 | cm4sb | compare-community.yaml | Chaos Monkey for Spring Boot | 2.7.2 | IN_PROCESS | Spring @Repository 메서드 호출; CALL_ERROR=DataAccessResourceFailureException | self-reported | CALL_ERROR, LATENCY |
 | cm4sb | compare-petclinic.yaml | Chaos Monkey for Spring Boot | 4.0.0 | IN_PROCESS | Spring @Repository 메서드 호출; CALL_ERROR=DataAccessResourceFailureException | self-reported | CALL_ERROR, LATENCY |
 | docker-pause | compare-petclinic.yaml | docker CLI(pause) | Docker Engine | CONTAINER_RUNTIME | 컨테이너 전체 정지(docker pause) | independent | DOWN_BLACKHOLE |
-| chaosblade-res | compare-petclinic.yaml | ChaosBlade cpu/mem | 1.8.2 | CONTAINER_RUNTIME | 서비스 컨테이너 안 ChaosBlade 실험(cpu fullload) | independent | CPU_SATURATE |
-| pumba-stress | compare-petclinic.yaml | Pumba stress | 1.6.0 | CONTAINER_RUNTIME | 서비스 컨테이너 cgroup 을 부모로 하는 stress-ng 보조 컨테이너 | independent | CPU_SATURATE, MEM_PRESSURE |
 | shell-stress | compare-petclinic.yaml | sh (docker exec) | Docker Engine | CONTAINER_RUNTIME | 서비스 컨테이너 안 쉘 프로세스(CPU 루프 / head\|tail 메모리 점유) | independent | CPU_SATURATE, MEM_PRESSURE |
+| chaosblade-res | compare-petclinic.yaml | ChaosBlade cpu/mem | 1.8.2 | CONTAINER_RUNTIME | 서비스 컨테이너 안 ChaosBlade 실험(cpu fullload) | independent | CPU_SATURATE |
 | stress-ng | compare-petclinic.yaml | stress-ng | alexeiled/stress-ng (tools.lock 다이제스트) | CONTAINER_RUNTIME | 서비스 컨테이너 안 stress-ng 프로세스(정적 바이너리 복사) | independent | CPU_SATURATE, MEM_PRESSURE |
+| pumba-stress | compare-petclinic.yaml | Pumba stress | 1.6.0 | CONTAINER_RUNTIME | 서비스 컨테이너 cgroup 을 부모로 하는 stress-ng 보조 컨테이너 | independent | CPU_SATURATE, MEM_PRESSURE |
 
 ## 표 2. 실측 매트릭스
 
 값: `verdict [일치 시도/전체] · 상태 · 응답 시간`(S4 는 응답 수·최대 시간, S5 는 복귀 여부). 표식: ⚠ 흔들림(시도마다 결과·상태가 다름), ⏱ 경계(응답 시간이 판정 프로브 타임아웃의 90% 이상), ⓢ 자기 보고(주입 확인을 도구 응답으로만 함), † 같은 규칙(netem 의 S1·S3 는 같은 iptables 규칙).
 
-| 도메인 | 대상 | 시나리오 | toxiproxy (proxied) | netem (direct) | pumba (direct) | chaosblade-net (direct) | chaosblade-jvm (direct) | cm4sb (direct) | docker-pause (proxied) | chaosblade-res (n/a) | pumba-stress (n/a) | shell-stress (n/a) | stress-ng (n/a) |
+| 도메인 | 대상 | 시나리오 | toxiproxy (proxied) | netem (direct) | pumba (direct) | chaosblade-net (direct) | chaosblade-jvm (direct) | cm4sb (direct) | docker-pause (proxied) | shell-stress (n/a) | chaosblade-res (n/a) | stress-ng (n/a) | pumba-stress (n/a) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | DB | analytics | S0 no-fault | PASS [1/1] · 200 · 5ms | — | — | — | PASS [1/1] · 200 · 5ms ⓢ | PASS [1/1] · 200 · 5ms ⓢ | — | — | — | — | — |
 | DB | analytics | S2 latency+3s | PASS [3/3] · 200 · 9014~9032ms | — | — | — | PASS [3/3] · 200 · 6020~6030ms ⓢ | PASS [3/3] · 200 · 6015~6026ms ⓢ | — | — | — | — | — |
@@ -65,8 +65,8 @@
 | REDIS | auth-user | S2 latency+3s | PASS [3/3] · 200 · 3006~3010ms | PASS [3/3] · 200 · 3014~3017ms | PASS [3/3] · 200 · 3012~3023ms | PASS [3/3] · 200 · 3009~3019ms | — | — | — | — | — | — | — |
 | REDIS | auth-user | S3 reset | RED [1/1] · TIMEOUT · 15000ms | PASS [1/1] · 503 · 10ms † | NS | NS | — | — | — | — | — | — | — |
 | REDIS | auth-user | S5 recover | PASS [1/1] · 복귀 | PASS [1/1] · 복귀 | NS | NS | — | — | — | — | — | — | — |
-| SERVICE | petclinic | R1 cpu-saturate | — | — | — | — | — | — | — | PASS [3/3] · 200 · 22~121ms | PASS [3/3] · 200 · 81~160ms | PASS [3/3] · 200 · 112~157ms | PASS [3/3] · 200 · 96~130ms |
-| SERVICE | petclinic | R2 mem-pressure | — | — | — | — | — | — | — | NS | PASS [3/3] · 200 · 20~23ms | PASS [3/3] · 200 · 17~19ms | PASS [3/3] · 200 · 18~20ms |
+| SERVICE | petclinic | R1 cpu-saturate | — | — | — | — | — | — | — | PASS [3/3] · 200 · 112~157ms | PASS [3/3] · 200 · 22~121ms | PASS [3/3] · 200 · 96~130ms | PASS [3/3] · 200 · 81~160ms |
+| SERVICE | petclinic | R2 mem-pressure | — | — | — | — | — | — | — | PASS [3/3] · 200 · 17~19ms | NS | PASS [3/3] · 200 · 18~20ms | PASS [3/3] · 200 · 20~23ms |
 
 ## 표 3. 주입 운영 지표
 
@@ -81,10 +81,10 @@
 | chaosblade-jvm | 6367 / 6391 / 6441 | 822 / 860 / 1141 | 846 / 880 / 1087 | 34/0/0 | 0 | 34 |
 | cm4sb | — | 1135 / 1222 / 1472 | 472 / 518 / 700 | 34/0/0 | 0 | 34 |
 | docker-pause | — | 30 / 50 / 57 | 30 / 31 / 33 | 3/0/0 | 0 | 3 |
-| chaosblade-res | 629 / 629 / 629 | 909 / 919 / 934 | 4342 / 4342 / 4425 | 3/0/0 | 0 | 3 |
-| pumba-stress | — | 1884 / 1885 / 1948 | 448 / 460 / 540 | 6/0/0 | 0 | 6 |
 | shell-stress | — | 99 / 102 / 113 | 94 / 101 / 186 | 6/0/0 | 0 | 6 |
+| chaosblade-res | 629 / 629 / 629 | 909 / 919 / 934 | 4342 / 4342 / 4425 | 3/0/0 | 0 | 3 |
 | stress-ng | 106 / 106 / 106 | 131 / 135 / 141 | 91 / 102 / 139 | 6/0/0 | 0 | 6 |
+| pumba-stress | — | 1884 / 1885 / 1948 | 448 / 460 / 540 | 6/0/0 | 0 | 6 |
 
 ## 표 4. Chaos Toolkit 대조
 
