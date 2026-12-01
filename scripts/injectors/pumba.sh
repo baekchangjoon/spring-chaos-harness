@@ -32,17 +32,25 @@ status_of() {
 
 is_active() { [ "$(status_of "$1")" = active ]; }
 
+# Pumba 는 SIGTERM 을 받아야 qdisc 를 지운다 — rm -f(SIGKILL)만 하면 장애가 남는다
+stop_pumba() {
+  if exists "$pname"; then
+    docker stop -t 20 "$pname" >/dev/null || true
+    docker rm -f "$pname" >/dev/null
+  fi
+}
+
 start() { # $1=kind, 나머지=pumba netem 하위 명령
   local kind="$1"; shift
   local target
   target="$(docker inspect -f '{{.Name}}' "$dep" | sed 's#^/##')"  # Pumba 는 이름(또는 re2:)으로 대상을 찾는다
-  if exists "$pname"; then docker rm -f "$pname" >/dev/null; fi
+  stop_pumba
   docker run -d --name "$pname" --label "test-run=$run" --label "chaos.stack=$stack" --label chaos.helper=true \
     -v /var/run/docker.sock:/var/run/docker.sock "$(lock pumba.image)" \
     netem --duration 10m --tc-image "$(lock pumba.tcImage)" "$@" "$target" >/dev/null
   if ! wait_until "$WAIT_ACTIVE" is_active "$kind"; then
     docker logs "$pname" 2>&1 | tail -5 >&2 || true
-    docker rm -f "$pname" >/dev/null 2>&1 || true
+    stop_pumba
     die "pumba: ${WAIT_ACTIVE}s 안에 $kind 가 관측되지 않았다"
   fi
 }
@@ -54,10 +62,7 @@ case "$action" in
   blackhole)
     start blackhole loss --percent 100 ;;
   recover)
-    if exists "$pname"; then
-      docker stop -t 20 "$pname" >/dev/null
-      docker rm -f "$pname" >/dev/null
-    fi ;;
+    stop_pumba ;;
   status)
     [ -n "$arg" ] || usage "$U"
     status_of "$arg" ;;

@@ -366,4 +366,27 @@ class CommandInjectorTest {
         assertThat(variant).containsExactly("cm4sb");
         assertThat(env).containsEntry("P", "${chaos.target.profile},x");
     }
+
+    @Test
+    @DisplayName("리뷰 I4: 실행 중 인터럽트되면 명령과 자손 프로세스를 죽인다")
+    void interruptKillsDescendants() throws Exception {
+        Path child = tmp.resolve("ichild");
+        CommandInjector inj = injector(cmd(
+                List.of("sh", "-c", "sleep 120 & echo $! > " + child + "; wait"), List.of("true"), 60));
+        Thread t = new Thread(() -> {
+            try {
+                inj.inject(FaultSpec.blackhole(Dependency.DB));
+            } catch (RuntimeException ignored) {
+                // 인터럽트로 끝난다
+            }
+        });
+        t.start();
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(5)).until(() -> Files.exists(child)
+                && !Files.readString(child).isBlank());
+        long pid = Long.parseLong(Files.readString(child).trim());
+        t.interrupt();
+        t.join(5_000);
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(5))
+                .until(() -> !ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false));
+    }
 }

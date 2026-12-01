@@ -56,11 +56,12 @@ case "$action" in
     exists "$side" || die "사이드카 $side 가 없다(prepare 실패?)"
     create "network drop --destination-port $port --network-traffic in" ;;
   recover)
-    exists "$side" || exit 0
+    # 사이드카가 없으면 장애(의존성 netns 의 tc/iptables)를 지울 수단이 없다 — 성공으로 넘기지 않는다
+    exists "$side" || die "사이드카 $side 가 없어 원복할 수 없다(장애가 남았을 수 있다)"
     sx 'for u in $(cat /opt/cb/uids 2>/dev/null); do /opt/cb/blade destroy "$u" >/dev/null 2>&1 || true; done; : > /opt/cb/uids' ;;
   status)
     [ -n "$arg" ] || usage "$U"
-    exists "$side" || { echo clean; exit 0; }
+    exists "$side" || { echo mismatch; exit 0; }
     status_of "$arg" ;;
   *) usage "$U" ;;
 esac

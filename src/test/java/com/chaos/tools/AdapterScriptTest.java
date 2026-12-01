@@ -97,7 +97,7 @@ class AdapterScriptTest {
         Out o = run(env, "scripts/injectors/pumba.sh", "latency", "dbid", "run", "stk", "1500");
         assertThat(o.exit()).as(o.out()).isNotZero();
         assertThat(o.out()).contains("관측되지 않았다");
-        assertThat(o.ms()).isLessThan(5_000 + 3_000);
+        assertThat(o.ms()).as("대기 상한 2초 + 3초 안").isLessThan(2_000 + 3_000);
     }
 
     @Test
@@ -135,5 +135,57 @@ class AdapterScriptTest {
         assertThat(o.exit()).as(o.out()).isZero();
         Out c = run(env, "scripts/injectors/chaosblade-net.sh", "cleanup", "db", "3306", "run", "stk");
         assertThat(c.exit()).as(c.out()).isZero();
+    }
+
+    @Test
+    @DisplayName("리뷰 I1: Pumba 실패 경로는 SIGTERM(docker stop)으로 끝내 qdisc 를 지우게 한 뒤 컨테이너를 지운다")
+    void pumbaFailurePathStopsBeforeRemove() throws Exception {
+        Path log = tmp.resolve("docker.log");
+        Map<String, String> env = new java.util.HashMap<>(fakeDocker("""
+                echo "$*" >> '%1$s'
+                state='%1$s.created'
+                case "$1 $2" in
+                  "inspect -f") case "$3" in
+                      *Name*) echo /db-name ;;
+                      *) if [ -f "$state" ]; then echo cid; else echo "Error: No such object: $4" >&2; exit 1; fi ;;
+                    esac ;;
+                  "run -d") touch "$state"; echo cid ;;
+                  "run --rm") echo "qdisc noqueue 0: root refcnt 2" ;;
+                  "rm -f") rm -f "$state" ;;
+                  *) exit 0 ;;
+                esac
+                """.formatted(log)));
+        env.put("CHAOS_WAIT_ACTIVE_SECONDS", "1");
+        run(env, "scripts/injectors/pumba.sh", "latency", "dbid", "run", "stk", "1500");
+        List<String> calls = Files.readAllLines(log);
+        int stop = -1;
+        int rm = -1;
+        for (int i = 0; i < calls.size(); i++) {
+            if (calls.get(i).startsWith("stop ")) {
+                stop = i;
+            }
+            if (calls.get(i).startsWith("rm -f pumba-")) {
+                rm = i;
+            }
+        }
+        assertThat(stop).as("docker stop 호출: " + calls).isGreaterThanOrEqualTo(0);
+        assertThat(rm).isGreaterThan(stop);
+    }
+
+    @Test
+    @DisplayName("리뷰 I3: ChaosBlade 사이드카가 없으면 status 는 clean 이 아니고 recover 는 실패한다(장애는 의존성 netns 에 남을 수 있다)")
+    void chaosbladeNetMissingSidecarIsNotClean() throws Exception {
+        Map<String, String> env = fakeDocker("""
+                case "$1" in
+                  inspect) echo "error: no such object: $4" >&2; exit 1 ;;
+                  *) exit 0 ;;
+                esac
+                """);
+        assertThat(run(env, "scripts/injectors/chaosblade-net.sh", "status", "db", "3306", "run", "stk", "latency")
+                .out().strip()).isEqualTo("mismatch");
+        assertThat(run(env, "scripts/injectors/chaosblade-net.sh", "recover", "db", "3306", "run", "stk").exit())
+                .isNotZero();
+        assertThat(run(env, "scripts/injectors/chaosblade-net.sh", "cleanup", "db", "3306", "run", "stk").exit())
+                .isZero();
     }
 }

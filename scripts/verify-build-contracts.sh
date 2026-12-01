@@ -14,6 +14,8 @@ cleanup() {
   # 이 스크립트가 만든 이미지는 라벨이 아니라 태그로 식별한다(buildImages 는 test-run 라벨을 붙이지 않는다)
   docker rmi -f "chaos-contract-ok:$RUN_TAG" "chaos-contract-ok:$RUN_TAG-keep" "chaos-contract-alias:$RUN_TAG" \
     >/dev/null 2>&1 || true
+  [ -n "${tcc:-}" ] && docker rm -f "$tcc" >/dev/null 2>&1 || true
+  docker rmi -f "chaos-contract-tc:$RUN_TAG" >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT INT TERM
@@ -106,7 +108,7 @@ docker image tag alpine:3.20 "chaos-contract-tc:$RUN_TAG" >/dev/null
 printf 'pumba.tcImage=chaos-contract-tc:%s\n' "$RUN_TAG" > "$WORK/tc.lock"
 if TOOLS_LOCK="$WORK/tc.lock" scripts/verify-no-leaks.sh --allow-empty --tc-image >"$WORK/out.log" 2>&1; then
   pass "--tc-image 양성: 보조 컨테이너 없으면 통과"; else bad "--tc-image 양성"; cat "$WORK/out.log" >&2; fi
-tcc="$(docker run -d --label "test-run=$RUN_TAG" "chaos-contract-tc:$RUN_TAG" sleep 60)"
+tcc="$(docker run -d --rm --label "test-run=$RUN_TAG" "chaos-contract-tc:$RUN_TAG" sleep 60)"
 if TOOLS_LOCK="$WORK/tc.lock" scripts/verify-no-leaks.sh --allow-empty --tc-image >"$WORK/out.log" 2>&1; then
   bad "--tc-image 음성: 보조 컨테이너가 있는데 통과"
 else grep -q "ancestor=chaos-contract-tc" "$WORK/out.log" && pass "--tc-image 음성: 보조 컨테이너 검출" || bad "--tc-image 음성 메시지"; fi
