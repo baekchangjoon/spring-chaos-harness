@@ -44,4 +44,22 @@ class ScenarioClassSupportTest {
             assertThat(c.evidence()).isEqualTo("INVALID(시나리오 실행 오류: boom)");
         });
     }
+
+    @Test
+    @DisplayName("KafkaChain: K1 을 측정한 뒤 K2 단계에서 예외가 나도 K1 셀은 보존되고 K2 만 INVALID 다")
+    void partialCellsSurviveBodyFailure() {
+        TargetConfig t = new TargetConfig("analytics", "img", 1, "p", "/h", "/b", "/s",
+                new DbConfig(DbKind.MYSQL, "s", null), Map.of(), Dependencies.NONE, null, null, Visibility.PUBLIC);
+        RunUnit u = new RunUnit(t, "toxiproxy", Wiring.PROXIED, Domain.KAFKA, List.of(ScenarioId.K1, ScenarioId.K2));
+        RunContext ctx = RunContext.of("20261130-000000-0003", "sha", Journal.NOOP);
+        Cell k1 = ScenarioRunner.cell(u, ScenarioId.K1, Verdict.PASS, true, true, "발행 1건 반영", "img", "rev", ctx);
+
+        List<Cell> cells = ScenarioClassSupport.cellsOnBodyFailure(u,
+                new ScenarioClassSupport.PartialCellsException(List.of(k1), new IllegalStateException("publish boom")), ctx);
+
+        assertThat(cells).extracting(Cell::scenario).containsExactly(ScenarioId.K1, ScenarioId.K2);
+        assertThat(cells.get(0).verdict()).isEqualTo(Verdict.PASS);
+        assertThat(cells.get(1).verdict()).isEqualTo(Verdict.INVALID);
+        assertThat(cells.get(1).evidence()).isEqualTo("INVALID(시나리오 실행 오류: IllegalStateException)");
+    }
 }

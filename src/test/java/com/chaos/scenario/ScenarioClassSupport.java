@@ -55,9 +55,8 @@ public final class ScenarioClassSupport {
                 cells = body.apply(stack, env);
             } catch (RuntimeException e) {
                 // 본문 예외로 계획된 셀이 사라지지 않게 한다(설계 반목표). 테스트는 실패로 남긴다.
-                fillMissing(unit, List.of(), "시나리오 실행 오류: " + e.getClass().getSimpleName(), ctx)
-                        .forEach(ctx::add);
-                throw e;
+                cellsOnBodyFailure(unit, e, ctx).forEach(ctx::add);
+                throw e instanceof PartialCellsException p ? p.cause() : e;
             }
             cells.forEach(ctx::add);
             return cells.size();
@@ -68,6 +67,34 @@ public final class ScenarioClassSupport {
     public static int runSpi(RunUnit unit) {
         return execute(unit, (stack, env) -> ScenarioRunner.run(unit, env, RunContext.current(),
                 config().report().isCompare(), config().defaults().probeTimeoutSeconds()));
+    }
+
+    /**
+     * 본문이 일부 셀을 측정한 뒤 예외로 끝났음을 알린다(예: KafkaChain 의 K1 뒤 K2 단계 오류). 측정한 셀은 보존된다.
+     */
+    public static final class PartialCellsException extends RuntimeException {
+        private final transient List<Cell> recorded;
+
+        public PartialCellsException(List<Cell> recorded, RuntimeException cause) {
+            super(cause.getMessage(), cause);
+            this.recorded = List.copyOf(recorded);
+        }
+
+        public List<Cell> recorded() {
+            return recorded;
+        }
+
+        public RuntimeException cause() {
+            return (RuntimeException) getCause();
+        }
+    }
+
+    /** 본문 예외 시 남길 셀: 본문이 넘긴 측정 셀(있으면) + 나머지 계획 시나리오는 INVALID(시나리오 실행 오류). */
+    static List<Cell> cellsOnBodyFailure(RunUnit unit, RuntimeException e, RunContext ctx) {
+        if (e instanceof PartialCellsException p) {
+            return fillMissing(unit, p.recorded(), "시나리오 실행 오류: " + p.cause().getClass().getSimpleName(), ctx);
+        }
+        return fillMissing(unit, List.of(), "시나리오 실행 오류: " + e.getClass().getSimpleName(), ctx);
     }
 
     /** 기록된 셀에 없는 계획 시나리오를 INVALID(reason) 셀로 채운다(계획 순서 유지). */

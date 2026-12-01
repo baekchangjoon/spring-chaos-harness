@@ -62,11 +62,20 @@ class KafkaChainScenarioTest {
     }
 
     private static List<Cell> run(RunUnit unit, ChaosStack stack, StackScenarioEnv env) {
+        List<Cell> out = new ArrayList<>();
+        try {
+            return run(unit, stack, env, out);
+        } catch (RuntimeException e) {
+            // K1 을 측정한 뒤 K2 단계에서 예외가 나도 K1 셀을 잃지 않는다
+            throw out.isEmpty() ? e : new ScenarioClassSupport.PartialCellsException(out, e);
+        }
+    }
+
+    private static List<Cell> run(RunUnit unit, ChaosStack stack, StackScenarioEnv env, List<Cell> out) {
         RunContext ctx = RunContext.current();
         KafkaChainConfig kc = unit.target().kafkaChain();
         String img = env.imageId();
         String rev = env.sourceRev();
-        List<Cell> out = new ArrayList<>();
         String base = stack.baseUri();
         HttpProbe.Result baseline = probe(base, kc.resultPath(), 10);
         if (!baseline.responded() || baseline.status() != 200) {
