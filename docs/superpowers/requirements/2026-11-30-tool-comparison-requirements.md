@@ -414,7 +414,7 @@
 | REQ-097 | CTK 실험 | `CtkExperimentScenarioTest`(compareReport), `CtkContainersTest#noDockerSockAndLabeled` — run `20261201-085553-4f95`: s2 completed / s7 deviated / s1 failed, 잔존 clean | E2E+unit | 🟢 green |
 | REQ-098 | CTK skip 기록 | `CtkConditionsTest#skipWritesReasonOnly` | unit | 🟢 green |
 | REQ-099 | 누수 0 | `verify-no-leaks.sh --all-labels --tc-image`(CI), run-ids 범위(로컬), 빌드 계약(tc-image 대조) — 로컬 각 호출 뒤 `verify-no-leaks.sh` 0, 계약 `--tc-image` 양성·음성 PASS | E2E | 🟢 green |
-| REQ-100 | PR 게이트·비교 job | `WorkflowContractTest#compareWorkflowShape`, `#gateValidatesCompareConfig`, PR 라벨 run | unit+E2E | 🟡 red (PR 라벨 run 대기) |
+| REQ-100 | PR 게이트·비교 job | `WorkflowContractTest#compareWorkflowShape`, `#gateValidatesCompareConfig`, PR 라벨 run — PR #3 라벨 run https://github.com/baekchangjoon/spring-chaos-harness/actions/runs/46551637596 green(amd64: 서비스 self-test 5/5, verifyReport OK run `20261201-012030-6dd0`, 누수 0 ×2) | unit+E2E | 🟢 green |
 | REQ-101 | 1단계 회귀 | 공개·루트 게이트, 루트 `chaosReport verifyReport` runId — 공개·루트 게이트 green, 루트 run `20261201-093538-d07c` verifyReport OK 81셀 INVALID 0, 변화 1셀 notes.md 기록 | E2E | 🟢 green |
 | REQ-102 | 비교 문서·usage-notes 항목 | `DocDriftTest#usageNotesHaveRequiredSections` | unit | 🟢 green |
 | REQ-103 | 로컬 auth-user 비교 | 로컬 `compareReport` | E2E | 🔵 Could |
@@ -422,7 +422,7 @@
 | REQ-105 | 선택 가이드 근거 | 체크리스트, `DocDriftTest#selectionGuideCitesExistingCells` | manual+unit | 🟢 green |
 | REQ-106 | 레포 README | `DocDriftTest` | unit | 🟢 green |
 
-Coverage: 40/41 green (98%) — REQ-100 은 PR 라벨 `run-compare` run 증거 대기(🟡). 대상: Must 39 + 미연기 Should 2. Could 1(REQ-103)은 실행하지 않아 🔵.
+Coverage: 41/41 green (100%) — 대상: Must 39 + 미연기 Should 2. Could 1(REQ-103)은 실행하지 않아 🔵.
 
 ## 부록 A. 개정 1 리뷰 처리
 
