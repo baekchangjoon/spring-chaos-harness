@@ -387,7 +387,7 @@
 | REQ-070 | 새 변수·스크립트 경로 | `StackVarsTest#servicePortAndStackId`, `CommandInjectorTest#relativeScriptResolvedAgainstRootWithSpaces` | unit | 🟢 green |
 | REQ-071 | prepare 훅 | `CommandInjectorTest#prepareFailureRecordedNotThrown`, `CommandInjectorTest#prepareScopes`, `HarnessConfigTest#hookScopeVars`, `ScenarioRunnerTest#prepareFailureInvalidatesSpiCells`, `CommandInjectorTest#prepareTimeoutKillsDescendants` | unit | 🟢 green |
 | REQ-072 | cleanup 훅 | `CommandInjectorTest#cleanupPerDependencyRetriesNeverThrows` | unit | 🟢 green |
-| REQ-073 | 종료 스윕 | `HelperSweepSelfTest#byStackLabel`, `#tcImageByNetworkMode`, `#shutdownCleanup`, `HelperSweeperTest#conflictInProgressContinuesSweep`, `ServiceInjectorSelfTest`(보조 컨테이너 라벨) | integration | 🟢 green |
+| REQ-073 | 종료 스윕 | `HelperSweepSelfTest#byStackLabel`, `#tcImageByNetworkMode`, `#shutdownCleanup`, `HelperSweeperTest#conflictInProgressContinuesSweep`, `ServiceInjectorSelfTest`(보조 컨테이너 라벨, 사이드카·Pumba 는 1개 이상), `SelfTestEnumerationTest#helperLabelCheckNotVacuous` | integration | 🟢 green |
 | REQ-074 | repeat 설정 | `RunPlannerTest#repeatPerScenarioMergedByMax`, `HarnessConfigTest#repeatValidation`, `HarnessConfigTest#repeatRequiresCompareStore` | unit | 🟢 green |
 | REQ-075 | report 설정·비교 검사 | `RunContextTest#reportConfigSelectsStoreAndCopiesJournal`, `RenderReportCliTest#gapReportFalseWritesNothing`, `ReportVerifierTest#journalSummaryNotRequiredWhenGapReportOff`, `ReportVerifierTest#compareChecksScopedToRun`, `RunMetaIoTest#latestRunDirMatchesCellStore` | unit | 🟢 green |
 | REQ-076 | S7 | `ScenarioJudgeTest#s7`, `ScenarioRunnerTest#s7CallError`, `ReportVerifierTest#httpEvidenceIncludesS0S7` | unit | 🟢 green |

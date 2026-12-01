@@ -145,8 +145,10 @@ class ServiceInjectorSelfTest {
             // REQ-073: 도구 보조 컨테이너에는 세 라벨이 있다
             Proc helpers = Proc.run(Path.of("."), List.of("docker", "ps", "-q", "--filter", "label=chaos.stack=" + stackId,
                     "--filter", "label=chaos.helper=true", "--filter", "label=test-run=" + ChaosStack.RUN_ID));
-            assertThat(helpers.out().lines().filter(l -> !l.isBlank()).count())
-                    .as(what + " 보조 컨테이너 라벨").isEqualTo((long) helperCount(stackId));
+            assertThat(helpers.ok()).as(what + " docker ps: " + helpers.out()).isTrue();
+            long labeled = helpers.out().lines().filter(l -> !l.isBlank()).count();
+            assertThat(SelfTestEnumeration.helperLabelProblem(labeled, helperCount(stackId),
+                    SelfTestEnumeration.expectsLiveHelper(c))).as(what + " 보조 컨테이너 라벨").isEmpty();
             if ("pumba".equals(name) && kind == FaultKind.LATENCY) {
                 // REQ-088: --jitter 0 이면 qdisc 에 지터 항목이 없다("delay 1.5s" 뒤에 숫자가 없다)
                 String q = Proc.run(Path.of("."), List.of("scripts/injectors/pumba.sh", "qdisc", depContainer,
