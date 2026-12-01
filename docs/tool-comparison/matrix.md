@@ -22,6 +22,11 @@
 
 | 도메인 | 대상 | 시나리오 | toxiproxy (proxied) | netem (direct) | pumba (direct) | chaosblade-net (direct) | chaosblade-jvm (direct) | cm4sb (direct) | docker-pause (proxied) |
 |---|---|---|---|---|---|---|---|---|---|
+| DB | auth-user | S1 down | PASS [1/1] · 503 · 9ms | RED [1/1] · TIMEOUT · 15000ms † | NS | NS | — | — | — |
+| DB | auth-user | S1b down-blackhole | RED [3/3] · TIMEOUT · 15000ms | RED [3/3] · TIMEOUT · 15000ms | RED [3/3] · TIMEOUT · 15000ms | RED [3/3] · TIMEOUT · 15000ms | — | — | — |
+| DB | auth-user | S2 latency+3s | PASS [3/3] · 200 · 3011~3015ms | PASS [3/3] · 200 · 6008~6019ms | PASS [3/3] · 200 · 6012~6014ms | PASS [3/3] · 200 · 6006~6007ms | — | — | — |
+| DB | auth-user | S3 reset | PASS [1/1] · 503 · 5ms | RED [1/1] · TIMEOUT · 15000ms † | NS | NS | — | — | — |
+| DB | auth-user | S5 recover | PASS [1/1] · 복귀 | PASS [1/1] · 복귀 | NS | NS | — | — | — |
 | DB | petclinic | S0 no-fault | PASS [1/1] · 200 · 27ms | PASS [1/1] · 200 · 26ms | PASS [1/1] · 200 · 30ms | PASS [1/1] · 200 · 24ms | PASS [1/1] · 200 · 23ms ⓢ | PASS [1/1] · 200 · 24ms ⓢ | PASS [1/1] · 200 · 25ms |
 | DB | petclinic | S1 down | RED [1/1] · TIMEOUT · 15000ms | RED [1/1] · TIMEOUT · 15000ms † | NS | NS | NS | NS | NS |
 | DB | petclinic | S1b down-blackhole | RED [3/3] · TIMEOUT · 15000ms | RED [3/3] · TIMEOUT · 15000ms | RED [3/3] · TIMEOUT · 15000ms | RED [3/3] · TIMEOUT · 15000ms | NS | NS | RED [3/3] · TIMEOUT · 15000ms |
@@ -30,6 +35,11 @@
 | DB | petclinic | S4 pool-exhaust | RED [3/3] · 응답 10/15,8/15,6/15 · 최대 30000ms ⚠ ⏱ | RED [3/3] · 응답 6/15,2/15,4/15 · 최대 30000ms ⚠ ⏱ | RED [3/3] · 응답 6/15,5/15,7/15 · 최대 30000ms ⚠ ⏱ | RED [3/3] · 응답 6/15,2/15,5/15 · 최대 30000ms ⚠ ⏱ | RED [3/3] · 응답 10/15 · 최대 30000ms ⏱ ⓢ | PASS [3/3] · 응답 15/15 · 최대 2068~2084ms ⓢ | NS |
 | DB | petclinic | S5 recover | PASS [1/1] · 복귀 | PASS [1/1] · 복귀 | NS | NS | NS | NS | NS |
 | DB | petclinic | S7 call-error | NS | NS | NS | NS | PASS [1/1] · 500 · 59ms ⓢ | PASS [1/1] · 500 · 15ms ⓢ | NS |
+| REDIS | auth-user | S1 down | RED [1/1] · TIMEOUT · 15000ms | PASS [1/1] · 503 · 20ms † | NS | NS | — | — | — |
+| REDIS | auth-user | S1b down-blackhole | RED [3/3] · TIMEOUT · 15000ms | RED [3/3] · TIMEOUT · 15000ms | RED [3/3] · TIMEOUT · 15000ms | RED [3/3] · TIMEOUT · 15000ms | — | — | — |
+| REDIS | auth-user | S2 latency+3s | PASS [3/3] · 200 · 3006~3010ms | PASS [3/3] · 200 · 3014~3017ms | PASS [3/3] · 200 · 3012~3023ms | PASS [3/3] · 200 · 3009~3019ms | — | — | — |
+| REDIS | auth-user | S3 reset | RED [1/1] · TIMEOUT · 15000ms | PASS [1/1] · 503 · 10ms † | NS | NS | — | — | — |
+| REDIS | auth-user | S5 recover | PASS [1/1] · 복귀 | PASS [1/1] · 복귀 | NS | NS | — | — | — |
 
 ## 표 3. 주입 운영 지표
 
@@ -37,10 +47,10 @@
 
 | 주입기 | 준비 | 주입 | 원복 | 주입 확인(ACTIVE/UNVERIFIED/INACTIVE) | 원복 확인 실패 | 주입 행 수 |
 |---|---|---|---|---|---|---|
-| toxiproxy | — | 1 / 1 / 3 | 3 / 10 / 539 | 12/0/0 | 0 | 12 |
-| netem | — | 218 / 235 / 255 | 229 / 243 / 2613 | 12/0/0 | 0 | 12 |
-| pumba | — | 2098 / 2239 / 2307 | 1707 / 1737 / 1867 | 9/0/0 | 0 | 9 |
-| chaosblade-net | 799 / 799 / 799 | 915 / 945 / 985 | 864 / 895 / 932 | 9/0/0 | 0 | 9 |
+| toxiproxy | — | 0 / 1 / 4 | 1 / 7 / 7414 | 30/0/0 | 0 | 30 |
+| netem | — | 218 / 236 / 314 | 229 / 249 / 5137 | 30/0/0 | 0 | 30 |
+| pumba | — | 2098 / 2269 / 5359 | 1684 / 1737 / 2778 | 21/0/0 | 0 | 21 |
+| chaosblade-net | 799 / 848 / 1048 | 909 / 935 / 1001 | 863 / 883 / 1054 | 21/0/0 | 0 | 21 |
 | chaosblade-jvm | 6326 / 6326 / 6326 | 832 / 868 / 1144 | 865 / 878 / 964 | 7/0/0 | 0 | 7 |
 | cm4sb | — | 1057 / 1086 / 1153 | 443 / 448 / 473 | 7/0/0 | 0 | 7 |
 | docker-pause | — | 43 / 47 / 60 | 46 / 49 / 74 | 3/0/0 | 0 | 3 |
