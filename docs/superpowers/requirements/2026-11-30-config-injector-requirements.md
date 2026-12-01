@@ -376,7 +376,7 @@
 ### REQ-055 — 문서가 참조하는 Gradle 태스크·테스트가 실재한다
 - 2단계 개정: [2단계 요구사항명세](2026-11-30-tool-comparison-requirements.md) "기존 REQ 개정" 표 참조.
 - 유형: Functional / 우선순위: Must
-- 설명: 스캔 범위(파일 열거): `README.md`, `docs/db-chaos-guide.md`, `docs/superpowers/requirements/2026-07-20-spring-chaos-harness-requirements.md`와 이 문서의 "추적 매트릭스" 표와 "기존 REQ 개정" 표. 제외: specs/plans 하위, 자동 생성물, `doc-drift:ignore` 마커가 줄 안 어디든 있는 줄. 인식 대상: `./gradlew <task>`, 그리고 `…Test` 접미사 + 선택적 `#method` 백틱 식별자. `[파라미터]` 접미는 떼고 메서드명만 확인한다.
+- 설명: 스캔 범위(파일 열거): `README.md`·`docs/db-chaos-guide.md`(2단계에서 `docs/tool-comparison/README.md` 추가)는 파일 전체, 요구사항명세(`docs/superpowers/requirements/2026-07-20-spring-chaos-harness-requirements.md`, 이 문서, 2단계에서 [2단계 요구사항명세](2026-11-30-tool-comparison-requirements.md) 추가)는 `## 추적 매트릭스`·`## 기존 REQ 개정` **절**만 본다. 절은 그 제목 줄부터 다음 `## ` 제목 전까지이며 표뿐 아니라 절 안의 문장도 포함한다(제목이 없는 문서는 스캔할 줄이 없다). 제외: specs/plans 하위, 자동 생성물, `doc-drift:ignore` 마커가 줄 안 어디든 있는 줄. 인식 대상: `./gradlew <task>`, 그리고 `…Test` 접미사 + 선택적 `#method` 백틱 식별자. `[파라미터]` 접미는 떼고 메서드명만 확인한다.
 - 수용기준:
   - Given 현재 문서, When `DocDriftTest`, Then 참조 위반이 0건이다.
   - Given 존재하지 않는 `./gradlew fooBar`를 README에 넣은 픽스처, Then 위반 1건이 보고된다.
