@@ -18,7 +18,11 @@ public record RunConfig(List<String> targets, List<String> injectors, Set<Domain
         this(targets, injectors, domains, scenarios, wiring, Map.of());
     }
 
+    /** 도메인의 배선. SERVICE 는 서비스 자신이라 배선 개념이 없다(NA, 3단계 설계 5.1). */
     public Wiring wiringFor(Domain d) {
+        if (d == Domain.SERVICE) {
+            return Wiring.NA;
+        }
         return wiring.getOrDefault(d, Wiring.PROXIED);
     }
 }

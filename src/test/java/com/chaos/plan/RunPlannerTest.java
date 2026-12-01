@@ -228,4 +228,54 @@ class RunPlannerTest {
         assertThat(cells).filteredOn(c -> !c.injector().equals("toxiproxy") && !c.injector().equals("docker-pause"))
                 .allMatch(c -> c.wiring() == com.chaos.config.Wiring.DIRECT);
     }
+
+    /** SERVICE 자원 주입기 n 개(이름 res1..resN)와 R1·R2 runs 를 가진 비교 설정. */
+    static HarnessConfig serviceConfig(int n) throws IOException {
+        StringBuilder y = new StringBuilder();
+        y.append("version: 1\n")
+                .append("report: { cellStore: docs/reports/compare-cells.json, gapReport: false, keepJournals: true }\n")
+                .append("targets:\n")
+                .append("  - { name: petclinic, image: chaos-petclinic:local, port: 8080, profile: mysql, health: /h,")
+                .append(" baseline: /b, stimulus: /s, db: { kind: mysql, schema: petclinic } }\n")
+                .append("injectors:\n")
+                .append("  toxiproxy: { type: toxiproxy }\n");
+        StringBuilder names = new StringBuilder();
+        for (int i = 1; i <= n; i++) {
+            y.append("  res").append(i).append(": { type: command, injectionPoint: CONTAINER_RUNTIME, unit: u,")
+                    .append(" verifyMode: independent, selfTest: resource, faults: {")
+                    .append(" CPU_SATURATE: { inject: [x, \"${chaos.service.container}\", \"${chaos.fault.workers}\"], recover: [x] },")
+                    .append(" MEM_PRESSURE: unsupported, DOWN_REFUSE: unsupported, DOWN_BLACKHOLE: unsupported,")
+                    .append(" LATENCY: unsupported, RESET: unsupported, TIMEOUT: unsupported, BANDWIDTH: unsupported,")
+                    .append(" CALL_ERROR: unsupported } }\n");
+            names.append(i == 1 ? "" : ", ").append("res").append(i);
+        }
+        y.append("runs:\n")
+                .append("  - { targets: [petclinic], injectors: [toxiproxy], domains: [DB], scenarios: [S1] }\n")
+                .append("  - { targets: [petclinic], injectors: [").append(names)
+                .append("], domains: [SERVICE], scenarios: [R1, R2], repeat: { R1: 3, R2: 3 } }\n");
+        Path f = Files.createTempFile("service", ".yaml");
+        Files.writeString(f, y.toString());
+        try {
+            return ConfigLoader.load(f, Map.of(), ROOT);
+        } finally {
+            Files.deleteIfExists(f);
+        }
+    }
+
+    @Test
+    @DisplayName("REQ-114: 주입기 4종 × R1 은 단위 wiring NA 이고 셀 키 <inj>|n/a|SERVICE|petclinic|R1 4개가 서로 다르다")
+    void serviceUnitsHaveNaWiringAndDistinctKeys() throws IOException {
+        HarnessConfig cfg = serviceConfig(4);
+        List<RunUnit> svc = RunPlanner.plan(cfg).stream().filter(u -> u.domain() == Domain.SERVICE).toList();
+        assertThat(svc).hasSize(4).allSatisfy(u -> {
+            assertThat(u.wiring()).isEqualTo(Wiring.NA);
+            assertThat(u.scenarios()).containsExactly(ScenarioId.R1, ScenarioId.R2);
+            assertThat(u.repeatOf(ScenarioId.R1)).isEqualTo(3);
+        });
+        Set<String> r1 = RunPlanner.cells(cfg).stream().filter(c -> c.scenario() == ScenarioId.R1)
+                .map(PlannedCell::key).collect(Collectors.toSet());
+        assertThat(r1).containsExactlyInAnyOrder("res1|n/a|SERVICE|petclinic|R1", "res2|n/a|SERVICE|petclinic|R1",
+                "res3|n/a|SERVICE|petclinic|R1", "res4|n/a|SERVICE|petclinic|R1");
+        assertThat(RunPlanner.skipped(cfg)).noneMatch(s -> s.contains("SERVICE"));
+    }
 }

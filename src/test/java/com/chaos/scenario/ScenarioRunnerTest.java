@@ -57,6 +57,7 @@ class ScenarioRunnerTest {
         int failCloseOn = -1; // n 번째 close 에서 실패(1부터)
         boolean throwOnVerifyClean;
         int injects;
+        FaultSpec lastSpec;
         int closes;
         int cleanChecks;
 
@@ -78,6 +79,7 @@ class ScenarioRunnerTest {
         @Override
         public FaultHandle inject(FaultSpec spec) {
             injects++;
+            lastSpec = spec;
             return new FaultHandle() {
                 @Override
                 public Verification verifyActive() {
@@ -519,6 +521,29 @@ class ScenarioRunnerTest {
         assertThat(gap).allSatisfy(c -> {
             assertThat(c.attempts()).isNull();
             assertThat(c.flaky()).isNull();
+        });
+    }
+
+    @Test
+    @DisplayName("REQ-117: S8 은 latency(DB, 300) 으로 주입하고 probeSec 프로브로 판정한다(응답 & 상태 < 500 이면 이상)")
+    void s8Latency300() {
+        FakeInjector inj = new FakeInjector();
+        List<Integer> timeouts = new java.util.ArrayList<>();
+        FakeEnv env = new FakeEnv(inj) {
+            @Override
+            public HttpProbe.Result probe(String path, int sec) {
+                timeouts.add(sec);
+                probes++;
+                return probes == 1 ? baseline : new HttpProbe.Result(200, 4000, false, null, 17);
+            }
+        };
+        List<Cell> cells = ScenarioRunner.run(unit(null, ScenarioId.S8), env, CTX, true, 15);
+        assertThat(inj.lastSpec).isEqualTo(FaultSpec.latency(Dependency.DB, 300));
+        assertThat(timeouts).containsExactly(10, 15);
+        assertThat(cells).singleElement().satisfies(c -> {
+            assertThat(c.verdict()).isEqualTo(Verdict.PASS);
+            assertThat(c.idealMet()).isTrue();
+            assertThat(c.evidence()).startsWith("status=200 (4000ms");
         });
     }
 }

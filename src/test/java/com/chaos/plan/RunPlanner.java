@@ -102,7 +102,10 @@ public final class RunPlanner {
         return List.copyOf(out.values());
     }
 
-    /** 단위의 시나리오가 실제로 기록될 셀(SPI 밖 시나리오는 고정 injector/wiring). */
+    /**
+     * 단위의 시나리오가 실제로 기록될 셀(SPI 밖 시나리오는 고정 injector/wiring). SERVICE 단위는 주입기마다 셀 키가
+     * 달라야 하므로 단위의 주입기와 NA 배선을 그대로 쓴다(3단계 설계 5.1).
+     */
     public static PlannedCell cellOf(RunUnit u, ScenarioId s) {
         if (s == ScenarioId.S6) {
             return new PlannedCell(JDBC_SIDE, Wiring.DIRECT, u.domain(), u.target().name(), s);

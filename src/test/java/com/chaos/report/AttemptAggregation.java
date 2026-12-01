@@ -53,7 +53,7 @@ public final class AttemptAggregation {
         return probeTimeoutSec(s, com.chaos.config.HarnessConfig.Defaults.DEFAULT_PROBE_TIMEOUT);
     }
 
-    /** 판정 프로브 타임아웃(초). S2·S4 는 고정, 나머지는 설정 defaults.probeTimeoutSeconds. */
+    /** 판정 프로브 타임아웃(초). S2·S4 는 고정, 나머지(S8·R1·R2 포함)는 설정 defaults.probeTimeoutSeconds. */
     public static int probeTimeoutSec(ScenarioId s, int configuredSec) {
         return switch (s) {
             case S2 -> 40;

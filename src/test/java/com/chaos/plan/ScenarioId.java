@@ -27,7 +27,12 @@ public enum ScenarioId {
     I1("I1", "I1 freeze", Set.of(Domain.INSTANCE), null),
     I2("I2", "I2 kill+restart", Set.of(Domain.INSTANCE), null),
     I3("I3", "I3 cpu-throttle 5%", Set.of(Domain.INSTANCE), null),
-    I4("I4", "I4 memory-pressure 96MB", Set.of(Domain.INSTANCE), null);
+    I4("I4", "I4 memory-pressure 96MB", Set.of(Domain.INSTANCE), null),
+    // 3단계: 판정 경계에 걸리지 않는 짧은 지연(설계 5.2). 기본 시나리오에 없다.
+    S8("S8", "S8 latency+300ms", Set.of(Domain.DB), FaultKind.LATENCY),
+    // 3단계: 서비스 컨테이너 자원 장애(설계 5.2·5.3). SERVICE 도메인, 기본 시나리오에 없다.
+    R1("R1", "R1 cpu-saturate", Set.of(Domain.SERVICE), FaultKind.CPU_SATURATE),
+    R2("R2", "R2 mem-pressure", Set.of(Domain.SERVICE), FaultKind.MEM_PRESSURE);
 
     private final String id;
     private final String label;

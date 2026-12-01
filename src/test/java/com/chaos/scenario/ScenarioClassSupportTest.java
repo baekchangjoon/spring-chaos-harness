@@ -62,4 +62,21 @@ class ScenarioClassSupportTest {
         assertThat(cells.get(1).verdict()).isEqualTo(Verdict.INVALID);
         assertThat(cells.get(1).evidence()).isEqualTo("INVALID(시나리오 실행 오류: IllegalStateException)");
     }
+
+    @Test
+    @DisplayName("REQ-116: SERVICE 단위의 스택 wiring 맵은 {DB: DIRECT}(프록시가 측정에 끼어들지 않는다)")
+    void serviceUnitWiresDbDirect() {
+        TargetConfig t = new TargetConfig("petclinic", "img", 1, "p", "/h", "/b", "/s",
+                new DbConfig(DbKind.MYSQL, "s", null), Map.of(), Dependencies.NONE, null, null, Visibility.PUBLIC);
+        RunUnit svc = new RunUnit(t, "stress-ng", Wiring.NA, Domain.SERVICE, List.of(ScenarioId.R1));
+        assertThat(ScenarioClassSupport.stackWiring(svc))
+                .isEqualTo(Map.of(com.chaos.support.Dependency.DB, Wiring.DIRECT));
+        RunUnit db = new RunUnit(t, "netem", Wiring.DIRECT, Domain.DB, List.of(ScenarioId.S1));
+        assertThat(ScenarioClassSupport.stackWiring(db)).isEqualTo(Map.of(com.chaos.support.Dependency.DB, Wiring.DIRECT));
+        RunUnit proxied = new RunUnit(t, "toxiproxy", Wiring.PROXIED, Domain.DB, List.of(ScenarioId.S1));
+        assertThat(ScenarioClassSupport.stackWiring(proxied))
+                .isEqualTo(Map.of(com.chaos.support.Dependency.DB, Wiring.PROXIED));
+        RunUnit inst = new RunUnit(t, "docker-api", Wiring.NA, Domain.INSTANCE, List.of(ScenarioId.I1));
+        assertThat(ScenarioClassSupport.stackWiring(inst)).isEmpty();
+    }
 }
