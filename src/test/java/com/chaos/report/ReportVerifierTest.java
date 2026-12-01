@@ -79,6 +79,11 @@ class ReportVerifierTest {
         FileJournal j = new FileJournal(runDir.resolve("journal.jsonl"));
         f.journal.forEach(j::append);
         RunMetaIo.write(runDir, f.meta);
+        // RunContext.finish 처럼 이번 실행 셀을 설정의 셀 저장소에 병합한다
+        Path storeFile = root.resolve(cfg.report().cellStore());
+        CellStore store = CellStore.load(storeFile);
+        store.merge(f.cells);
+        store.save(storeFile);
         if (f.summaries) {
             Files.createDirectories(root.resolve("docs/injector-journal"));
             for (String inj : List.of("toxiproxy", "docker-pause")) {
@@ -238,6 +243,24 @@ class ReportVerifierTest {
     }
 
     @Test
+    @DisplayName("REQ-059: 이번 실행 셀이 셀 저장소에 같은 runId·verdict 로 병합돼 있지 않으면 위반")
+    void storeCrossChecked() throws IOException {
+        Fixture f = ok();
+        write(f);
+        assertThat(ReportVerifier.verify(runDir, cfg)).isEmpty();
+        Path store = root.resolve(cfg.report().cellStore());
+        CellStore cs = CellStore.load(store);
+        Cell first = f.cells.get(0);
+        cs.merge(List.of(new Cell("20261101-000000-0000", first.injector(), first.wiring(), first.domain(),
+                first.service(), first.scenario(), first.label(), first.verdict(), first.minMet(), first.idealMet(),
+                first.evidence(), first.imageId(), first.sourceRev(), first.harnessSha(), first.timestamp())));
+        cs.save(store);
+        assertThat(ReportVerifier.verify(runDir, cfg)).anyMatch(x -> x.contains("셀 저장소") && x.contains(first.key()));
+        Files.delete(store);
+        assertThat(ReportVerifier.verify(runDir, cfg)).anyMatch(x -> x.contains("셀 저장소"));
+    }
+
+    @Test
     @DisplayName("REQ-081: 저널 행은 셀 키 전체(도메인·배선)로 매칭되고, 행 수가 판정 시도보다 적거나 ACTIVE 면 위반")
     void journalMatchesFullCellKeyAndAttempts() {
         Cell db = new Cell(RUN, "netem", com.chaos.config.Wiring.DIRECT, com.chaos.config.Domain.DB, "auth-user",
@@ -248,6 +271,9 @@ class ReportVerifierTest {
                 1, 1, Verification.ACTIVE, Verification.INACTIVE, null, "report", "DB", "direct", 1, "independent", null);
         assertThat(ReportVerifier.rowsFor(db, List.of(rowDb))).hasSize(1);
         assertThat(ReportVerifier.rowsFor(redis, List.of(rowDb))).isEmpty();
+        Cell proxied = new Cell(RUN, "netem", com.chaos.config.Wiring.PROXIED, com.chaos.config.Domain.DB, "auth-user",
+                ScenarioId.S1, "S1 down", Verdict.RED, false, false, "무한 hang", "i", "r", "s", "t");
+        assertThat(ReportVerifier.rowsFor(proxied, List.of(rowDb))).as("배선이 다르면 매칭하지 않는다").isEmpty();
         // 1단계 행(도메인·배선 없음)은 호환을 위해 매칭된다
         var legacy = new Journal.JournalEntry(RUN, "s", "netem", "auth-user", "S1", com.chaos.injector.FaultKind.DOWN_REFUSE,
                 1, 1, Verification.ACTIVE, Verification.INACTIVE, null, "report");
@@ -316,6 +342,19 @@ class ReportVerifierTest {
 
         Fixture noAttempts = ok();
         assertThat(run.apply(noAttempts)).anyMatch(x -> x.contains("attempts"));
+
+        // ① 부정 경로: 저장소에 계획 키는 있지만 이전 실행(runId 다름)의 셀이다
+        Fixture stale = ok();
+        compare.accept(stale);
+        write(stale);
+        Path store = root.resolve("docs/reports/compare-cells.json");
+        Files.deleteIfExists(store);
+        CellStore old = CellStore.load(store);
+        old.merge(stale.cells.stream().map(c -> new Cell("20261101-000000-0000", c.injector(), c.wiring(), c.domain(),
+                c.service(), c.scenario(), c.label(), c.verdict(), c.minMet(), c.idealMet(), c.evidence(), c.imageId(),
+                c.sourceRev(), c.harnessSha(), c.timestamp(), c.attempts(), c.flaky())).toList());
+        old.save(store);
+        assertThat(ReportVerifier.verify(runDir, cfg)).anyMatch(x -> x.contains("비교 저장소에 이번 실행 셀 없음"));
 
         Files.delete(root.resolve("docs/reports/compare-journals/" + RUN + ".jsonl"));
         Fixture noCopy = ok();

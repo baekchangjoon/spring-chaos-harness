@@ -411,7 +411,7 @@
 ### REQ-059 — `verifyReport`가 리포트 산출물을 엄격히 검사한다
 - 2단계 개정: [2단계 요구사항명세](2026-11-30-tool-comparison-requirements.md) "기존 REQ 개정" 표 참조.
 - 유형: Functional / 우선순위: Must
-- 설명: 게이트 밖이고 `ignoreFailures`가 없다. 입력은 최신 `build/chaos/<runId>/`와 병합 저장소다. 검사 항목은 REQ-023·027·028·030·036·038·042다.
+- 설명: 게이트 밖이고 `ignoreFailures`가 없다. 입력은 최신 `build/chaos/<runId>/`와 병합 저장소다. 검사 항목은 REQ-023·027·028·030·036·038·042와, 이번 실행 셀(키별 마지막 기록)이 설정의 셀 저장소에 같은 runId·verdict로 병합돼 있는지(저장소 교차 확인)다.
 - 수용기준:
   - Given 정상 산출물 픽스처, When 검증 로직 실행, Then 위반 0건.
   - Given 각 항목을 하나씩 위반한 픽스처, Then 해당 위반이 보고되고 태스크가 non-zero로 끝난다.
@@ -513,7 +513,7 @@
 | REQ-056 | 드리프트 정정 | `DocDriftTest` + 리뷰 | unit | 🟢 green |
 | REQ-057 | 외부인 quickstart | `docs/onboarding-check-2026-11.md` | 수동 E2E | 🟢 green |
 | REQ-058 | 신뢰 경계 명시 | `DocDriftTest#readmeStatesTrustBoundary` | unit | 🟢 green |
-| REQ-059 | verifyReport 엄격 검사 | `ReportVerifierTest#detectsEachViolation`, `ReportVerifierTest#failsWhenNoArtifacts` + `verifyReport` 실행 | unit+E2E | 🟢 green |
+| REQ-059 | verifyReport 엄격 검사 | `ReportVerifierTest#detectsEachViolation`, `ReportVerifierTest#failsWhenNoArtifacts`, `ReportVerifierTest#storeCrossChecked` + `verifyReport` 실행 | unit+E2E | 🟢 green |
 | REQ-060 | 0건 도메인 skip | `ReportVerifierTest#emptyDomainsSkippedRecorded` + 공개 설정 리포트 실행 | E2E | 🟢 green |
 | REQ-061 | baseline 실패·실행 오류 INVALID | `ScenarioRunnerTest#baselineFailureRecordsInvalid`, `ScenarioClassSupportTest#unrecordedScenariosBecomeInvalid`, `ScenarioRunnerTest#exceptionAfterInjectStillRestores` | unit | 🟢 green |
 | REQ-062 | 서비스 경유 실증 | `ServicePreconditionTest#dbFaultReachesServiceThroughProxy` | E2E | 🟢 green |
