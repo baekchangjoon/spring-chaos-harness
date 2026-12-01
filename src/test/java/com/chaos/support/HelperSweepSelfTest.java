@@ -98,4 +98,17 @@ class HelperSweepSelfTest {
         assertThat(exists(h)).isFalse();
         assertThat(exists(other)).isTrue();
     }
+
+    @Test
+    @DisplayName("REQ-153: 종료 훅 정리 함수는 대상이 이 실행의 컨테이너인 Pumba stress 보조 컨테이너도 지운다")
+    void shutdownCleanupRemovesStressHelpers() {
+        String svc = run();
+        String fullSvc = Proc.run(Path.of("."), List.of("docker", "inspect", "-f", "{{.Id}}", svc)).out().strip();
+        String onSvc = stressHelper(fullSvc);
+        String onForeign = stressHelper("0".repeat(64));
+        HelperSweeper.sweepRunHelpers(ChaosStack.RUN_ID);
+        assertThat(exists(onSvc)).isFalse();
+        assertThat(exists(onForeign)).as("이 실행 밖의 대상을 가진 stress 보조 컨테이너는 남긴다").isTrue();
+        assertThat(exists(svc)).as("실행 컨테이너 자체는 지우지 않는다").isTrue();
+    }
 }

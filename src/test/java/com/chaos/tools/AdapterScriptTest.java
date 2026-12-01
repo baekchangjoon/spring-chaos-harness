@@ -372,7 +372,7 @@ class AdapterScriptTest {
     }
 
     @Test
-    @DisplayName("Review Focus 4: 이전 inject 의 PID 파일이 남아 있으면 inject 전에 그 프로세스를 정리하고 PID 파일을 새로 쓴다")
+    @DisplayName("REQ-131: 이전 inject 의 PID 파일이 남아 있으면 inject 전에 그 프로세스를 정리하고 PID 파일을 새로 쓴다")
     void leftoverPidFileCleanedBeforeInject() throws Exception {
         Path log = tmp.resolve("docker.log");
         Map<String, String> env = resourceDocker("true", log);
