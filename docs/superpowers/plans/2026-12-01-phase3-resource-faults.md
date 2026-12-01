@@ -10,7 +10,7 @@
 
 **Tech Stack:** Java 21(test-only Gradle), JUnit 5, Testcontainers, Jackson YAML, bash 3.2 어댑터, Docker, stress-ng, ChaosBlade 1.8.2, Pumba 1.6.0
 
-**Spec:** `docs/superpowers/specs/2026-12-01-phase3-resource-faults-design.md` (rev 3.1), 요구사항 `docs/superpowers/requirements/2026-12-01-phase3-requirements.md` (REQ-107~153)
+**Spec:** `docs/superpowers/specs/2026-12-01-phase3-resource-faults-design.md` (rev 3.2), 요구사항 `docs/superpowers/requirements/2026-12-01-phase3-requirements.md` (REQ-107~153)
 
 ## Global Constraints
 
@@ -99,7 +99,8 @@
   - REQ-111: toxiproxy 지원 집합이 정확히 6종이고, CPU_SATURATE 주입은 `UnsupportedFaultException`.
   - REQ-112: 5개 설정 로드. 루트 = `baseline-keys.txt`, 3개 = 스냅샷 동일, compare-petclinic ⊇ phase2 스냅샷. 새 종류를 미선언한 command 주입기는 ConfigException.
   - REQ-113: `wiring: { SERVICE: direct }` → ConfigException.
-  - REQ-126: `verifyCleanCommand` 있으면 그 argv 실행. 없으면 verify. stdout `clean`=INACTIVE, `active`=ACTIVE, `mismatch`/exit 1 = 예외.
+  - REQ-126: `verifyCleanCommand` 있으면 그 argv 실행. 없으면 verify. exit 0 & stdout = verifyCleanExpect → INACTIVE, 그 밖 → ACTIVE. `verifyCleanCommand`만 있고 expect 없음 → ConfigException.
+  - REQ-107: CPU_SATURATE·DOWN_REFUSE 선언 command 주입기의 `supported(SERVICE)`={CPU_SATURATE}, `supported(DB)`={DOWN_REFUSE}.
   - REQ-134: `selfTest: resource` 주입기는 `resourceInjectors`에만, `service`는 `serviceInjectors`에만 있다.
 - [ ] **Step 2:** 해당 테스트만 돌려 FAIL을 확인한다.
 - [ ] **Step 3:** 구현하고, 설정 5개에 선언을 추가한다.
@@ -166,7 +167,7 @@
     - `injectExceptionWithDeathIsRed`, `injectExceptionAliveIsInvalid`(REQ-121)
     - `deathJournalRow`(REQ-122): died=true, verifyActive UNVERIFIED(미실행), verifyClean = 재기동 후 값.
     - `loadLossIsInvalid`(REQ-123): 생존 & 관측 < 임계 → INVALID "부하 소실".
-    - `resourceEvidenceCarriesLoad`(REQ-124): 증거에 `부하 CPU 98%` 또는 `메모리 701/1024MB`.
+    - `resourceEvidenceCarriesLoad`(REQ-124): 프로브를 실행한 시도의 증거에 `부하 CPU 98%` 또는 `메모리 701/1024MB`. 사망 시도 증거는 `컨테이너 사망(<단계>)`.
     - `r1JudgedWithFourWorkers`(REQ-118): FaultSpec workers 4, ideal은 < 1000ms.
     - `r2InsufficientHeadroomInvalid`(REQ-119): U0 769 → INVALID "제한 하 여유 부족" + restoreLimit 호출.
 - [ ] **Step 2:** FAIL을 확인한다.
@@ -186,7 +187,7 @@
   - `supportedPerDomain`(REQ-152): SERVICE만 지원하는 주입기에서 SERVICE 셀 PASS와 DB 셀 N/S → 위반 0.
   - `serviceJournalMatches`(REQ-114): journal wiring `n/a`, dependency `SERVICE` → 매칭.
   - `diedRowCleanRequired`(REQ-122): died 행의 verifyClean INACTIVE → 0, ACTIVE → 위반.
-  - `resourceEvidenceChecked`(REQ-124): R1 증거가 빈 문자열이면 위반.
+  - `resourceEvidenceChecked`(REQ-124): R1 증거가 빈 문자열이면 위반. `컨테이너 사망(probe)` RED 셀은 위반 0.
 - [ ] **Step 2:** FAIL을 확인한다.
 - [ ] **Step 3:** 구현한다.
 - [ ] **Step 4:** green을 확인한다.
@@ -220,7 +221,7 @@
     - recover 두 번 exit 0
     - 정지 컨테이너 recover exit 0 + 상태 파일 삭제(REQ-131)
     - 도구 실패 시 stderr 진단 + non-zero
-    - 남은 PID 파일이 있으면 inject 전에 정리(Review Focus 4)
+    - 남은 PID 파일이 있으면 inject 전에 정리하고 새로 쓴다(Review Focus 4). recover는 `/proc/<pid>/cmdline` 표식이 다르면 kill하지 않는다(REQ-131)
     - `chaosblade-jvm.sh`의 db.kind mysql/postgres/기타(REQ-136)
   - `ToolsLockTest`(REQ-133): 새 키(`stressng.image`, `pumba.stressImage`, `temurin.jdk8.image`, `temurin.jdk23.image`, `cm4sb-2.7.2.jar.sha256`, `cm4sb-3.2.2.jar.sha256`, `spring-instrument-5.3.31.jar.sha256`, `spring-instrument-6.2.1.jar.sha256`)와 파일별 최소 개수.
 - [ ] **Step 2:** FAIL을 확인한다.
@@ -234,7 +235,7 @@
 
 **Files:**
 - Modify: `scenario/StackScenarioEnv.java`(`applyLimit`→`InstanceFaults.throttleCpu(100)`/`limitMemory(1024)`, `restoreLimit`→`restoreCpu`/`restoreMemory`, `serviceState` = `docker inspect`, `observeLoad` = `docker stats --no-stream`), `support/HelperSweeper.java`·`scripts/verify-no-leaks.sh`(REQ-153, Task 1에서 라벨 불가일 때만)
-- Create: `ServiceResourceScenarioTest.java`(`@ChaosScenario`, Instance 클래스 패턴), `selftest/ResourceInjectorSelfTest.java`, `selftest/ResourceLimitRestoreSelfTest.java`, `src/test/resources/resource-selftest.yaml`
+- Create: `ServiceResourceScenarioTest.java`(`@ChaosScenario`, Instance 클래스 패턴), `selftest/ResourceInjectorSelfTest.java`, `selftest/ResourceLimitRestoreSelfTest.java`(둘 다 설정에 `selfTest: resource` 주입기가 없으면 Assumption skip), `src/test/resources/resource-selftest.yaml`
   - `resource-selftest.yaml`에는 무동작 주입기(`noop`), PID 1 종료 주입기(`killer`: inject = `docker kill <container>`), 실패 주입기(`failing`: inject exit 1)를 둔다.
 - Test: 위 self-test(`ServiceSelfTest` 태그)
 
@@ -264,7 +265,7 @@
 
 - [ ] **Step 1:** 실패 테스트를 쓴다.
   - REQ-146 계획 셀:
-    - petclinic: S8 × 6주입기 repeat 3, R1·R2 × 4주입기 repeat 3
+    - petclinic: S8 × 6주입기 repeat 3, R1·R2 × 4주입기 repeat 3, SERVICE 단위 시나리오 순서 R1 → R2
     - community·analytics: 주입기 3 × {S0,S2,S4,S7,S8}, S2·S4·S7·S8 repeat 3
     - 공통: cellStore 경로, selfTestTarget
   - REQ-138: 같은 이름 cm4sb가 세 설정에 있을 때 표 1에 세 행·각 버전이 나온다.
