@@ -57,10 +57,11 @@ case "$action" in
     if ! is_running "$ctr"; then rm -f "$SF"; exit 0; fi
     if [ -f "$SF" ]; then destroy_recorded; fi ;;
   status)
-    if [ -f "$SF" ] && is_running "$ctr" && blade status "$(head -1 "$SF")" 2>/dev/null | grep -q '"Status":"Success"'; then
-      echo active
-    else
-      echo clean
-    fi ;;
+    # 실험 조회 실패를 clean 으로 보지 않는다 — 진단과 함께 실패한다(리뷰 I3)
+    if [ -f "$SF" ] && is_running "$ctr"; then
+      out="$(blade status "$(head -1 "$SF")" 2>&1)" || die "chaosblade status 실패: $out"
+      if echo "$out" | grep -q '"Status":"Success"'; then echo active; exit 0; fi
+    fi
+    echo clean ;;
   *) usage "$U" ;;
 esac

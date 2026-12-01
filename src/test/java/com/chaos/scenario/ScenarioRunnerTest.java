@@ -804,6 +804,51 @@ class ScenarioRunnerTest {
         assertThat(env.discarded).isTrue();
     }
 
+    /** R2 의 verifyActive(또는 inject)에서 예외를 내고, 그 뒤 serviceState(docker inspect)도 예외를 내는 env. */
+    static ResEnv inspectFailsInR2(String failOn) {
+        return new ResEnv() {
+            int seen;
+            boolean broken;
+
+            @Override
+            void event(String e) {
+                if (e.equals(failOn) && ++seen == 2) {
+                    events.add(e);
+                    broken = true;
+                    throw new IllegalStateException(e + " boom");
+                }
+                super.event(e);
+            }
+
+            @Override
+            public ServiceState serviceState() {
+                if (broken) {
+                    events.add("state!");
+                    throw new IllegalStateException("inspect boom");
+                }
+                return super.serviceState();
+            }
+        };
+    }
+
+    @Test
+    @DisplayName("REQ-079: catch 안의 사망 검사가 실패해도 원래 예외를 잃지 않고 저널 행을 남기며 REQ-079 경로(스택 폐기)로 간다 — 앞서 측정한 R1 은 유지")
+    void deathCheckFailureInCatchKeepsMeasuredCells() {
+        for (String failOn : List.of("verifyActive", "inject")) {
+            List<Journal.JournalEntry> rows = new java.util.ArrayList<>();
+            RunContext ctx = RunContext.of("20261201-000000-0001", "sha", rows::add);
+            ResEnv env = inspectFailsInR2(failOn);
+            List<Cell> cells = ScenarioRunner.run(resUnit(Map.of(), ScenarioId.R1, ScenarioId.R2), env, ctx, true, 15);
+            assertThat(cells).as(failOn).extracting(Cell::verdict).containsExactly(Verdict.PASS, Verdict.INVALID);
+            assertThat(cells.get(1).evidence()).as(failOn).contains(failOn + " boom");
+            assertThat(rows).as(failOn).hasSize(2);
+            assertThat(rows.get(1).scenarioId()).isEqualTo("R2");
+            assertThat(rows.get(1).error()).as(failOn).contains(failOn + " boom").contains("사망 검사 오류: inspect boom");
+            assertThat(env.discarded).as(failOn + ": 상태를 알 수 없으니 스택을 버린다").isTrue();
+            assertThat(env.events).as(failOn).contains("restoreLimit:MEM_1024");
+        }
+    }
+
     @Test
     @DisplayName("REQ-121: inject 직후 사망이면 verifyActive 없이 RED(컨테이너 사망(inject))이고 재기동 뒤 120초 대기한다")
     void deathAfterInjectIsRed() {

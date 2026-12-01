@@ -250,7 +250,7 @@ public final class ScenarioRunner {
                 measureResource(s, start, a);
             } catch (RuntimeException e) {
                 a.error = e.getMessage();
-                if (a.died == null && a.injected && dead(start)) {
+                if (a.died == null && a.injected && deadOrUnknown(start, a)) {
                     a.died = a.phase;
                 } else if (a.died == null) {
                     a.invalid((a.injected ? "주입 후 오류: " : "자원 시도 준비 오류: ") + e.getMessage());
@@ -307,7 +307,7 @@ public final class ScenarioRunner {
                 // inject 실패: 먼저 사망 검사 — 도구가 컨테이너를 죽인 시점에 따라 판정이 갈리지 않게 한다(5단계)
                 a.injectMs = ms(t0);
                 a.error = e.getMessage();
-                if (dead(start)) {
+                if (deadOrUnknown(start, a)) {
                     a.died = "inject";
                 } else {
                     a.invalid("주입 실패: " + e.getMessage());
@@ -445,6 +445,20 @@ public final class ScenarioRunner {
 
         private boolean dead(ServiceState start) {
             return env.serviceState().diedSince(start);
+        }
+
+        /**
+         * catch 안의 사망 검사. docker inspect 가 실패해도 원래 예외를 덮지 않는다 — 생존으로 보고 원래 오류 뒤에
+         * 사유를 붙이며, 상태를 알 수 없으니 restoreOk=false 로 스택을 버린다(REQ-079 경로).
+         */
+        private boolean deadOrUnknown(ServiceState start, ResourceAttempt a) {
+            try {
+                return dead(start);
+            } catch (RuntimeException e) {
+                a.restoreOk = false;
+                a.error = join(a.error, "사망 검사 오류: " + e.getMessage());
+                return false;
+            }
         }
 
         private static String join(String a, String b) {

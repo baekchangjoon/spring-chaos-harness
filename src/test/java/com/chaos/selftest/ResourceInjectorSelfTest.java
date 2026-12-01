@@ -32,6 +32,7 @@ import com.chaos.support.HttpProbe;
 import com.chaos.support.ServiceSelfTestTag;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -113,19 +114,50 @@ class ResourceInjectorSelfTest {
         boolean restored;
         Verification vc;
         FaultHandle h = null;
+        Throwable primary = null;
         try {
             h = inj.inject(spec(kind, kind == FaultKind.MEM_PRESSURE ? u0(env, what) : 0));
             assertThat(h.verifyActive()).as(what + " verifyActive").isEqualTo(Verification.ACTIVE);
             HttpProbe.Result r = env.probe(path, 15);
             assertThat(r.responded() && r.status() < 500).as(what + " HTTP 상태 < 500: " + r).isTrue();
             assertThat(env.serviceState().diedSince(start)).as(what + " 컨테이너 사망").isFalse();
+        } catch (Throwable t) {
+            primary = t;
+            throw t;
         } finally {
+            // ScenarioRunner.cleanupResource 처럼 각 단계를 따로 감싼다 — recover 가 실패해도 verifyClean·제한 원복은 돈다
+            List<Throwable> cleanup = new ArrayList<>();
             if (h != null) {
-                h.close();
+                try {
+                    h.close();
+                } catch (RuntimeException e) {
+                    cleanup.add(new AssertionError(what + " recover 실패: " + e.getMessage(), e));
+                }
             }
             // 제한을 유지한 채 깨끗함을 본다(설계 5.3 10단계)
-            vc = inj.verifyClean(Dependency.SERVICE);
-            restored = env.restoreLimit(limit);
+            try {
+                vc = inj.verifyClean(Dependency.SERVICE);
+            } catch (RuntimeException e) {
+                vc = null;
+                cleanup.add(new AssertionError(what + " verifyClean 오류: " + e.getMessage(), e));
+            }
+            try {
+                restored = env.restoreLimit(limit);
+            } catch (RuntimeException e) {
+                restored = false;
+                cleanup.add(new AssertionError(what + " 제한 원복 오류: " + e.getMessage(), e));
+            }
+            if (primary != null) {
+                // 원래 실패를 주 예외로 남기고 원복 쪽 실패는 suppressed 로 붙인다
+                if (!restored) {
+                    cleanup.add(new AssertionError(what + " 제한 원복 실패"));
+                }
+                cleanup.forEach(primary::addSuppressed);
+            } else if (!cleanup.isEmpty()) {
+                AssertionError err = new AssertionError(what + " 원복 단계 실패");
+                cleanup.forEach(err::addSuppressed);
+                throw err;
+            }
         }
         assertThat(vc).as(what + " verifyClean").isEqualTo(Verification.INACTIVE);
         assertThat(restored).as(what + " 제한 원복").isTrue();
