@@ -24,3 +24,12 @@
 - **변화**: 직전 petclinic 비교 실행(run `20261201-085553-4f95`) 대비 2단계 셀 중 verdict 가 바뀐 셀은 `netem|direct|DB|petclinic|S3` 하나다. `TIMEOUT 15000ms`(red, 응답 없음) → `status=500, 2965ms`(pass). 나머지 2단계 셀 55개의 verdict 는 같다.
 - **같은 실행의 대조**: netem 은 S1(연결 거부)과 S3(리셋)을 같은 iptables 규칙(`REJECT --reject-with tcp-reset`)으로 만든다. 같은 실행에서 `netem|direct|DB|petclinic|S1`은 여전히 `TIMEOUT 15000ms`(red)였다. 두 시도 모두 저널상 주입 확인 ACTIVE, 원복 확인 INACTIVE다.
 - **원인**: 조사하지 않았다. 저널에는 판정 요청 시점의 커넥션 풀 상태가 남지 않아 저널로는 가릴 수 없다. S3 는 1회 실행 셀(n=1)이고, 같은 규칙의 S1 이 같은 실행에서 다른 결과를 냈으므로 이 셀의 verdict 는 타이밍에 따라 갈리는 것으로 보고(추측), 도구 비교 근거로 쓰지 않는다(selection-guide 는 netem S3 를 "만들 수 있는가"로만 인용한다).
+
+### 2026-12-02 3단계 비교 재실행(run `20261202-004001-bdca`): pumba-stress `--inject-cgroup`, petclinic netem S3 `pass` → `red`
+
+비교 저장소(`docs/reports/compare-cells.json`)의 셀이다. 루트 리포트와 기준선은 이 실행과 관계없다.
+
+- **재실행 이유**: CI run 46677508304에서 pumba-stress 기본 모드의 부하가 GitHub 러너(cgroup v2, systemd 드라이버)의 대상 `docker stats`에 잡히지 않아, 어댑터를 `pumba stress --inject-cgroup`으로 바꿨다(decisions D-39). pumba-stress R1·R2 셀이 바뀐 어댑터에서 나오도록 petclinic 비교 전체를 다시 돌렸다. 셀 70개(PASS 28 / RED 17 / N/S 25), INVALID 시도 0, 누수 0.
+- **pumba-stress R1·R2**: 판정은 둘 다 PASS(3회)로 같다. R1 CPU 98~99% → 98~103%, 응답 81~160ms → 113~189ms. R2 메모리 822~823 → 816~817/1024MB, 응답 20~23ms → 18~26ms. 주입 소요는 1873~1896ms로 같고, 첫 시도만 3476ms였다. 다른 자원 도구 셀의 판정도 모두 같다.
+- **verdict 변화**: 직전 실행(run `20261201-212202-0b44`) 대비 바뀐 셀은 `netem|direct|DB|petclinic|S3` 하나다. `status=500, 2965ms`(pass) → `무한 hang(>timeout, 무응답)`(red). 직전 절에서 이 셀이 반대 방향(red → pass)으로 바뀐 것을 기록했고, 이번에 그 이전 값으로 돌아왔다. 저널상 주입 확인 ACTIVE, 원복 확인 INACTIVE다. 같은 규칙의 S1은 두 실행 모두 red다.
+- **원인 판단**: 조사하지 않았다. netem 어댑터와 S3 정의는 이번 변경과 관계없다(바뀐 것은 pumba-stress 스크립트뿐이다). 이 셀은 n=1이고 실행마다 판정이 갈리므로, 앞 절과 같이 타이밍에 따라 갈리는 셀로 보고(추측) 도구 비교 근거로 쓰지 않는다.

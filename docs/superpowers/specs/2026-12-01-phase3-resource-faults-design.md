@@ -1,6 +1,6 @@
 # 3단계 설계: 자원 장애 도구 비교와 비교 범위 확장
 
-- 상태: rev 3.5 (2026-12-01). rev 1 → rev 2: 3-벤더 리뷰(Claude Fable 5.2, GPT 5.6 Sol, GLM-5) 반영. rev 2 → rev 3: 바뀐 부분 재리뷰(Fable)와 추가 spike(§11) 반영. rev 3.1·3.2: 요구사항명세 리뷰에서 역전파된 계약(§10.2, §10.3). rev 3.3: 구현 중 역전파(§10.4). rev 3.4: 문서 태스크에서 정정(§10.5). rev 3.5: 구현 리뷰 반영(§10.6). 처리 내역은 §10.
+- 상태: rev 3.6 (2026-12-02). rev 1 → rev 2: 3-벤더 리뷰(Claude Fable 5.2, GPT 5.6 Sol, GLM-5) 반영. rev 2 → rev 3: 바뀐 부분 재리뷰(Fable)와 추가 spike(§11) 반영. rev 3.1·3.2: 요구사항명세 리뷰에서 역전파된 계약(§10.2, §10.3). rev 3.3: 구현 중 역전파(§10.4). rev 3.4: 문서 태스크에서 정정(§10.5). rev 3.5: 구현 리뷰 반영(§10.6). rev 3.6: CI 결과로 pumba-stress에 `--inject-cgroup`(§10.7). 처리 내역은 §10.
 - 선행 문서: `2026-11-30-tool-comparison-design.md`(2단계, rev 3), `2026-11-30-config-and-injector-spi-design.md`(1단계)
 - spike 기록: `docs/tool-comparison/spike-2026-12-01.md`
 - 대상 코드 결함은 고치지 않는다(1·2단계와 같다).
@@ -136,7 +136,7 @@ R1·R2 시도 1회의 순서. 반복 3회는 이 순서를 시도마다 처음�
 | `shell-stress`(기준) | `docker exec -d`로 `sh -c 'while :; do :; done'`을 워커 수만큼 | `docker exec -d`로 `sh -c 'head -c <bytes> /dev/zero \| tail \| sleep 3600'`. tail이 개행 없는 입력 전체를 버퍼에 쥔 채 sleep에 쓰려다 막혀 점유가 유지된다 | 실행 시 PID 파일(`/tmp/chaos-shell-stress.pids`)에 기록하고 kill |
 | `chaosblade-res` | `blade create cpu fullload --cpu-count <workers> --cpu-percent 100` | N/S(rev 3.3). 스크립트에는 `blade create mem load --mode ram --mem-percent <pct>` 경로가 남아 있지만 비교 설정은 `unsupported`로 선언한다 | `blade destroy <uid>`(uid 파일). spike: `--target/--action` 형식의 destroy는 1.8.2에서 실패 |
 | `stress-ng` | `stress-ng --cpu <workers> --cpu-load 100 --timeout 120s` | `stress-ng --vm 1 --vm-bytes <bytes> --vm-keep --timeout 120s` | PID 파일로 kill |
-| `pumba-stress` | `pumba stress --duration 120s --stressors "--cpu <workers> --cpu-load 100"` | `--stressors "--vm 1 --vm-bytes <bytes> --vm-keep"` | pumba 프로세스 종료 후 stress 보조 컨테이너 제거(§5.6) |
+| `pumba-stress` | `pumba stress --duration 120s --inject-cgroup --stressors "--cpu <workers> --cpu-load 100"`(rev 3.6) | `--stressors "--vm 1 --vm-bytes <bytes> --vm-keep"` | pumba 프로세스 종료 후 stress 보조 컨테이너 제거(§5.6) |
 
 공통 규칙:
 - 2단계 `lib.sh` 규약을 따른다: `inject`/`recover`/`status` 하위 명령, 두 번 원복해도 안전, 실패는 진단 메시지와 함께 non-zero(fail-closed).
@@ -367,3 +367,7 @@ petclinic 서비스 컨테이너, macOS arm64.
 - §5.10 열 순서 문장을 과거형으로, §10.5 "표 2"를 "표 1~3의 주입기 순서"로 고쳤다. §6 누수 행은 `--all-labels --tc-image --stress-image`로 확정했다. §5.11에 로컬 호스트 전역 검사의 유효 조건을 더했다.
 - §10.4의 mem-percent 설명에서 재현되지 않는 식과 "0 또는 목표의 2배" 표현을 뺐다(decisions.md와 같은 문구).
 - 코드 수정(설계 변경 아님, 기존 계약에 맞춤): 최종 검사에서만 사망이 보이면 재기동 뒤 verifyClean을 다시 실행한다(§5.3 10단계, REQ-122). SERVICE 단위는 설정 순서와 무관하게 R1 → R2다(§10.3, REQ-146). JVM 종료 훅 정리도 이 실행 컨테이너가 대상인 Pumba stress 보조 컨테이너를 지운다(REQ-153).
+
+### 10.7 CI 결과 반영(rev 3.6)
+
+- §5.6 2번 확인이 환경에 따라 갈렸다: 기본 모드(대상을 cgroup 부모로 둔 자식 cgroup)의 부하가 GitHub 러너(cgroup v2·systemd 드라이버, CI run 46677508304)에서는 대상 `docker stats`에 합산되지 않았다. "CI 기준으로 고정" 규칙에 따라 N/S로 두는 대신 `--inject-cgroup`(대상 cgroup에 직접 주입, `/cg-inject` 필요)으로 바꿔 두 환경에서 같은 회계를 쓰게 했다(§5.5 표, decisions D-39). CI 확인은 재실행 라벨 run(REQ-140)에서 나온다.

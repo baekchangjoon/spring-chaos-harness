@@ -1,22 +1,22 @@
 {
   "experiments" : [ {
-    "durationMs" : 4855,
+    "durationMs" : 4635,
     "name" : "s2-cm4sb-latency",
     "residual" : "clean",
     "rolledBack" : true,
     "status" : "completed"
   }, {
-    "durationMs" : 1176,
+    "durationMs" : 1186,
     "name" : "s7-cm4sb-error",
     "residual" : "clean",
     "rolledBack" : true,
     "status" : "deviated"
   }, {
-    "durationMs" : 19452,
+    "durationMs" : 19395,
     "name" : "s1-toxiproxy-down",
     "residual" : "clean",
     "rolledBack" : true,
     "status" : "failed"
   } ],
-  "runId" : "20261201-212202-0b44"
+  "runId" : "20261202-004001-bdca"
 }

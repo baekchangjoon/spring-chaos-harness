@@ -1,8 +1,8 @@
 # 3단계(자원 장애 도구 비교와 비교 범위 확장) 요구사항명세
 
-> 출처(design spec): docs/superpowers/specs/2026-12-01-phase3-resource-faults-design.md (rev 3.5)
-> 완료 정의(DoD): 커버리지 대상 요구사항이 모두 ≥1개의 통과 수용 테스트(또는 아래 표기 규약의 실행 기록)를 가짐. 예외: 아래 3건은 PR을 연 뒤 CI 라벨 run(REQ-140)으로 충족하고 병합 전에 green이어야 한다. (1) REQ-140 자체, (2) REQ-135 결과 표의 CI 열, (3) REQ-127 pumba-stress 지원의 CI 확인. CI에서 pumba-stress가 실패하면 pumba-stress를 N/S로 선언하고 REQ-139 처리 규칙대로 비교 실행을 다시 돌린 뒤 라벨 run을 다시 한다(rev 2.4).
-> REQ-ID는 REQ-107부터 이어 쓴다(REQ-065~106은 2단계 명세). rev 2: 3-벤더 리뷰 반영(맨 끝 처리 표). rev 2.2: chaosblade-res MEM_PRESSURE N/S(구현 중 역전파, 맨 끝). rev 2.3: 자원 self-test skip 범위 정정(REQ-134·137), 추적 매트릭스 상태 갱신(맨 끝). rev 2.4: 구현 리뷰 반영(맨 끝).
+> 출처(design spec): docs/superpowers/specs/2026-12-01-phase3-resource-faults-design.md (rev 3.6)
+> 완료 정의(DoD): 커버리지 대상 요구사항이 모두 ≥1개의 통과 수용 테스트(또는 아래 표기 규약의 실행 기록)를 가짐. 예외: 아래 3건은 PR을 연 뒤 CI 라벨 run(REQ-140)으로 충족하고 병합 전에 green이어야 한다. (1) REQ-140 자체, (2) REQ-135 결과 표의 CI 열, (3) REQ-127 pumba-stress 지원의 CI 확인. CI에서 pumba-stress가 실패하면 pumba-stress를 N/S로 선언하고 REQ-139 처리 규칙대로 비교 실행을 다시 돌린 뒤 라벨 run을 다시 한다(rev 2.4). rev 2.5: 첫 CI 실패(run 46677508304)는 도구 미지원이 아니라 부하 회계 방식(기본 모드의 자식 cgroup이 systemd 드라이버에서 대상에 합산되지 않음) 문제여서, N/S 대신 `--inject-cgroup`으로 고치고 petclinic 비교를 다시 돌렸다. 같은 DoD 예외로 재실행 라벨 run에서 확인한다.
+> REQ-ID는 REQ-107부터 이어 쓴다(REQ-065~106은 2단계 명세). rev 2: 3-벤더 리뷰 반영(맨 끝 처리 표). rev 2.2: chaosblade-res MEM_PRESSURE N/S(구현 중 역전파, 맨 끝). rev 2.3: 자원 self-test skip 범위 정정(REQ-134·137), 추적 매트릭스 상태 갱신(맨 끝). rev 2.4: 구현 리뷰 반영(맨 끝). rev 2.5: CI 결과로 pumba-stress `--inject-cgroup`(맨 끝).
 
 ## 표기 규약
 
@@ -390,12 +390,12 @@
 | REQ-152 | 도메인별 지원 집합 검증 | `ReportVerifierTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
 | REQ-125 | observe-load 모드 | `ObserveLoadScriptTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
 | REQ-126 | verifyCleanCommand | `CommandInjectorTest`, `HarnessConfigTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
-| REQ-127 | 주입기 × 종류 기대 결과 | `ResourceInjectorSelfTest#injectorKindOnServiceStack` (지원 7조합 + chaosblade-res MEM N/S 확인) | Docker E2E | 🟢 green (Task 9, petclinic serviceSelfTest). pumba-stress 지원은 로컬 확인, CI 확인은 REQ-140 실행에서(DoD 예외) |
+| REQ-127 | 주입기 × 종류 기대 결과 | `ResourceInjectorSelfTest#injectorKindOnServiceStack` (지원 7조합 + chaosblade-res MEM N/S 확인) | Docker E2E | 🟢 green (Task 9, petclinic serviceSelfTest; rev 2.5 `--inject-cgroup` 뒤 재실행 8조합 PASSED, run `20261202-004001-bdca`의 pumba-stress R1·R2가 이 어댑터). pumba-stress 지원은 로컬 확인, CI 확인은 재실행 라벨 run(REQ-140)에서(DoD 예외) |
 | REQ-128 | 무동작 주입기 INVALID | `ResourceInjectorSelfTest#noOpInjectorIsInvalid` | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
 | REQ-129 | 실패 경로 제한 원복 | `ResourceLimitRestoreSelfTest#limitsRestoredOnFailurePaths` [failing, verify-error, killer] | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
 | REQ-130 | 사망 실행 완결 | `ResourceLimitRestoreSelfTest#deathAttemptsAreRedAndRunVerifies` | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
 | REQ-131 | 어댑터 공통 규약 | `AdapterScriptTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
-| REQ-132 | 어댑터 인자 조립 | `AdapterScriptTest`, `HarnessConfigTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
+| REQ-132 | 어댑터 인자 조립 | `AdapterScriptTest`, `HarnessConfigTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0; rev 2.5: `AdapterScriptTest#resourceAdapterArgs`가 pumba-stress의 `--inject-cgroup`을 단언, red-first 확인, run `20261202-004001-bdca`) |
 | REQ-133 | tools.lock 고정 | `ToolsLockTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
 | REQ-134 | self-test 모드 분리 | `SelfTestEnumerationTest`, `HarnessConfigTest` + REQ-137 실행 기록 | Unit + Docker E2E(REQ-137 실행 기록) | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
 | REQ-135 | Pumba 확인 기록 | `DocDriftTest#decisionsHavePumbaStressTable`(로컬 열) + REQ-140 실행(CI 열) | Unit | 🔴 planned (로컬 열과 표 행 단언은 green, CI 열 대기 — DoD 예외) |
@@ -404,7 +404,7 @@
 | REQ-137 | tainted self-test | `serviceSelfTest` × 2 실행 기록 | Docker E2E | 🟢 green (Task 9, community·analytics: `ServiceInjectorSelfTest` [cm4sb]·[chaosblade-jvm] PASSED, REQ-127 SKIPPED 1건, REQ-128·129×3·130 PASSED, 누수 0) |
 | REQ-138 | 표 1 설정 열 | `ComparisonRendererTest#table1PerConfigInjectorRows` | Unit | 🟢 green (Task 9) |
 | REQ-146 | 비교 설정 구성 | `RunPlannerTest#comparePetclinicPhase3Cells`, `#compareTaintedConfigs`, `#serviceUnitsOrderR1BeforeR2` | Unit | 🟢 green (Task 9) |
-| REQ-139 | petclinic 비교 실행 | `compareReport` 실행 기록 — run `20261201-212202-0b44` verifyReport OK, 70셀(PASS 29 / RED 16 / N/S 25), INVALID 시도 0, N/S 아닌 셀 attempts = repeat, 누수 0(`--all-labels --tc-image --stress-image`) | E2E | 🟢 green (Task 10) |
+| REQ-139 | petclinic 비교 실행 | `compareReport` 실행 기록 — run `20261202-004001-bdca`(rev 2.5, pumba-stress `--inject-cgroup`) verifyReport OK, 70셀(PASS 28 / RED 17 / N/S 25), INVALID 시도 0, N/S 아닌 셀 attempts = repeat, 누수 0(`--all-labels --tc-image --stress-image`). 직전 run `20261201-212202-0b44`(PASS 29 / RED 16 / N/S 25) 대비 판정이 바뀐 셀은 netem S3 하나(notes.md) | E2E | 🟢 green (Task 10, rev 2.5 재실행) |
 | REQ-140 | CI 비교 job | `compare.yml` run URL | E2E | 🔴 planned |
 | REQ-141 | tainted 비교 실행 | `compareReport` × 2 실행 기록 — community run `20261201-215924-6891`, analytics run `20261201-220532-fb86`: 각 verifyReport OK, 15셀(PASS 14 / N/S 1), INVALID 시도 0, attempts = repeat, 누수 0 | E2E | 🟢 green (Task 10) |
 | REQ-142 | auth-user 비교 실행 | `compareReport` 실행 기록(최종 하니스 `6bbb757`) — run `20261201-231415-b18b` verifyReport OK, 40셀(PASS 16 / RED 12 / N/S 12), INVALID 시도 0, N/S 아닌 셀 attempts = repeat, 누수 0(`--all-labels --tc-image --stress-image`, 전후). 이전 run `20261201-132143-a08a`과 셀 판정 40개 모두 같음. 첫 재실행 `20261201-225820-3248`은 `pumba|direct|DB|auth-user|S1b` 시도 3 INVALID(pumba: 20s 안에 blackhole 미관측)로 verifyReport 실패 — REQ-139 처리 규칙의 일시적 분류로 1회 재실행. 2단계 매트릭스 REQ-103 🟢 갱신 | E2E | 🟢 green (rev 2.4 재실행) |
@@ -494,3 +494,13 @@ Coverage: 45/47 green (95.7%) — target 100% (대상: Must 40 + 미연기 Shoul
 | rev 2.2 mem-percent 문구 | 재현되지 않는 식·"328MB" 제거, decisions.md와 같은 문구 |
 | 코드 수정 대응 | REQ-122(최종 검사 사망 시 재기동 뒤 verifyClean 재실행), REQ-146(R1 → R2 정렬), REQ-153(종료 훅이 stress 보조 컨테이너도 정리) 테스트를 매트릭스에 추가 |
 | 게이트 재확인(rev 2.4) | 리뷰 반영 뒤 공개 게이트 369/0/0, 루트 게이트 374/0/0(실패/스킵 0), 둘 다 `verifyGateCoverage: OK (49 classes)`. `verify-build-contracts.sh` 통과, `verify-no-leaks.sh --all-labels --tc-image --stress-image` 누수 0 |
+
+## CI 결과 반영(rev 2.5)
+
+| 항목 | 처리 |
+|---|---|
+| CI run 46677508304에서 pumba-stress CPU_SATURATE·MEM_PRESSURE가 verifyActive INACTIVE | 주입은 성공했고 기본 모드(대상 아래 자식 cgroup)의 부하가 GitHub 러너(cgroup v2, systemd 드라이버)에서 대상 `docker stats`에 합산되지 않은 것이 원인이다. N/S로 선언하지 않고 어댑터에 `--inject-cgroup`(대상 cgroup에 직접 주입)을 붙였다(설계 rev 3.6 §10.7, decisions D-39). 로컬 self-test(REQ-127) 8조합 PASSED |
+| REQ-132 | `AdapterScriptTest#resourceAdapterArgs`가 pumba-stress CPU·MEM 두 경로 모두 `--inject-cgroup`을 단언한다(먼저 실패 확인 뒤 스크립트 변경) |
+| REQ-139 | petclinic 비교 재실행 run `20261202-004001-bdca`로 증거 교체. pumba-stress R1·R2 판정은 같고(PASS 3회) 수치만 바뀜, verdict 변화는 netem S3 하나(n=1, notes.md) |
+| REQ-135·REQ-140 | 🔴 planned 유지. CI 열과 CI 확인은 재실행 라벨 run에서 나온다 |
+| 게이트 재확인(rev 2.5) | 공개 게이트 371/0/0, 루트 게이트 376/0/0(실패/스킵 0), 둘 다 `verifyGateCoverage: OK (49 classes)`. `verify-build-contracts.sh` 통과(PASS 21, FAIL 0), `verify-no-leaks.sh --all-labels --tc-image --stress-image` 누수 0 |

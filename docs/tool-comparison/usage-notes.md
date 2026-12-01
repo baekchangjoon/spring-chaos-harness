@@ -2,7 +2,7 @@
 
 > 근거: [spike 기록](spike-2026-11-30.md)(arm64 Docker Desktop, amd64 GitHub Actions), [3단계 spike 기록](spike-2026-12-01.md), 서비스 스택 self-test(`./gradlew serviceSelfTest`),
 > 비교 실행 저널(`docs/reports/compare-journals/`). 의존성 경로 도구의 실측 지표는 2026-12-01 비교 실행 `20261201-085553-4f95`(arm64 Docker Desktop) 값이고,
-> 자원 도구의 실측 지표는 2026-12-01 비교 실행 `20261201-212202-0b44`(같은 호스트) 값입니다. 단위는 ms,
+> 자원 도구의 실측 지표는 2026-12-01 비교 실행 `20261201-212202-0b44`(같은 호스트) 값이고, Pumba stress 만 `--inject-cgroup`으로 바꾼 뒤의 재실행 `20261202-004001-bdca` 값입니다. 단위는 ms,
 > `최소/중앙값/최대`입니다. command 주입기 수치에는 어댑터 오버헤드(일회성 `docker run` 등)가 포함됩니다 — 도구 자체의 반응 속도로 읽지 않습니다.
 > 모든 도구에 같은 항목을 둡니다: 설치·권한, 아키텍처, 원복 방식·책임 주체, 조용한 실패, BLACKHOLE 실패 단계, 지연 중 커넥션 점유, 실측 지표.
 > 자원 도구 4종(쉘 stress, ChaosBlade cpu/mem, stress-ng, Pumba stress)은 맨 끝에 있고, 공통 조건은 [자원 장애 공통 사항](#자원-장애-공통-사항)에 있습니다.
@@ -309,7 +309,8 @@
 ## Pumba stress (`pumba-stress`)
 
 ### 설치·권한
-- Pumba 컨테이너에 docker.sock을 마운트합니다 — 호스트 root 수준 권한입니다. Pumba가 대상 컨테이너의 cgroup을 부모로 하는 stress-ng 보조 컨테이너(`ghcr.io/alexei-led/stress-ng`, `scripts/tools.lock`의 `pumba.stressImage` 다이제스트)를 띄웁니다. 부하는 대상 컨테이너의 `docker stats`에 합산됩니다.
+- Pumba 컨테이너에 docker.sock을 마운트합니다 — 호스트 root 수준 권한입니다. Pumba가 stress-ng 보조 컨테이너(`ghcr.io/alexei-led/stress-ng`, `scripts/tools.lock`의 `pumba.stressImage` 다이제스트)를 띄웁니다.
+- `--inject-cgroup`을 붙여 stress-ng를 대상 컨테이너 cgroup 안에서 돌립니다. 기본 모드(대상 아래 자식 cgroup)는 GitHub 러너(cgroup v2, systemd 드라이버)에서 부하가 대상의 `docker stats`에 잡히지 않아 주입 확인이 INACTIVE가 됩니다. 이 옵션에는 stress 이미지의 `/cg-inject`가 필요합니다([decisions.md](decisions.md) D-39).
 - 대상 컨테이너 안에 아무것도 복사하지 않습니다. 대상 이미지에 쉘이 없어도 쓸 수 있습니다.
 
 ### 아키텍처
@@ -329,5 +330,6 @@
 - 해당 없음 — 지연을 만들지 않습니다.
 
 ### 실측 지표
-- 주입 1884/1885/1948(부하 관측 대기 포함), 원복 448/460/540, 주입 확인 ACTIVE 6/6.
-- R1: CPU 98~99%, 응답 81~160ms(3회 PASS). R2: 메모리 822~823/1024MB, 응답 20~23ms(3회 PASS).
+- run `20261202-004001-bdca`(`--inject-cgroup`): 주입 1873/1896/3476(부하 관측 대기 포함), 원복 476/487/548, 주입 확인 ACTIVE 6/6.
+- R1: CPU 98~103%, 응답 113~189ms(3회 PASS). R2: 메모리 816~817/1024MB, 응답 18~26ms(3회 PASS).
+- 기본 모드였던 직전 실행(`20261201-212202-0b44`)은 주입 1884/1885/1948, R1 CPU 98~99%·응답 81~160ms, R2 메모리 822~823/1024MB·응답 20~23ms로, 판정은 같았습니다.
