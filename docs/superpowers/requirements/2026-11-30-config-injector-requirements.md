@@ -322,7 +322,7 @@
 - 수용기준:
   - Given 게이트 완료, When `verifyGateCoverage`, Then 기대 목록의 모든 클래스가 JUnit XML에서 실행 1건 이상이다.
   - Given 기대 목록에 존재하지 않는 클래스를 추가한 임시 설정, Then 이 태스크가 실패한다(빌드 계약 스크립트).
-  - And "실행됨"은 skip이 아닌 testcase가 1건 이상인 것이다. `-Ptags`나 `--tests` 필터가 있으면 경고만 하고 생략한다.
+  - And "실행됨"은 skip이 아닌 testcase가 1건 이상인 것이다. `-Ptags`나 `--tests` 필터(`--tests X`·`--tests=X` 두 형식)가 있으면 경고만 하고 생략한다.
 - 검증 레벨: E2E black-box(빌드 계약 스크립트)
 
 ### REQ-049 — 스택 종료 후 `test-run` 컨테이너·이미지 잔존이 0이다
