@@ -156,8 +156,9 @@ def gateExpectedClasses = [
 ]
 tasks.register('verifyGateCoverage') {
     doLast {
+        // --tests X 와 --tests=X 두 형식 모두 필터 실행이다
         def filtered = project.hasProperty('tags') ||
-                gradle.startParameter.taskRequests.any { it.args.contains('--tests') }
+                gradle.startParameter.taskRequests.any { req -> req.args.any { it == '--tests' || it.startsWith('--tests=') } }
         if (filtered) {
             logger.warn('verifyGateCoverage: -Ptags/--tests 필터 실행이라 생략한다')
             return

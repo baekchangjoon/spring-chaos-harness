@@ -149,6 +149,17 @@ else
 fi
 [ "$(tools_sum)" = "$tools_before" ] && pass "계약 단계가 실제 build/tools 를 건드리지 않음" || bad "build/tools 가 바뀌었다"
 
+# 8) --tests=X(등호 형식) 필터 실행에서도 verifyGateCoverage 는 생략된다(REQ-048).
+#    게이트 결과와 누수 점검 범위(run-ids.txt, test 가 doFirst 에서 비운다)는 보존했다가 복원한다
+rm -rf "$WORK/gate-results" && cp -R build/test-results/test "$WORK/gate-results"
+had_ids=0; [ -f build/chaos/run-ids.txt ] && { cp build/chaos/run-ids.txt "$WORK/run-ids.txt"; had_ids=1; }
+if ./gradlew -q test --tests=com.chaos.support.HelperSweeperTest -Pchaos.config=config/ci-public.yaml \
+     >"$WORK/out.log" 2>&1; then
+  pass "--tests=X 필터 실행이면 verifyGateCoverage 생략"
+else bad "--tests=X 필터 실행에서 verifyGateCoverage 가 실패"; tail -5 "$WORK/out.log" >&2; fi
+rm -rf build/test-results/test && cp -R "$WORK/gate-results" build/test-results/test
+if [ "$had_ids" = 1 ]; then cp "$WORK/run-ids.txt" build/chaos/run-ids.txt; else rm -f build/chaos/run-ids.txt; fi
+
 # 4) 게이트가 남긴 selftest 저널(REQ-042)
 if grep -qs '"source":"selftest"' build/chaos/*/journal.jsonl; then pass "게이트 저널에 source=selftest 행"; else bad "selftest 저널 행 없음"; fi
 
