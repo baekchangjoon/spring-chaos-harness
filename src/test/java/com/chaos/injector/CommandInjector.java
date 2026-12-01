@@ -38,6 +38,7 @@ public class CommandInjector implements FaultInjector {
     private final Path harnessRoot;
     private final RunContext run;
     private String prepareFailure;
+    private volatile Process running; // 실행 중 명령(인터럽트 시 정리용)
     private final AtomicInteger seq = new AtomicInteger();
     private final Map<Dependency, FaultSpec> lastInjected = new EnumMap<>(Dependency.class);
     private StackContext ctx;
@@ -299,7 +300,7 @@ public class CommandInjector implements FaultInjector {
             int n = seq.incrementAndGet();
             Path out = outDir.resolve(name + "-" + n + ".out");
             Path err = outDir.resolve(name + "-" + n + ".err");
-            Process p = new ProcessBuilder(resolveScript(argv)).redirectOutput(out.toFile()).redirectError(err.toFile())
+            Process p = running = new ProcessBuilder(resolveScript(argv)).redirectOutput(out.toFile()).redirectError(err.toFile())
                     .directory(harnessRoot.toFile()).start();
             if (!p.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
                 p.descendants().forEach(ProcessHandle::destroyForcibly);
@@ -313,6 +314,12 @@ public class CommandInjector implements FaultInjector {
         } catch (IOException e) {
             throw new UncheckedIOException(name + " 명령 실행 실패: " + argv, e);
         } catch (InterruptedException e) {
+            // 인터럽트(예: assertTimeoutPreemptively)에도 명령과 자손을 남기지 않는다(리뷰 I4)
+            Process p = running;
+            if (p != null) {
+                p.descendants().forEach(ProcessHandle::destroyForcibly);
+                p.destroyForcibly();
+            }
             Thread.currentThread().interrupt();
             throw new IllegalStateException("인터럽트됨", e);
         }

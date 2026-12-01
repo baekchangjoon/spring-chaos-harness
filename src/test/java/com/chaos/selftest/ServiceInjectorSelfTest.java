@@ -117,8 +117,9 @@ class ServiceInjectorSelfTest {
                             .isInstanceOf(UnsupportedFaultException.class);
                     continue;
                 }
+                java.util.Map<String, String> vars = stack.context().vars(Dependency.DB);
                 assertTimeoutPreemptively(PER_KIND, () -> exercise(name, inj, c, kind, base, path, baseline, stackId,
-                                depContainer),
+                                depContainer, vars),
                         "[" + name + "] " + kind + " 가 " + PER_KIND.toSeconds() + "s 안에 끝나지 않았다");
             }
         }
@@ -127,7 +128,8 @@ class ServiceInjectorSelfTest {
     }
 
     private static void exercise(String name, FaultInjector inj, CommandInjectorConfig c, FaultKind kind, String base,
-                                 String path, HttpProbe.Result baseline, String stackId, String depContainer) {
+                                 String path, HttpProbe.Result baseline, String stackId, String depContainer,
+                                 java.util.Map<String, String> recoverVars) {
         String what = "[" + name + "] " + kind;
         FaultHandle h = inj.inject(spec(kind));
         try {
@@ -161,6 +163,17 @@ class ServiceInjectorSelfTest {
             h.close();
         }
         assertThat(inj.verifyClean(Dependency.DB)).as(what + " verifyClean").isEqualTo(Verification.INACTIVE);
+        // 원복 멱등성(Review Focus 2): 걸린 장애가 없어도 recover 를 한 번 더 실행하면 성공하고 여전히 깨끗하다
+        com.chaos.config.FaultCommandConfig fc = c.faults().get(kind).orElseThrow();
+        java.util.Map<String, String> vars = new java.util.HashMap<>(recoverVars);
+        spec(kind).params().forEach((k, v) -> vars.put("fault." + k, String.valueOf(v)));
+        List<String> again = new java.util.ArrayList<>(com.chaos.config.Substitution.chaosVars(fc.recover(), vars));
+        if (again.get(0).contains("/") && !Path.of(again.get(0)).isAbsolute()) {
+            again.set(0, CFG.root().resolve(again.get(0)).toString());
+        }
+        Proc second = Proc.run(CFG.root(), again);
+        assertThat(second.ok()).as(what + " 두 번째 recover: " + second.out()).isTrue();
+        assertThat(inj.verifyClean(Dependency.DB)).as(what + " 두 번째 recover 뒤 verifyClean").isEqualTo(Verification.INACTIVE);
         if (inj.verifyMode() == VerifyMode.SELF_REPORTED) {
             assertThat(c.faults().get(kind).orElseThrow().verifyCleanExpect()).as(what + " self-reported 는 clean 을 문자 그대로 요구")
                     .isEqualTo("clean");
