@@ -219,12 +219,23 @@ public final class ScenarioRunner {
             FaultInjector inj = env.injector();
             Verification va = h.verifyActive();
             if (va == Verification.INACTIVE) {
+                // 시도 1개만 남긴다: verifyClean 예외가 바깥 catch 로 새면 같은 시도에 INVALID 가 하나 더 붙는다
                 boolean restored = h.closeQuietly();
                 add(s, Verdict.INVALID, false, false, "INVALID(주입 실패: verifyActive=INACTIVE)");
-                Verification vc = restored ? inj.verifyClean(dep) : Verification.ACTIVE;
-                journal(s, kind, injectMs, 0, va, vc, "verifyActive=INACTIVE");
-                if (!restored || vc == Verification.ACTIVE) {
+                Verification vc;
+                String error = "verifyActive=INACTIVE";
+                try {
+                    vc = restored ? inj.verifyClean(dep) : Verification.ACTIVE;
+                } catch (RuntimeException e) {
+                    vc = null;
+                    error += "; verifyClean 오류: " + e.getMessage();
+                }
+                journal(s, kind, injectMs, 0, va, vc, error);
+                if (vc == null || vc == Verification.ACTIVE) {
                     abort("선행 원복 실패");
+                } else if (!env.awaitBaseline(stim, baseline.status(), 30)) {
+                    // 경계 규칙(REQ-036): 주입 실패 뒤에도 baseline 복귀를 확인한다(boundary() 와 같은 판단)
+                    abort(vc == Verification.UNVERIFIED ? "선행 원복 실패" : "baseline 미복귀");
                 }
                 return;
             }

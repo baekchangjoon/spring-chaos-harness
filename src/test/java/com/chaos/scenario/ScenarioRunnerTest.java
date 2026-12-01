@@ -55,8 +55,10 @@ class ScenarioRunnerTest {
         boolean throwOnVerifyActive;
         Verification clean = Verification.INACTIVE;
         int failCloseOn = -1; // n 번째 close 에서 실패(1부터)
+        boolean throwOnVerifyClean;
         int injects;
         int closes;
+        int cleanChecks;
 
         @Override
         public String name() {
@@ -97,6 +99,10 @@ class ScenarioRunnerTest {
 
         @Override
         public Verification verifyClean(Dependency dep) {
+            cleanChecks++;
+            if (throwOnVerifyClean) {
+                throw new IllegalStateException("clean boom");
+            }
             return clean;
         }
     }
@@ -194,6 +200,37 @@ class ScenarioRunnerTest {
         });
         assertThat(env.probes).as("baseline 1회만").isEqualTo(1);
         assertThat(inj.closes).isEqualTo(1);
+        assertThat(inj.cleanChecks).as("INACTIVE 여도 verifyClean 수행").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("REQ-036: INACTIVE 경로도 경계 규칙을 따른다 — 잔존 없어도 baseline 미복귀면 남은 시나리오는 INVALID(baseline 미복귀)")
+    void inactiveChecksCleanAndBaseline() {
+        FakeInjector inj = new FakeInjector();
+        inj.active = Verification.INACTIVE;
+        FakeEnv env = new FakeEnv(inj);
+        env.awaits.add(false);
+        List<Journal.JournalEntry> rows = new java.util.ArrayList<>();
+        RunContext ctx = RunContext.of("20261130-000000-0000", "sha", rows::add);
+        List<Cell> cells = ScenarioRunner.run(unit(null, ScenarioId.S1, ScenarioId.S2), env, ctx);
+        assertThat(rows.get(0).verifyClean()).isEqualTo(Verification.INACTIVE);
+        assertThat(cells.get(1).evidence()).isEqualTo("INVALID(baseline 미복귀)");
+        assertThat(env.discarded).isTrue();
+    }
+
+    @Test
+    @DisplayName("REQ-079: INACTIVE 뒤 verifyClean 이 예외를 내도 시도는 1개만 남고(반복 수 초과 없음) 남은 시나리오는 INVALID")
+    void inactiveVerifyCleanExceptionKeepsOneAttempt() {
+        FakeInjector inj = new FakeInjector();
+        inj.active = Verification.INACTIVE;
+        inj.throwOnVerifyClean = true;
+        FakeEnv env = new FakeEnv(inj);
+        List<Cell> cells = ScenarioRunner.run(new RunUnit(target(null), "fake", Wiring.PROXIED, Domain.DB,
+                List.of(ScenarioId.S2, ScenarioId.S3), Map.of(ScenarioId.S2, 1)), env, CTX, true);
+        assertThat(cells.get(0).attempts()).hasSize(1);
+        assertThat(cells.get(0).evidence()).contains("verifyActive=INACTIVE");
+        assertThat(inj.closes).isEqualTo(1);
+        assertThat(cells.get(1).evidence()).isEqualTo("INVALID(선행 원복 실패)");
     }
 
     @Test
