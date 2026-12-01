@@ -417,7 +417,7 @@
 | REQ-100 | PR 게이트·비교 job | `WorkflowContractTest#compareWorkflowShape`, `#gateValidatesCompareConfig`, PR 라벨 run — PR #3 라벨 run https://github.com/baekchangjoon/spring-chaos-harness/actions/runs/46551637596 green(amd64: 서비스 self-test 5/5, verifyReport OK run `20261201-012030-6dd0`, 누수 0 ×2) | unit+E2E | 🟢 green |
 | REQ-101 | 1단계 회귀 | 공개·루트 게이트, 루트 `chaosReport verifyReport` runId — 공개·루트 게이트 green, 루트 run `20261201-093538-d07c` verifyReport OK 81셀 INVALID 0, 변화 1셀 notes.md 기록 | E2E | 🟢 green |
 | REQ-102 | 비교 문서·usage-notes 항목 | `DocDriftTest#usageNotesHaveRequiredSections` | unit | 🟢 green |
-| REQ-103 | 로컬 auth-user 비교 | 로컬 `compareReport` — 3단계 REQ-142 run `20261201-132143-a08a` verifyReport OK, 40셀, 누수 0 | E2E | 🟢 green (3단계 Task 10) |
+| REQ-103 | 로컬 auth-user 비교 | 로컬 `compareReport` — 3단계 REQ-142 run `20261201-231415-b18b` verifyReport OK, 40셀, INVALID 0, 누수 0 | E2E | 🟢 green (3단계 리뷰 반영 재실행; 이전 run `20261201-132143-a08a`과 판정 같음) |
 | REQ-104 | 게이트 커버리지 등록 | `verifyGateCoverage` | 빌드 계약 | 🟢 green |
 | REQ-105 | 선택 가이드 근거 | 체크리스트, `DocDriftTest#selectionGuideCitesExistingCells` | manual+unit | 🟢 green |
 | REQ-106 | 레포 README | `DocDriftTest` | unit | 🟢 green |
