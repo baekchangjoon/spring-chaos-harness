@@ -391,15 +391,15 @@
 | REQ-125 | observe-load 모드 | `ObserveLoadScriptTest` | Unit | 🔴 planned |
 | REQ-126 | verifyCleanCommand | `CommandInjectorTest`, `HarnessConfigTest` | Unit | 🔴 planned |
 | REQ-127 | 주입기 × 종류 기대 결과 | `ResourceInjectorSelfTest#injectorKindOnServiceStack` | Docker E2E | 🔴 planned |
-| REQ-128 | 무동작 주입기 INVALID | `ResourceInjectorSelfTest#noOpInjectorIsInvalid` | Docker E2E | 🔴 planned |
-| REQ-129 | 실패 경로 제한 원복 | `ResourceLimitRestoreSelfTest#limitsRestoredOnFailurePaths` | Docker E2E | 🔴 planned |
-| REQ-130 | 사망 실행 완결 | `ResourceLimitRestoreSelfTest#deathAttemptsAreRedAndRunVerifies` | Docker E2E | 🔴 planned |
+| REQ-128 | 무동작 주입기 INVALID | `ResourceInjectorSelfTest#noOpInjectorIsInvalid` | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
+| REQ-129 | 실패 경로 제한 원복 | `ResourceLimitRestoreSelfTest#limitsRestoredOnFailurePaths` [failing, verify-error, killer] | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
+| REQ-130 | 사망 실행 완결 | `ResourceLimitRestoreSelfTest#deathAttemptsAreRedAndRunVerifies` | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
 | REQ-131 | 어댑터 공통 규약 | `AdapterScriptTest` | Unit | 🔴 planned |
 | REQ-132 | 어댑터 인자 조립 | `AdapterScriptTest`, `HarnessConfigTest` | Unit | 🔴 planned |
 | REQ-133 | tools.lock 고정 | `ToolsLockTest` | Unit | 🔴 planned |
 | REQ-134 | self-test 모드 분리 | `SelfTestEnumerationTest` | Unit | 🔴 planned |
 | REQ-135 | Pumba 확인 기록 | `DocDriftTest` | Unit | 🔴 planned |
-| REQ-153 | 라벨 없는 stress 보조 정리 | `HelperSweepSelfTest`, 계약 스크립트 | Docker E2E | 🔴 planned (조건부) |
+| REQ-153 | 라벨 없는 stress 보조 정리 | `HelperSweepSelfTest#stressHelperByPumbaLabels`, `verify-build-contracts.sh` 7b(`--stress-image` 양성·음성) | Docker E2E | 🟢 green (Task 8; 라벨 불가 확인으로 발동) |
 | REQ-136 | db.kind 클래스 선택 | `AdapterScriptTest`, `HarnessConfigTest` | Unit | 🔴 planned |
 | REQ-137 | tainted self-test | `serviceSelfTest` × 2 실행 기록 | Docker E2E | 🔴 planned |
 | REQ-138 | 표 1 설정 열 | `ComparisonRendererTest` | Unit | 🔴 planned |

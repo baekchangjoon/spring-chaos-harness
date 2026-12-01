@@ -16,6 +16,8 @@ cleanup() {
     >/dev/null 2>&1 || true
   [ -n "${tcc:-}" ] && docker rm -f "$tcc" >/dev/null 2>&1 || true
   docker rmi -f "chaos-contract-tc:$RUN_TAG" >/dev/null 2>&1 || true
+  [ -n "${stc:-}" ] && docker rm -f "$stc" >/dev/null 2>&1 || true
+  docker rmi -f "chaos-contract-stress:$RUN_TAG" >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT INT TERM
@@ -114,6 +116,21 @@ if TOOLS_LOCK="$WORK/tc.lock" scripts/verify-no-leaks.sh --allow-empty --tc-imag
 else grep -q "ancestor=chaos-contract-tc" "$WORK/out.log" && pass "--tc-image 음성: 보조 컨테이너 검출" || bad "--tc-image 음성 메시지"; fi
 docker rm -f "$tcc" >/dev/null 2>&1 || true
 docker rmi -f "chaos-contract-tc:$RUN_TAG" >/dev/null 2>&1 || true
+
+# 7b) --stress-image 누수 검사 양성·음성 대조(REQ-153): Pumba stress 보조 컨테이너는 test-run 라벨이 없다.
+#     가짜 stress 이미지(alpine 재태그) + Pumba 가 붙이는 라벨만 단 컨테이너로 재현한다
+docker image tag alpine:3.20 "chaos-contract-stress:$RUN_TAG" >/dev/null
+printf 'pumba.stressImage=chaos-contract-stress:%s\n' "$RUN_TAG" > "$WORK/stress.lock"
+if TOOLS_LOCK="$WORK/stress.lock" scripts/verify-no-leaks.sh --allow-empty --stress-image >"$WORK/out.log" 2>&1; then
+  pass "--stress-image 양성: stress 보조 컨테이너 없으면 통과"; else bad "--stress-image 양성"; cat "$WORK/out.log" >&2; fi
+stc="$(docker run -d --rm --label com.gaiaadm.pumba.kind=stress --label "com.gaiaadm.pumba.target=$RUN_TAG" \
+  "chaos-contract-stress:$RUN_TAG" sleep 60)"
+if TOOLS_LOCK="$WORK/stress.lock" scripts/verify-no-leaks.sh --allow-empty --stress-image >"$WORK/out.log" 2>&1; then
+  bad "--stress-image 음성: stress 보조 컨테이너가 있는데 통과"
+else grep -q "com.gaiaadm.pumba.kind=stress" "$WORK/out.log" && pass "--stress-image 음성: 라벨 없는 stress 보조 컨테이너 검출" \
+  || bad "--stress-image 음성 메시지"; fi
+docker rm -f "$stc" >/dev/null 2>&1 || true
+docker rmi -f "chaos-contract-stress:$RUN_TAG" >/dev/null 2>&1 || true
 
 # 6) compareReport 는 -Pchaos.config 없이 시작하지 않는다(REQ-094): 의존 태스크도 돌지 않고 docs 불변
 runs_before="$(ls build/chaos 2>/dev/null | wc -l | tr -d ' ')"; before="$(checksum)"

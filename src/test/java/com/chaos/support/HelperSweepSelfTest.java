@@ -63,6 +63,32 @@ class HelperSweepSelfTest {
         assertThat(exists(x)).as("스택 컨테이너 자체는 지우지 않는다").isTrue();
     }
 
+    /** test-run 라벨 없이 Pumba stress 보조 컨테이너를 흉내 낸다(Pumba 가 붙이는 두 라벨만, REQ-153). */
+    private String stressHelper(String targetId) {
+        Proc p = Proc.run(Path.of("."), List.of("docker", "run", "-d", "--rm",
+                "--label", "com.gaiaadm.pumba.kind=stress", "--label", "com.gaiaadm.pumba.target=" + targetId,
+                IMG, "sleep", "300"));
+        assertThat(p.ok()).as(p.out()).isTrue();
+        String id = p.out().strip();
+        created.add(id);
+        return id;
+    }
+
+    @Test
+    @DisplayName("REQ-153: 라벨 없는 Pumba stress 보조 컨테이너는 대상이 이 스택 컨테이너인 것만 지운다")
+    void stressHelperByPumbaLabels() {
+        String x = run();
+        String y = run();
+        String fullX = Proc.run(Path.of("."), List.of("docker", "inspect", "-f", "{{.Id}}", x)).out().strip();
+        String fullY = Proc.run(Path.of("."), List.of("docker", "inspect", "-f", "{{.Id}}", y)).out().strip();
+        String onX = stressHelper(fullX);
+        String onY = stressHelper(fullY);
+        HelperSweeper.sweep("none-" + ChaosStack.RUN_ID, List.of(fullX), null);
+        assertThat(exists(onX)).isFalse();
+        assertThat(exists(onY)).as("다른 대상의 stress 보조 컨테이너는 남긴다").isTrue();
+        assertThat(exists(x)).as("스택 컨테이너 자체는 지우지 않는다").isTrue();
+    }
+
     @Test
     @DisplayName("REQ-073: 종료 훅 정리 함수는 이 실행의 chaos.helper 컨테이너를 지운다")
     void shutdownCleanup() {

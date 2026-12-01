@@ -1,0 +1,150 @@
+# 자원 self-test 전용 설정(3단계 설계 5.10, REQ-128~130). ResourceInjectorSelfTest·ResourceLimitRestoreSelfTest 가
+# -Pchaos.config 와 무관하게 이 파일을 직접 로드한다. 주입기는 실제 도구가 아니라 실패·사망 경로를 만드는 가짜다.
+#   noop         : inject 가 아무것도 하지 않는다(exit 0). 확인은 실제 observe-load.sh — 부하가 없으니 INACTIVE 여야 한다
+#   failing      : inject exit 1(주입 실패 경로)
+#   verify-error : verifyActive 가 timeoutSeconds 를 넘겨 예외로 끝난다(verify 예외 경로)
+#   killer       : inject 가 서비스 컨테이너 PID 1 을 SIGKILL 한다(사망 경로)
+# runs 는 REQ-130 의 실행(killer × R2 × 3회)만 둔다. 나머지 단위는 테스트가 RunUnit 을 직접 만든다.
+version: 1
+report: { cellStore: build/chaos-selftest/resource-cells.json, gapReport: false, keepJournals: false }
+
+targets:
+  - name: petclinic
+    image: chaos-petclinic:local
+    port: 8080
+    profile: mysql
+    health: /actuator/health
+    baseline: /owners?lastName=
+    stimulus: /owners?lastName=
+    db: { kind: mysql, schema: petclinic, lockTable: owners }
+    source:
+      dir: "${env:PETCLINIC_DIR:-../spring-petclinic}"
+      build: dockerfile:docker/petclinic/Dockerfile
+      jarBuild: "./mvnw -q -DskipTests package"
+      artifact: "target/spring-petclinic-*.jar"
+    visibility: public
+
+injectors:
+  noop:
+    type: command
+    injectionPoint: CONTAINER_RUNTIME
+    unit: "무동작(self-test 전용)"
+    verifyMode: independent
+    selfTest: resource
+    faults:
+      CPU_SATURATE:
+        inject: ["true"]
+        recover: ["true"]
+        verify: [scripts/injectors/observe-load.sh, cpu, "${chaos.service.container}", expect-active, "80"]
+        verifyExpect: active
+        verifyCleanCommand: [scripts/injectors/observe-load.sh, cpu, "${chaos.service.container}", expect-clean, "80"]
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      MEM_PRESSURE:
+        inject: ["true"]
+        recover: ["true"]
+        verify: [scripts/injectors/observe-load.sh, mem, "${chaos.service.container}", expect-active, "${chaos.fault.activeMb}"]
+        verifyExpect: active
+        verifyCleanCommand: [scripts/injectors/observe-load.sh, mem, "${chaos.service.container}", expect-clean, "${chaos.fault.cleanMb}"]
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      DOWN_REFUSE: unsupported
+      DOWN_BLACKHOLE: unsupported
+      LATENCY: unsupported
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
+  failing:
+    type: command
+    injectionPoint: CONTAINER_RUNTIME
+    unit: "주입 실패(self-test 전용)"
+    verifyMode: independent
+    selfTest: resource
+    faults:
+      CPU_SATURATE:
+        inject: ["false"]
+        recover: ["true"]
+        verify: [echo, active]
+        verifyExpect: active
+        verifyCleanCommand: [echo, clean]
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      MEM_PRESSURE:
+        inject: ["false"]
+        recover: ["true"]
+        verify: [echo, active]
+        verifyExpect: active
+        verifyCleanCommand: [echo, clean]
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      DOWN_REFUSE: unsupported
+      DOWN_BLACKHOLE: unsupported
+      LATENCY: unsupported
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
+  verify-error:
+    type: command
+    injectionPoint: CONTAINER_RUNTIME
+    unit: "verify 예외(self-test 전용)"
+    verifyMode: independent
+    selfTest: resource
+    faults:
+      CPU_SATURATE:
+        inject: ["true"]
+        recover: ["true"]
+        verify: [sleep, "30"]
+        verifyExpect: active
+        verifyCleanCommand: [echo, clean]
+        verifyCleanExpect: clean
+        timeoutSeconds: 3
+      MEM_PRESSURE:
+        inject: ["true"]
+        recover: ["true"]
+        verify: [sleep, "30"]
+        verifyExpect: active
+        verifyCleanCommand: [echo, clean]
+        verifyCleanExpect: clean
+        timeoutSeconds: 3
+      DOWN_REFUSE: unsupported
+      DOWN_BLACKHOLE: unsupported
+      LATENCY: unsupported
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
+  killer:
+    type: command
+    injectionPoint: CONTAINER_RUNTIME
+    unit: "PID 1 종료(self-test 전용)"
+    verifyMode: independent
+    selfTest: resource
+    faults:
+      CPU_SATURATE:
+        inject: [docker, kill, "${chaos.service.container}"]
+        recover: ["true"]
+        verify: [echo, active]
+        verifyExpect: active
+        verifyCleanCommand: [echo, clean]
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      MEM_PRESSURE:
+        inject: [docker, kill, "${chaos.service.container}"]
+        recover: ["true"]
+        verify: [echo, active]
+        verifyExpect: active
+        verifyCleanCommand: [echo, clean]
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      DOWN_REFUSE: unsupported
+      DOWN_BLACKHOLE: unsupported
+      LATENCY: unsupported
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
+
+runs:
+  - { targets: [petclinic], injectors: [killer], domains: [SERVICE], scenarios: [R2], repeat: { R2: 3 } }
