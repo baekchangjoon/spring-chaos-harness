@@ -1,0 +1,17 @@
+docker-api|n/a|INSTANCE|petclinic|I1
+docker-api|n/a|INSTANCE|petclinic|I2
+docker-api|n/a|INSTANCE|petclinic|I3
+docker-api|n/a|INSTANCE|petclinic|I4
+docker-pause|direct|DB|petclinic|S1b
+docker-pause|proxied|DB|petclinic|S1
+docker-pause|proxied|DB|petclinic|S1b
+docker-pause|proxied|DB|petclinic|S2
+docker-pause|proxied|DB|petclinic|S3
+docker-pause|proxied|DB|petclinic|S5
+jdbc-side|direct|DB|petclinic|S6
+toxiproxy|proxied|DB|petclinic|S1
+toxiproxy|proxied|DB|petclinic|S1b
+toxiproxy|proxied|DB|petclinic|S2
+toxiproxy|proxied|DB|petclinic|S3
+toxiproxy|proxied|DB|petclinic|S4
+toxiproxy|proxied|DB|petclinic|S5
