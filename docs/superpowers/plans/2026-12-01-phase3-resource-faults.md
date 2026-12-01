@@ -346,3 +346,25 @@
 - **스펙 커버리지:** REQ-107~153의 47개가 모두 Task 1~12 헤더에 있다. REQ-153은 조건부(Task 1에 따라 🔵).
 - **타입 일관성:** `ResourceBudget.of`, `ServiceState.diedSince`, `ScenarioEnv.applyLimit/restoreLimit/serviceState/observeLoad`, `FaultSpec.memPressure(long,int,long,long)`, `verifyCleanCommand`, `SelfTestMode.RESOURCE`가 Task 2·3·5·8에서 같은 이름이다.
 - **비례:** 계획은 설계보다 짧고 코드 본문은 없다. 테스트 이름과 기대값만 둔다.
+
+## 계획 리뷰 처리
+
+리뷰어: Claude Fable 5.2(needs_revision), GPT 5.6 Sol(needs_revision), GLM-5(Gemini 슬롯 대체, approved_with_conditions).
+
+| 지적 | 처리 |
+|---|---|
+| Task 2가 green이 될 수 없음(설정 선언·skipped 제외가 뒤 Task), 스냅샷 시점(Fable I1, GPT critical) | 반영: 스냅샷을 Task 1 Step 1-1로, 선언·skipped 제외를 Task 2로 |
+| Task 8 skip/FAIL 모순, 가짜 주입기 로드 방식(Fable I2, GPT critical) | 반영: REQ-128~130은 픽스처 직접 로드·항상 실행, REQ-127만 skip 규칙 |
+| matrix SERVICE "섹션"을 만드는 작업이 없음(GPT critical) | 반영: REQ-144를 행 단언으로 바꾸고 설계 §5.10 문장 수정 |
+| Pumba CI 결과 역전파 없음, 로컬 전용 설정·`--stress-image` 누락(Fable I3, GPT) | 반영: Task 12 Step 3 역전파, Task 9 조건부 파일, Task 11 조건부 플래그 |
+| E2E 작성 시점 사유·완료 정의 없음(Fable I4) | 반영: "E2E 작성 시점과 완료 정의" 절 |
+| `@Unit` 태그·게이트 등록 시점, 와일드카드 필터(Fable I5) | 반영: Global Constraints, Task 2 필터 |
+| S8·R1·R2 프로브 타임아웃 출처(Fable I6) | 반영: `probeSec` 사용 |
+| `serviceSelfTest` 전에 `fetchTools` 필요(Fable I7) | 반영: Global Constraints 명령, `mustRunAfter` |
+| `JournalEntry.died` 호환, Java 쪽 `docker stats` 파싱(Fable I8, GPT) | 반영: 호환 생성자·오버로드, `Load.parse` + `LoadParseTest` |
+| bare `./gradlew test`는 공개 게이트가 아님(GPT) | 반영: 공개·루트 게이트 명령 명시 |
+| `restoreCpu`가 멈춘 컨테이너를 start하지 않음(GPT) | 반영: `restoreLimit`이 먼저 start |
+| `verifyCleanCommand`가 infra 변수 범위 검사에서 빠질 수 있음(GPT) | 반영: Task 3 테스트 |
+| Dockerfile 경로 규칙(GLM) | 거절: `docker/community-cm4sb/`는 기존 `docker/petclinic-cm4sb/` 규칙과 같다 |
+| 스냅샷 파일 경로 불명(GLM) | 반영: Task 1 Step 1-1에 경로 명시 |
+
