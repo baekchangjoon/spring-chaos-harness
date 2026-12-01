@@ -53,6 +53,7 @@
 - 검증 레벨: unit
 
 ### REQ-020 — 치환 문법이 규칙대로 동작한다
+- 2단계 개정: [2단계 요구사항명세](2026-11-30-tool-comparison-requirements.md) "기존 REQ 개정" 표 참조.
 - 유형: Functional / 우선순위: Must
 - 설명: 치환 문법은 세 가지다. `${env:NAME[:-default]}`(허용 필드: `source.dir`, `env.*` 값), `${chaos.<var>}`(허용 필드: command argv, 그리고 `kafkaChain.payloadTemplate`), `$${`(이스케이프). 그 밖의 중괄호는 문자 그대로 둔다. argv 허용 변수는 `dep.container`, `dep.host`, `dep.port`, `service.container`, `fault.ms`, `fault.kbps`, `run.id`이고, `payloadTemplate`에서만 `uuid`, `now`를 추가로 쓸 수 있다.
 - 수용기준:
@@ -77,6 +78,7 @@
 - 검증 레벨: E2E black-box(빌드 계약 스크립트. 게이트 안에서 Gradle을 중첩 실행하지 않는다)
 
 ### REQ-022 — 루트 설정이 기준선의 실행 범위를 재현한다
+- 2단계 개정: [2단계 요구사항명세](2026-11-30-tool-comparison-requirements.md) "기존 REQ 개정" 표 참조.
 - 유형: Functional / 우선순위: Must
 - 설명: 루트 설정의 runs로 실행 계획을 세우면, 계획된 셀 키 집합이 기준선 74셀 키(이관 규칙 적용 후)를 모두 포함해야 한다. 추가 키는 명시한 7개뿐이어야 한다: `toxiproxy|proxied|DB|petclinic|S1b` 1개, `docker-pause|proxied|DB|petclinic|{S1,S1b,S2,S3,S5}` 5개, `docker-pause|direct|DB|petclinic|S1b` 1개.
 - 수용기준:
@@ -94,6 +96,7 @@
 ### B. 주입기 SPI (G2)
 
 ### REQ-024 — Toxiproxy 주입기가 6종 장애를 PG·MySQL 양쪽에서 정확히 주입하고 원복한다
+- 2단계 개정: [2단계 요구사항명세](2026-11-30-tool-comparison-requirements.md) "기존 REQ 개정" 표 참조.
 - 유형: Functional / 우선순위: Must
 - 설명: 6종은 `DOWN_REFUSE`, `DOWN_BLACKHOLE`, `LATENCY`, `RESET`, `TIMEOUT`, `BANDWIDTH`다. 스택은 인프라 전용(`infraOnly`)이다.
 - 수용기준:
@@ -112,6 +115,7 @@
 - 검증 레벨: E2E black-box(`HarnessSelfTest[toxiproxy × PG/MYSQL]`)
 
 ### REQ-025 — command 주입기가 `DOWN_BLACKHOLE`를 주입·검증·원복한다
+- 2단계 개정: [2단계 요구사항명세](2026-11-30-tool-comparison-requirements.md) "기존 REQ 개정" 표 참조.
 - 유형: Functional / 우선순위: Must
 - 수용기준:
   - Given `docker-pause` 주입기와 `infraOnly` 스택, When `DOWN_BLACKHOLE`를 주입, Then `verifyActive()`=ACTIVE이고 프로브는 REQ-024의 `DOWN_BLACKHOLE` 판정식을 만족한다.
@@ -120,6 +124,7 @@
 - 검증 레벨: E2E black-box(`HarnessSelfTest[docker-pause]`)
 
 ### REQ-026 — 주입기는 미지원 장애에 `UnsupportedFaultException`을 낸다
+- 2단계 개정: [2단계 요구사항명세](2026-11-30-tool-comparison-requirements.md) "기존 REQ 개정" 표 참조.
 - 유형: Functional / 우선순위: Must
 - 수용기준:
   - Given `docker-pause`(LATENCY가 `unsupported`), When LATENCY를 주입, Then `UnsupportedFaultException`이 나고 컨테이너 상태는 바뀌지 않는다.
@@ -201,6 +206,7 @@
 - 검증 레벨: unit
 
 ### REQ-036 — 시나리오 경계마다 원복 상태를 스택 생존 중에 확인한다
+- 2단계 개정: [2단계 요구사항명세](2026-11-30-tool-comparison-requirements.md) "기존 REQ 개정" 표 참조.
 - 유형: Functional / 우선순위: Must
 - 수용기준:
   - Given toxiproxy 리포트 실행, When 각 시나리오가 끝난 직후(스택 생존 중), Then `verifyClean`=INACTIVE(toxic 0개, 프록시 enabled)가 저널 원자료에 기록된다.
@@ -254,6 +260,7 @@
 - 검증 레벨: unit
 
 ### REQ-042 — 주입기 저널: 원자료는 실행마다, 커밋 요약은 리포트 실행에서만 갱신된다
+- 2단계 개정: [2단계 요구사항명세](2026-11-30-tool-comparison-requirements.md) "기존 REQ 개정" 표 참조.
 - 유형: Functional / 우선순위: Must
 - 수용기준:
   - Given 게이트 실행, When 끝남, Then `build/chaos/<runId>/journal.jsonl`에 `source=selftest` 행이 있다. 행 스키마: runId, harnessSha, target, scenarioId, FaultKind, injectMs, recoverMs, verifyActive, verifyClean, error, source.
@@ -307,6 +314,7 @@
 - 검증 레벨: E2E black-box(로컬 + CI)
 
 ### REQ-048 — 게이트가 기대 테스트 클래스를 모두 실행했는지 검증한다
+- 2단계 개정: [2단계 요구사항명세](2026-11-30-tool-comparison-requirements.md) "기존 REQ 개정" 표 참조.
 - 유형: Functional / 우선순위: Must
 - 수용기준:
   - Given 게이트 완료, When `verifyGateCoverage`, Then 기대 목록의 모든 클래스가 JUnit XML에서 실행 1건 이상이다.
@@ -363,6 +371,7 @@
 ### G. 문서 (G8, G9)
 
 ### REQ-055 — 문서가 참조하는 Gradle 태스크·테스트가 실재한다
+- 2단계 개정: [2단계 요구사항명세](2026-11-30-tool-comparison-requirements.md) "기존 REQ 개정" 표 참조.
 - 유형: Functional / 우선순위: Must
 - 설명: 스캔 범위(파일 열거): `README.md`, `docs/db-chaos-guide.md`, `docs/superpowers/requirements/2026-07-20-spring-chaos-harness-requirements.md`와 이 문서의 "추적 매트릭스" 표와 "기존 REQ 개정" 표. 제외: specs/plans 하위, 자동 생성물, `doc-drift:ignore` 마커가 줄 안 어디든 있는 줄. 인식 대상: `./gradlew <task>`, 그리고 `…Test` 접미사 + 선택적 `#method` 백틱 식별자. `[파라미터]` 접미는 떼고 메서드명만 확인한다.
 - 수용기준:
@@ -398,6 +407,7 @@
 ### H. 개정 1 추가 요구
 
 ### REQ-059 — `verifyReport`가 리포트 산출물을 엄격히 검사한다
+- 2단계 개정: [2단계 요구사항명세](2026-11-30-tool-comparison-requirements.md) "기존 REQ 개정" 표 참조.
 - 유형: Functional / 우선순위: Must
 - 설명: 게이트 밖이고 `ignoreFailures`가 없다. 입력은 최신 `build/chaos/<runId>/`와 병합 저장소다. 검사 항목은 REQ-023·027·028·030·036·038·042다.
 - 수용기준:
@@ -429,6 +439,7 @@
 - 검증 레벨: E2E black-box(`ServicePreconditionTest#dbFaultReachesServiceThroughProxy`)
 
 ### REQ-063 — 셀 키는 시나리오 ID 기반이고 라벨은 별도 필드다
+- 2단계 개정: [2단계 요구사항명세](2026-11-30-tool-comparison-requirements.md) "기존 REQ 개정" 표 참조.
 - 유형: Functional / 우선순위: Must
 - 수용기준:
   - Given 새 실행 셀, Then `scenarioId`는 `S1`·`S1b`·`S2`~`S6`·`K1`·`K2`·`I1`~`I4` 중 하나이고, 표시 라벨은 기준선 표기(`S1 down`, `K2 catch-up-after-outage` 등)와 같다.
