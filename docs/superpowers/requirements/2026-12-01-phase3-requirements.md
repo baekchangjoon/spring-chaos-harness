@@ -390,7 +390,7 @@
 | REQ-152 | 도메인별 지원 집합 검증 | `ReportVerifierTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
 | REQ-125 | observe-load 모드 | `ObserveLoadScriptTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
 | REQ-126 | verifyCleanCommand | `CommandInjectorTest`, `HarnessConfigTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
-| REQ-127 | 주입기 × 종류 기대 결과 | `ResourceInjectorSelfTest#injectorKindOnServiceStack` (지원 7조합 + chaosblade-res MEM N/S 확인) | Docker E2E | 🟢 green (Task 9, petclinic serviceSelfTest; rev 2.5 `--inject-cgroup` 뒤 재실행 8조합 PASSED, run `20261202-004001-bdca`의 pumba-stress R1·R2가 이 어댑터). pumba-stress 지원은 로컬 확인, CI 확인은 재실행 라벨 run(REQ-140)에서(DoD 예외) |
+| REQ-127 | 주입기 × 종류 기대 결과 | `ResourceInjectorSelfTest#injectorKindOnServiceStack` (지원 7조합 + chaosblade-res MEM N/S 확인) | Docker E2E | 🟢 green (Task 9, petclinic serviceSelfTest; rev 2.5 `--inject-cgroup` 뒤 재실행 8조합 PASSED, run `20261202-004001-bdca`의 pumba-stress R1·R2가 이 어댑터). pumba-stress 지원은 로컬 확인, CI 확인: https://github.com/baekchangjoon/spring-chaos-harness/actions/runs/46692144558에서 pumba-stress CPU·MEM PASSED |
 | REQ-128 | 무동작 주입기 INVALID | `ResourceInjectorSelfTest#noOpInjectorIsInvalid` | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
 | REQ-129 | 실패 경로 제한 원복 | `ResourceLimitRestoreSelfTest#limitsRestoredOnFailurePaths` [failing, verify-error, killer] | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
 | REQ-130 | 사망 실행 완결 | `ResourceLimitRestoreSelfTest#deathAttemptsAreRedAndRunVerifies` | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
@@ -398,14 +398,14 @@
 | REQ-132 | 어댑터 인자 조립 | `AdapterScriptTest`, `HarnessConfigTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0; rev 2.5: `AdapterScriptTest#resourceAdapterArgs`가 pumba-stress의 `--inject-cgroup`을 단언, red-first 확인, run `20261202-004001-bdca`) |
 | REQ-133 | tools.lock 고정 | `ToolsLockTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
 | REQ-134 | self-test 모드 분리 | `SelfTestEnumerationTest`, `HarnessConfigTest` + REQ-137 실행 기록 | Unit + Docker E2E(REQ-137 실행 기록) | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
-| REQ-135 | Pumba 확인 기록 | `DocDriftTest#decisionsHavePumbaStressTable`(로컬 열) + REQ-140 실행(CI 열) | Unit | 🔴 planned (로컬 열과 표 행 단언은 green, CI 열 대기 — DoD 예외) |
+| REQ-135 | Pumba 확인 기록 | `DocDriftTest#decisionsHavePumbaStressTable`(표 행·CI 열 채움) + REQ-140 실행(CI 열) | Unit | 🟢 green (CI 열: https://github.com/baekchangjoon/spring-chaos-harness/actions/runs/46692144558) |
 | REQ-153 | 라벨 없는 stress 보조 정리 | `HelperSweepSelfTest#stressHelperByPumbaLabels`, `#shutdownCleanupRemovesStressHelpers`, `HelperSweeperTest#shutdownSweepIncludesStressHelpersOfRunContainers`, `verify-build-contracts.sh` 7b(`--stress-image` 양성·음성) | Docker E2E | 🟢 green (Task 8; 라벨 불가 확인으로 발동) |
 | REQ-136 | db.kind 클래스 선택 | `AdapterScriptTest`, `HarnessConfigTest` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
 | REQ-137 | tainted self-test | `serviceSelfTest` × 2 실행 기록 | Docker E2E | 🟢 green (Task 9, community·analytics: `ServiceInjectorSelfTest` [cm4sb]·[chaosblade-jvm] PASSED, REQ-127 SKIPPED 1건, REQ-128·129×3·130 PASSED, 누수 0) |
 | REQ-138 | 표 1 설정 열 | `ComparisonRendererTest#table1PerConfigInjectorRows` | Unit | 🟢 green (Task 9) |
 | REQ-146 | 비교 설정 구성 | `RunPlannerTest#comparePetclinicPhase3Cells`, `#compareTaintedConfigs`, `#serviceUnitsOrderR1BeforeR2` | Unit | 🟢 green (Task 9) |
 | REQ-139 | petclinic 비교 실행 | `compareReport` 실행 기록 — run `20261202-004001-bdca`(rev 2.5, pumba-stress `--inject-cgroup`) verifyReport OK, 70셀(PASS 28 / RED 17 / N/S 25), INVALID 시도 0, N/S 아닌 셀 attempts = repeat, 누수 0(`--all-labels --tc-image --stress-image`). 직전 run `20261201-212202-0b44`(PASS 29 / RED 16 / N/S 25) 대비 판정이 바뀐 셀은 netem S3 하나(notes.md) | E2E | 🟢 green (Task 10, rev 2.5 재실행) |
-| REQ-140 | CI 비교 job | `compare.yml` run URL | E2E | 🔴 planned |
+| REQ-140 | CI 비교 job | `compare.yml` run URL | E2E | 🟢 green (https://github.com/baekchangjoon/spring-chaos-harness/actions/runs/46692144558: serviceSelfTest 18 PASSED, compareReport 성공(S8·R1·R2 포함, CI run `20261201-164343-3d40`), 누수 0) |
 | REQ-141 | tainted 비교 실행 | `compareReport` × 2 실행 기록 — community run `20261201-215924-6891`, analytics run `20261201-220532-fb86`: 각 verifyReport OK, 15셀(PASS 14 / N/S 1), INVALID 시도 0, attempts = repeat, 누수 0 | E2E | 🟢 green (Task 10) |
 | REQ-142 | auth-user 비교 실행 | `compareReport` 실행 기록(최종 하니스 `6bbb757`) — run `20261201-231415-b18b` verifyReport OK, 40셀(PASS 16 / RED 12 / N/S 12), INVALID 시도 0, N/S 아닌 셀 attempts = repeat, 누수 0(`--all-labels --tc-image --stress-image`, 전후). 이전 run `20261201-132143-a08a`과 셀 판정 40개 모두 같음. 첫 재실행 `20261201-225820-3248`은 `pumba|direct|DB|auth-user|S1b` 시도 3 INVALID(pumba: 20s 안에 blackhole 미관측)로 verifyReport 실패 — REQ-139 처리 규칙의 일시적 분류로 1회 재실행. 2단계 매트릭스 REQ-103 🟢 갱신 | E2E | 🟢 green (rev 2.4 재실행) |
 | REQ-143 | SERVICE 셀 실행 | REQ-139 실행 기록(`verifyReport` ①) — run `20261201-212202-0b44`에서 `ServiceResourceScenarioTest` 4단위 PASSED, R1×4·R2×4 셀 생성(R2 chaosblade-res N/S), verifyReport OK | E2E | 🟢 green (Task 10) |
@@ -417,7 +417,7 @@
 | REQ-145 | compare.yml 단계 이름 | `WorkflowContractTest#compareSelfTestStepNameAndStressLeakCheck` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
 | REQ-147 | 게이트 기대 목록 | `verifyGateCoverage` — 공개·루트 게이트 모두 `verifyGateCoverage: OK (49 classes)` | Unit | 🟢 green (Task 11: 공개 게이트 364/0, 루트 게이트 369/0) |
 
-Coverage: 45/47 green (95.7%) — target 100% (대상: Must 40 + 미연기 Should 7). 남은 2건은 REQ-140(CI 라벨 실행)과 REQ-135(CI 열)이고 둘 다 PR을 연 뒤 REQ-140 실행으로 충족한다(DoD 예외). REQ-127의 pumba-stress CI 확인도 같은 실행에서 나온다. Could 0, Won't 0. REQ-153은 조건부 Should였고 라벨을 붙일 수 없다고 확인돼 발동했다(분모에 포함).
+Coverage: 47/47 green (100%) — target 100% (대상: Must 40 + 미연기 Should 7). REQ-135·REQ-140과 REQ-127 pumba-stress CI 확인은 PR #5 라벨 run https://github.com/baekchangjoon/spring-chaos-harness/actions/runs/46692144558로 충족했다. Could 0, Won't 0. REQ-153은 조건부 Should였고 라벨을 붙일 수 없다고 확인돼 발동했다(분모에 포함).
 
 수용 테스트 이름은 실제 클래스·메서드 이름으로 갱신함(rev 2.3).
 
@@ -504,3 +504,9 @@ Coverage: 45/47 green (95.7%) — target 100% (대상: Must 40 + 미연기 Shoul
 | REQ-139 | petclinic 비교 재실행 run `20261202-004001-bdca`로 증거 교체. pumba-stress R1·R2 판정은 같고(PASS 3회) 수치만 바뀜, verdict 변화는 netem S3 하나(n=1, notes.md) |
 | REQ-135·REQ-140 | 🔴 planned 유지. CI 열과 CI 확인은 재실행 라벨 run에서 나온다 |
 | 게이트 재확인(rev 2.5) | 공개 게이트 371/0/0, 루트 게이트 376/0/0(실패/스킵 0), 둘 다 `verifyGateCoverage: OK (49 classes)`. `verify-build-contracts.sh` 통과(PASS 21, FAIL 0), `verify-no-leaks.sh --all-labels --tc-image --stress-image` 누수 0 |
+
+## CI 라벨 실행 뒤 갱신(rev 2.6)
+
+| 항목 | 처리 |
+|---|---|
+| REQ-135·REQ-140 | 🟢. 재실행 라벨 run https://github.com/baekchangjoon/spring-chaos-harness/actions/runs/46692144558(pumba-stress `--inject-cgroup`)에서 serviceSelfTest 18건 PASSED, petclinic 비교 실행 성공, 누수 0. decisions.md Pumba 표 CI 열을 채웠다. Coverage 47/47 |

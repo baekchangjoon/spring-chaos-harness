@@ -123,17 +123,17 @@
 
 ## 3단계 확인 기록: Pumba stress (2026-12-01)
 
-설계 §5.6의 확인 항목. 로컬은 macOS arm64 Docker Desktop(cgroup v2), Pumba 1.6.0, petclinic 서비스에 `--cpus 1 --memory 1024m`을 건 상태다. CI 열은 PR 라벨 실행 뒤 채운다.
+설계 §5.6의 확인 항목. 로컬은 macOS arm64 Docker Desktop(cgroup v2), Pumba 1.6.0, petclinic 서비스에 `--cpus 1 --memory 1024m`을 건 상태다. CI 열은 GitHub Actions `ubuntu-latest`(amd64) PR 라벨 실행 결과다.
 
 | 항목 | 로컬 | CI | 결정 |
 |---|---|---|---|
-| 1. cgroup v2에서 동작 | 동작함. `pumba stress --stressors "--cpu 4 --cpu-load 100"`에서 서비스 CPU 99.4%, 응답 129~175ms | (대기) | 지원으로 설정 |
-| 2. `docker stats <대상>`에 부하 합산 | 합산됨. CPU 99.4%, 메모리 `--vm-bytes 320M`에서 488 → 810MiB | (대기) | `observe-load.sh`로 그대로 관측 |
-| 3. 보조 컨테이너 라벨 | `test-run` 라벨은 붙일 수 없음. Pumba가 `com.gaiaadm.pumba.kind=stress`, `com.gaiaadm.pumba.target=<대상 컨테이너 ID>`를 붙인다 | (대기) | REQ-153 구현: `HelperSweeper`와 누수 검사가 `com.gaiaadm.pumba.kind=stress` + 대상 ID로 찾는다 |
-| 4. 조기 종료 | `docker stop -t 20 <pumba>`(SIGTERM)로 보조 컨테이너까지 제거됨, CPU 0.6%로 복귀 | (대기) | 2단계 pumba.sh와 같은 stop → rm 순서 |
-| 5. `--stress-image` 요구 | 기본 `ghcr.io/alexei-led/stress-ng:latest`(`/cg-inject` 포함, 다중 아키텍처 다이제스트 `sha256:6f5de542…`). cgroup 부모 방식은 `--inject-cgroup` 없이 동작 | (대기) | `pumba.stressImage`에 이 다이제스트를 고정. `stressng.image`(바이너리 추출용 `alexeiled/stress-ng`, `sha256:91f1313a…`)와 별개 키. CI 결과로 `--inject-cgroup`을 쓰도록 바꿨다(아래, D-39) |
+| 1. cgroup v2에서 동작 | 동작함. `pumba stress --stressors "--cpu 4 --cpu-load 100"`에서 서비스 CPU 99.4%, 응답 129~175ms | 동작함(`--inject-cgroup`). ubuntu-latest amd64 러너, self-test CPU·MEM PASSED, R1 3/3 PASS(CPU 100%, 응답 272~373ms) | 지원으로 설정 |
+| 2. `docker stats <대상>`에 부하 합산 | 합산됨. CPU 99.4%, 메모리 `--vm-bytes 320M`에서 488 → 810MiB | 기본 모드는 합산 안 됨(run 46677508304, systemd 드라이버). `--inject-cgroup`에서 합산됨: CPU 100%, R2 메모리 772/1024MB | `observe-load.sh`로 그대로 관측 |
+| 3. 보조 컨테이너 라벨 | `test-run` 라벨은 붙일 수 없음. Pumba가 `com.gaiaadm.pumba.kind=stress`, `com.gaiaadm.pumba.target=<대상 컨테이너 ID>`를 붙인다 | 같음. self-test·비교 실행 뒤 `--stress-image` 누수 검사 0 | REQ-153 구현: `HelperSweeper`와 누수 검사가 `com.gaiaadm.pumba.kind=stress` + 대상 ID로 찾는다 |
+| 4. 조기 종료 | `docker stop -t 20 <pumba>`(SIGTERM)로 보조 컨테이너까지 제거됨, CPU 0.6%로 복귀 | 같음. 원복 확인 PASS, self-test 뒤 누수 0 | 2단계 pumba.sh와 같은 stop → rm 순서 |
+| 5. `--stress-image` 요구 | 기본 `ghcr.io/alexei-led/stress-ng:latest`(`/cg-inject` 포함, 다중 아키텍처 다이제스트 `sha256:6f5de542…`). cgroup 부모 방식은 `--inject-cgroup` 없이 동작 | 같은 다이제스트의 amd64 매니페스트로 동작, `/cg-inject` 사용 | `pumba.stressImage`에 이 다이제스트를 고정. `stressng.image`(바이너리 추출용 `alexeiled/stress-ng`, `sha256:91f1313a…`)와 별개 키. CI 결과로 `--inject-cgroup`을 쓰도록 바꿨다(아래, D-39) |
 
-CI 결과(2026-12-02): PR #5의 CI run 46677508304(`run-compare` job, `serviceSelfTest` 단계)에서 pumba-stress의 CPU_SATURATE·MEM_PRESSURE가 둘 다 주입 확인(verifyActive)에서 INACTIVE로 실패했다. 주입은 성공했으므로 보조 컨테이너는 떴지만, 기본 모드(`--cgroup-parent`로 대상 아래 자식 cgroup)의 부하가 GitHub 러너(cgroup v2, systemd 드라이버)에서는 대상의 `docker stats`에 합산되지 않았다. 로컬 Docker Desktop(cgroupfs 드라이버)에서는 합산됐으므로 2번 항목의 결과가 환경에 따라 갈렸다. 어댑터는 이제 `--inject-cgroup`을 붙여 stress-ng를 대상 컨테이너 cgroup 안에서 돌린다(자원 회계 공유). 로컬에서 대상 CPU 99~101%, `--vm-bytes 320M`에서 322MiB가 합산됐고, 보조 컨테이너 라벨과 `docker stop -t 20` 뒤 보조 컨테이너 0개는 그대로였다. 로컬 self-test 8조합과 petclinic 비교 재실행도 이 방식으로 돌렸다. 위 표의 CI 열은 재실행 라벨 run 결과로 채운다(D-39).
+CI 결과(2026-12-02): PR #5의 CI run 46677508304(`run-compare` job, `serviceSelfTest` 단계)에서 pumba-stress의 CPU_SATURATE·MEM_PRESSURE가 둘 다 주입 확인(verifyActive)에서 INACTIVE로 실패했다. 주입은 성공했으므로 보조 컨테이너는 떴지만, 기본 모드(`--cgroup-parent`로 대상 아래 자식 cgroup)의 부하가 GitHub 러너(cgroup v2, systemd 드라이버)에서는 대상의 `docker stats`에 합산되지 않았다. 로컬 Docker Desktop(cgroupfs 드라이버)에서는 합산됐으므로 2번 항목의 결과가 환경에 따라 갈렸다. 어댑터는 이제 `--inject-cgroup`을 붙여 stress-ng를 대상 컨테이너 cgroup 안에서 돌린다(자원 회계 공유). 로컬에서 대상 CPU 99~101%, `--vm-bytes 320M`에서 322MiB가 합산됐고, 보조 컨테이너 라벨과 `docker stop -t 20` 뒤 보조 컨테이너 0개는 그대로였다. 로컬 self-test 8조합과 petclinic 비교 재실행도 이 방식으로 돌렸다. 위 표의 CI 열은 재실행 라벨 run(https://github.com/baekchangjoon/spring-chaos-harness/actions/runs/46692144558, `run-compare` job green: serviceSelfTest 18건 PASSED, 비교 실행 `compareReport` 성공, 누수 0)의 결과다(D-39).
 
 같은 spike에서 R2 여유도 확인했다. 1024MiB 제한에서 U0는 488MiB였다. 판정 프로브 10회 뒤 RSS는 +12MiB, 40회 뒤 +24MiB 늘었다. cleanMb 여유(0.3 × bytes ≈ 96MiB)보다 작으므로 계수는 그대로 둔다.
 

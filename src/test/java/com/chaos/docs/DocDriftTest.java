@@ -259,7 +259,7 @@ class DocDriftTest {
     }
 
     @Test
-    @DisplayName("REQ-135: decisions 의 Pumba stress 확인 표에 확인 항목 5개 행이 있다")
+    @DisplayName("REQ-135: decisions 의 Pumba stress 확인 표에 확인 항목 5개 행이 있고 CI 열이 채워져 있다")
     void decisionsHavePumbaStressTable() throws IOException {
         String text = read("docs/tool-comparison/decisions.md");
         int start = text.indexOf("## 3단계 확인 기록: Pumba stress");
@@ -270,6 +270,8 @@ class DocDriftTest {
         for (int i = 1; i <= 5; i++) {
             assertThat(sec).as("확인 항목 " + i).contains("\n| " + i + ". ");
         }
+        assertThat(sec.lines().filter(l -> l.matches("\\| [1-5]\\. .*")))
+                .as("CI 열은 라벨 실행 결과로 채운다").noneMatch(l -> l.contains("(대기)"));
     }
 
     @Test
