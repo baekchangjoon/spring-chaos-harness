@@ -278,7 +278,7 @@
 - 설명: 입력은 비교 셀 저장소의 **모든** 셀(대상이 렌더링 설정에 없어도 싣는다, D-21), 주입기 정의는 `config/compare-*.yaml` 전부의 합집합, 값의 status·elapsed는 셀 attempts에서 읽는다.
 - 수용기준:
   - Given 픽스처 셀·저널·설정·ctk-results, When 렌더링 두 번, Then 같은 바이트이고 표 1(주입기 개요), 표 2(실측 매트릭스, 열=(주입기, 배선)), 표 3(준비·주입·원복 소요 최소/중앙값/최대 + 어댑터 오버헤드 주석), 표 4(CTK 대조 + 고정 해석 문구)가 있다.
-  - And 표 2에 `flaky`, `boundary`, `self-reported`, `동일 규칙`(netem S1·S3) 표식이 픽스처대로 나온다.
+  - And 표 2에 흔들림(`⚠`), 경계(`⏱`), 자기 보고(`ⓢ`), 같은 규칙(`†`, netem S1·S3) 기호가 픽스처대로 나오고, 표 머리에 기호 범례가 있다.
   - And 커밋된 `docs/tool-comparison/matrix.md`는 커밋된 입력으로 렌더링한 결과와 바이트 동일하다.
 - 검증 레벨: unit(`ComparisonRendererTest`, `DocDriftTest#matrixMatchesRender`)
 
