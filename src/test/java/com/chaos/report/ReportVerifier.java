@@ -102,6 +102,9 @@ public final class ReportVerifier {
             }
         }
 
+        // 9. 셀 저장소 교차 확인: 이번 실행 셀(키별 마지막 기록)이 설정의 저장소에 같은 runId·verdict 로 병합돼 있다
+        v.addAll(storeViolations(cfg, List.copyOf(byKey.values())));
+
         // 8. 비교 실행 검사(REQ-075) — 이번 runId 의 계획 셀만
         if (cfg.report().isCompare()) {
             v.addAll(compareViolations(cfg, meta, cells));
@@ -120,6 +123,28 @@ public final class ReportVerifier {
         for (String inj : used) {
             if (!Files.exists(cfg.root().resolve("docs/injector-journal/" + inj + ".md"))) {
                 v.add("저널 요약 없음: docs/injector-journal/" + inj + ".md");
+            }
+        }
+        return v;
+    }
+
+    /** 이번 실행 셀마다 저장소의 같은 키 셀이 같은 runId·verdict 인지 본다(병합 누락·덮어쓰기 검출). */
+    static List<String> storeViolations(HarnessConfig cfg, List<Cell> cells) {
+        Path file = cfg.root().resolve(cfg.report().cellStore());
+        if (cells.isEmpty()) {
+            return List.of();
+        }
+        if (!Files.exists(file)) {
+            return List.of("셀 저장소 없음: " + cfg.report().cellStore());
+        }
+        Map<String, Cell> store = new HashMap<>();
+        CellStore.load(file).cells().forEach(c -> store.put(c.key(), c));
+        List<String> v = new ArrayList<>();
+        for (Cell c : cells) {
+            Cell s = store.get(c.key());
+            if (s == null || !c.runId().equals(s.runId()) || c.verdict() != s.verdict()) {
+                v.add("셀 저장소에 이번 실행 셀이 병합돼 있지 않음: " + c.key()
+                        + (s == null ? "" : " (저장소 runId " + s.runId() + ", verdict " + s.verdict() + ")"));
             }
         }
         return v;
