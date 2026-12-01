@@ -97,7 +97,8 @@ class CommandInjectorTest {
     void injectFailureMessageCarriesOutputHeadOnly() {
         CommandInjector inj = injector(cmd(
                 List.of("sh", "-c", "head -c 1048576 /dev/zero | tr '\\0' a; exit 4"), List.of("true"), 10));
-        assertThatThrownBy(() -> inj.inject(FaultSpec.blackhole(Dependency.DB)))
+        FaultSpec blackhole = FaultSpec.blackhole(Dependency.DB);
+        assertThatThrownBy(() -> inj.inject(blackhole))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("exit 4").hasMessageContaining("aaaa")
                 .satisfies(e -> assertThat(e.getMessage()).hasSizeLessThanOrEqualTo(2048 + 100));
