@@ -1,6 +1,6 @@
 # 3단계 설계: 자원 장애 도구 비교와 비교 범위 확장
 
-- 상태: rev 3 (2026-12-01). rev 1 → rev 2: 3-벤더 리뷰(Claude Fable 5.2, GPT 5.6 Sol, GLM-5) 반영. rev 2 → rev 3: 바뀐 부분 재리뷰(Fable)와 추가 spike(§11) 반영. rev 3.1: 요구사항명세 리뷰에서 역전파된 계약(§10.2). 처리 내역은 §10.
+- 상태: rev 3 (2026-12-01). rev 1 → rev 2: 3-벤더 리뷰(Claude Fable 5.2, GPT 5.6 Sol, GLM-5) 반영. rev 2 → rev 3: 바뀐 부분 재리뷰(Fable)와 추가 spike(§11) 반영. rev 3.1·3.2: 요구사항명세 리뷰에서 역전파된 계약(§10.2, §10.3). 처리 내역은 §10.
 - 선행 문서: `2026-11-30-tool-comparison-design.md`(2단계, rev 3), `2026-11-30-config-and-injector-spi-design.md`(1단계)
 - spike 기록: `docs/tool-comparison/spike-2026-12-01.md`
 - 대상 코드 결함은 고치지 않는다(1·2단계와 같다).
@@ -66,7 +66,7 @@ A를 고른다. A'는 이름 정확성 하나를 위해 SPI 계약 전체를 바
 | `FaultKind.CPU_SATURATE` | params `workers`(부하 워커 수). 워커당 부하율은 100% 고정. R1 활성 임계값 80%는 설정 argv 리터럴이다 |
 | `FaultKind.MEM_PRESSURE` | params `bytes`(추가로 점유할 바이트), `pct`(ChaosBlade용: 제한 대비 목표 %), `activeMb`·`cleanMb`(관측 임계값, §5.4) |
 | `FaultSpec` | 정적 팩토리 `cpuSaturate(int workers)`, `memPressure(long bytes, int pct, long activeMb, long cleanMb)` 추가. argv 치환 변수 `fault.*`의 출처가 `params`뿐이므로(CommandInjector) 네 값을 모두 params에 싣는다. 레코드 구성은 그대로다 |
-| journal | SERVICE 대상의 `dependency` 필드 값은 `"SERVICE"`다 |
+| journal | SERVICE 대상 행의 `domain` 필드 값은 `"SERVICE"`다 |
 
 배선(wiring):
 - `RunPlanner.plan()`은 SERVICE 단위를 `(대상, 주입기, Wiring.NA, SERVICE)`로 만든다. 단위의 wiring 자체가 NA이므로 journal의 wiring도 `n/a`가 되어 `ReportVerifier.rowsFor`의 셀↔journal 매칭이 성립한다.
@@ -75,7 +75,8 @@ A를 고른다. A'는 이름 정확성 하나를 위해 SPI 계약 전체를 바
 - 설정의 `wiring.SERVICE`는 ConfigLoader가 거부한다.
 
 기존 동작 보존:
-- `RunPlanner.skipped()`는 명시 전용 도메인(SERVICE)을 "대상 0건" 보고에서 뺀다. 루트·ci-public 리포트의 `skipped` 목록은 바이트 단위로 같다(§6에서 단언).
+- `RunPlanner.skipped()`는 명시 전용 도메인(SERVICE)을 "대상 0건" 보고에서 뺀다. 루트·ci-public의 `skipped` 목록은 3단계 이전과 같다(요구사항 REQ-115).
+- `CommandInjector.supported(dep)`: 자원 종류(CPU_SATURATE, MEM_PRESSURE)는 `dep == SERVICE`일 때만, 나머지 종류는 의존성 대상일 때만 돌려준다.
 - `ToxiproxyInjector.supported()`와 `InjectorInfo`의 toxiproxy 지원 집합을 `EnumSet.complementOf(CALL_ERROR)`에서 명시 집합(DOWN_REFUSE, DOWN_BLACKHOLE, LATENCY, RESET, TIMEOUT, BANDWIDTH)으로 바꾼다. 새 FaultKind를 자동으로 지원한다고 광고하지 않게 하기 위해서다. 같은 이유로 `ToxiproxyInjector.inject`의 switch에 `default -> throw UnsupportedFaultException`을 둔다.
 - ConfigLoader는 command 주입기가 모든 FaultKind를 선언하도록 강제한다. 2단계 D-10 선례대로 기존 설정 5개(`chaos-harness.yaml`, `config/ci-public.yaml`, `config/compare-petclinic.yaml`, `config/compare-authuser-local.yaml`, `src/test/resources/service-selftest-netem.yaml`)의 command 주입기 전부에 `CPU_SATURATE: unsupported`, `MEM_PRESSURE: unsupported`를 추가한다. 셀 키는 바뀌지 않는다. 새 SERVICE 주입기는 반대로 네트워크 종류 7개를 `unsupported`로 선언한다.
 - 새 치환 변수: `${chaos.fault.workers}`, `${chaos.fault.bytes}`, `${chaos.fault.pct}`, `${chaos.fault.activeMb}`, `${chaos.fault.cleanMb}`(§5.4), `${chaos.db.kind}`(§5.7). `Substitution`의 argv 화이트리스트에 추가하고, 범위는 의존성 장애 argv(기존 `fault.ms`와 같은 범위)다. `db.kind`는 스택 범위(훅 argv에서도 쓸 수 있음)다.
@@ -123,7 +124,7 @@ R1·R2 시도 1회의 순서. 반복 3회는 이 순서를 시도마다 처음�
   - `mode = expect-clean`: 임계값 미만이 3회 연속이면 `clean`. 25초 안에 못 보면 `active`.
   - 출력 어휘는 2단계 `lib.sh` 규약(`active | clean`)을 따른다. 컨테이너가 없거나 멈췄으면 `clean`을 출력한다(사망 처리는 §5.3의 하니스가 따로 한다).
   - 임계값: CPU는 제한 대비 %(R1은 80), 메모리는 MB(R2는 `${chaos.fault.activeMb}`/`${chaos.fault.cleanMb}`). 메모리 임계값을 U0 기준 증가분으로 두는 이유: JVM 평시 점유가 이미 높으면 절대 %로는 아무것도 안 한 도구도 `active`가 되고, 원복 뒤에도 `clean`이 되지 않는다.
-- verify와 verifyClean이 다른 명령이어야 하므로 `FaultCommandConfig`에 선택 필드 `verifyCleanCommand`(argv)를 추가한다. 기존 `verifyCleanExpect`(기대 출력 문자열)와 이름이 겹치지 않게 했다. 없으면 지금처럼 `verify`를 쓴다. 출력 해석은 기존 verifyClean 경로와 같다: stdout이 `verifyCleanExpect`와 같으면 INACTIVE, `verifyExpect`와 같으면 ACTIVE, 그 밖의 출력이나 non-zero 종료는 예외다. 기존 설정은 그대로 로드된다.
+- verify와 verifyClean이 다른 명령이어야 하므로 `FaultCommandConfig`에 선택 필드 `verifyCleanCommand`(argv)를 추가한다. 기존 `verifyCleanExpect`(기대 출력 문자열)와 이름이 겹치지 않게 했다. 없으면 지금처럼 `verify`를 쓴다. 출력 해석은 기존 verifyClean 경로(2단계 REQ-086)와 같다: exit 0이고 stdout이 `verifyCleanExpect`와 같으면 INACTIVE, 그 밖은 ACTIVE다. `verifyCleanCommand`만 있고 `verifyCleanExpect`가 없으면 설정 오류다. 기존 설정은 그대로 로드된다.
 - `verifyMode`는 기존 값 `independent`를 쓴다. 2단계 정의로 "도구 밖에서 관측"이 곧 independent다. 새 열거값을 만들지 않는다.
 - 추가 spike(§11)에서 `docker stats --no-stream <컨테이너>` 1회는 0.02초였다. 종료 조건을 횟수가 아니라 벽시계 기한(25초)으로 두므로 호출 지연과 무관하게 25초 + 1회 안에 끝난다. 장애 종류당 하나인 `timeoutSeconds`(inject·recover·verify 공통)는 60초로 둔다.
 - 부하 유지 시간 하한은 verify(최대 25초) + 판정 프로브(15초) + 관측·여유 = **60초**다. 시간 제한이 있는 도구(pumba `--duration`, stress-ng `--timeout`)는 120초로 준다. recover가 조기에 끝낸다.
@@ -192,8 +193,8 @@ Pumba `stress`는 대상 컨테이너의 cgroup을 부모로 하는 stress-ng �
 ### 5.10 실행 클래스와 리포트
 
 - SERVICE 단위를 소비하는 `@ChaosScenario` 테스트 클래스 `ServiceResourceScenarioTest`를 추가한다. DB·Kafka·Redis·INSTANCE 클래스와 같은 방식이다. 없으면 계획된 R1·R2 셀이 만들어지지 않아 `verifyReport` ①이 실패한다. `@ChaosScenario` 클래스는 `chaosReport`에서만 돌므로 `build.gradle` 게이트 기대 목록(`test` 태스크 결과 대상) 대상이 아니다. 게이트 목록에는 새 단위 테스트 클래스만 넣는다.
-- self-test 열거: `SelfTestMode`에 `RESOURCE`(`selfTest: resource`)를 추가한다. `ServiceInjectorSelfTest`는 `service` 모드만, 새 `ResourceInjectorSelfTest`는 `resource` 모드만 열거한다. CPU·메모리 종류를 의존성 스펙과 "비-2xx 증상" 단언으로 검사하는 일을 막기 위해서다. 무동작·확정 OOM 가짜 주입기는 테스트 전용 설정 `src/test/resources/resource-selftest.yaml`에 두고, 테스트가 그 파일을 직접 로드한다. 새 self-test 3개는 `ServiceSelfTest` 태그라 `serviceSelfTest` 태스크와 `compare.yml` self-test 단계에서 돈다.
-- `ReportVerifier`: (1) 지원 집합을 셀의 도메인 대상으로 계산한다(SERVICE 셀은 `supported(SERVICE)`, 지금은 `supported(DB)` 하나). (2) 판정 증거 검사(`HTTP_EVIDENCE`)에 S8·R1·R2를 추가한다. (3) 사망 행(`died: true`)도 verifyClean INACTIVE와 행 수 검사를 그대로 받는다는 회귀 테스트를 둔다.
+- self-test 열거: `SelfTestMode`에 `RESOURCE`(`selfTest: resource`)를 추가한다. `ServiceInjectorSelfTest`는 `service` 모드만, 새 `ResourceInjectorSelfTest`는 `resource` 모드만 열거한다. CPU·메모리 종류를 의존성 스펙과 "비-2xx 증상" 단언으로 검사하는 일을 막기 위해서다. 무동작·PID 1 종료(`docker kill`)·실패 가짜 주입기는 테스트 전용 설정 `src/test/resources/resource-selftest.yaml`에 두고, 테스트가 그 파일을 직접 로드한다. 새 Docker self-test 2개(`ResourceInjectorSelfTest`, `ResourceLimitRestoreSelfTest`)는 `ServiceSelfTest` 태그라 `serviceSelfTest` 태스크와 `compare.yml` self-test 단계에서 돈다. 설정에 `selfTest: resource` 주입기가 없으면 skip한다.
+- `ReportVerifier`: (1) 지원 집합을 셀의 도메인 대상으로 계산한다(SERVICE 셀은 `supported(SERVICE)`, 지금은 `supported(DB)` 하나). (2) 판정 증거 검사(`HTTP_EVIDENCE`)에 S8·R1·R2를 추가하고, 사망 증거 형식 `컨테이너 사망(<단계>)`을 허용한다. (3) 사망 행(`died: true`)도 verifyClean INACTIVE와 행 수 검사를 그대로 받는다는 회귀 테스트를 둔다.
 - `ComparisonRenderer`는 셀에서 도메인을 읽어 섹션을 만든다(하드코딩 없음, 코드로 확인). SERVICE 섹션은 별도 작업 없이 생긴다. 표 1 "설정" 열만 추가한다(§5.7).
 - `ReportVerifier` 비교 검사 ①~⑤는 새 시나리오에도 같이 적용된다.
 - 문서 갱신: `docs/tool-comparison/{matrix(생성), usage-notes, selection-guide, decisions, README}.md`. 결정은 D-31부터 번호를 이어 쓴다.
@@ -202,7 +203,7 @@ Pumba `stress`는 대상 컨테이너의 cgroup을 부모로 하는 stress-ng �
 
 - `compare.yml`의 비교 실행 단계는 바꾸지 않는다. petclinic 설정에 S8·R1·R2가 들어가므로 자동으로 포함된다.
 - tainted 저장소는 비공개라 CI에서 체크아웃할 수 없다(REQ-064 시크릿 미등록). 그래서 `compare-community.yaml`·`compare-analytics.yaml`·`compare-authuser-local.yaml` 실행은 로컬 전용이다. README에 명령과 갱신 절차를 적는다.
-- self-test 단계 이름("새 주입기 5종")은 주입기 수가 늘어나므로 "서비스 스택 self-test"로 바꾼다. `WorkflowContractTest`의 고정 문자열도 함께 바꾼다.
+- self-test 단계 이름("새 주입기 5종")은 주입기 수가 늘어나므로 "서비스 스택 self-test"로 바꾼다. `WorkflowContractTest`에 이 이름을 단언하는 검사를 새로 넣는다.
 - 실행 시간 추정: 현재 비교 실행 약 29분(run 46551637596). 추가분은 S8 6도구 × 3회 ≈ 18분, R1·R2 4도구 × 2 × 3회 × 약 1.5분 ≈ 36분, self-test 4종 ≈ 6분이다. 합계 약 90분으로 `timeout-minutes: 180`(D-26) 안이다.
 
 ## 6. 수용(E2E) 테스트
@@ -211,10 +212,10 @@ Pumba `stress`는 대상 컨테이너의 cgroup을 부모로 하는 stress-ng �
 
 | 검증 대상 | 테스트 | 레벨 |
 |---|---|---|
-| SERVICE 주입기 4종이 제한 적용 → inject → 관측 active → 응답 유지(< 500) → recover → 관측 clean → 제한 원복 순서를 통과한다 | `ResourceInjectorSelfTest`(새 클래스, `ServiceInjectorSelfTest`와 분리) | Docker E2E |
+| SERVICE 주입기 × 종류가 요구사항 REQ-127 기대표대로 동작한다(chaosblade-res MEM은 사망 허용, pumba-stress는 §5.6 결과에 따름) | `ResourceInjectorSelfTest`(새 클래스, `ServiceInjectorSelfTest`와 분리) | Docker E2E |
 | 부하를 만들지 않는 SERVICE 주입기(inject exit 0, 무동작)는 INVALID(verifyActive=INACTIVE)가 된다 | `ResourceInjectorSelfTest#noOpInjectorIsInvalid` | Docker E2E |
 | 주입 실패·verify 예외·사망 경로 뒤에도 CPU 쿼터 −1, 메모리 완화값, 컨테이너 running이 확인된다 | `ResourceLimitRestoreSelfTest` | Docker E2E |
-| 컨테이너를 죽이는 R2 주입(OOM)도 시도 3개가 RED로 기록되고, INVALID가 없고, 그 실행의 `verifyReport` 위반이 0이다 | `ResourceLimitRestoreSelfTest#oomAttemptIsRedAndAttemptsComplete` | Docker E2E |
+| PID 1을 종료시키는 R2 주입도 시도 3개가 RED로 기록되고, INVALID가 없고, 그 실행의 `verifyReport` 위반이 0이다 | `ResourceLimitRestoreSelfTest#deathAttemptsAreRedAndRunVerifies` | Docker E2E |
 | tainted 변형 4개에서 cm4sb·chaosblade-jvm이 self-test를 통과한다 | `serviceSelfTest -Pchaos.config=config/compare-{community,analytics}.yaml` | Docker E2E(로컬) |
 | petclinic 비교 실행(S8·R1·R2 포함)이 3회 반복, INVALID 0, `verifyReport` OK로 끝난다 | `compareReport -Pchaos.config=config/compare-petclinic.yaml` | E2E(실행 기록, 로컬·CI) |
 | tainted 비교 실행이 같은 조건으로 끝난다 | `compareReport -Pchaos.config=config/compare-community.yaml`·`compare-analytics.yaml` | E2E(로컬 실행 기록) |
@@ -227,7 +228,7 @@ Pumba `stress`는 대상 컨테이너의 cgroup을 부모로 하는 stress-ng �
 - `ConfigLoader`: `wiring.SERVICE` 거부, `verifyCleanCommand` argv, `selfTest: resource`, 새 치환 변수
 - `ToxiproxyInjector` 명시 지원 집합
 - `ScenarioRunner` 자원 시도 순서와 예외·사망 경로(가짜 env): inject 예외 + 사망 → RED, inject 예외 + 생존 → INVALID, 프로브 후 부하 소실 → INVALID, 사망 행 journal 계약
-- `ReportVerifier`: `died` 행의 verifyActive UNVERIFIED 허용, verifyClean 위반 검출
+- `ReportVerifier`: 사망 행의 verifyClean 위반 검출, 사망 증거 형식 허용, 대상별 지원 집합
 - `observe-load.sh` 파싱(가짜 `docker` 셸)
 - 어댑터 인자 조립과 멈춘 컨테이너 recover exit 0
 - `chaosblade-jvm.sh`의 `db.kind` 분기
@@ -334,3 +335,12 @@ petclinic 서비스 컨테이너, macOS arm64.
 - `ReportVerifier`는 verifyActive를 검사하지 않으므로 사망 행 허용 규칙이 필요 없다. 대신 지원 집합을 도메인 대상별로 계산하고, 증거 검사에 S8·R1·R2를 넣는다.
 - verifyClean 명령 필드 이름 `verifyCleanCommand`와 출력 해석 규칙.
 
+### 10.3 요구사항 rev 2 재리뷰에서 역전파(rev 3.2)
+
+- 사망 증거 형식 `컨테이너 사망(<단계>)`과 증거 검사 허용.
+- verifyClean 해석은 기존(REQ-086) 그대로.
+- `CommandInjector.supported(dep)`의 대상별 지원 규칙.
+- SERVICE 단위 시나리오 순서 R1 → R2 고정, 사망 뒤 재기동 JVM 한계는 사용 특이 사항에 적는다.
+- 자원 self-test는 `selfTest: resource` 주입기가 없는 설정에서 skip.
+- 어댑터 PID 파일은 inject마다 다시 쓰고, recover는 cmdline을 확인한 뒤 kill한다.
+- 부분 INVALID 처리와 로컬 전용 설정 위치(`config/local/`).
