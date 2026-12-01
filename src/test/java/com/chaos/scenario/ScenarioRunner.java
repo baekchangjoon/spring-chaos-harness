@@ -392,6 +392,8 @@ public final class ScenarioRunner {
                 try {
                     if (dead(start)) {
                         a.died = "final";
+                        // 앞의 verifyClean 은 죽은 컨테이너에서 읽은 값이다 — 재기동 뒤 다시 확인한다(REQ-122, 5.3 10단계)
+                        a.cleanChecked = false;
                     }
                 } catch (RuntimeException e) {
                     a.restoreOk = false; // 상태를 알 수 없다 — 스택을 버린다

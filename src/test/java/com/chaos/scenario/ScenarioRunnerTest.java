@@ -668,6 +668,7 @@ class ScenarioRunnerTest {
         final List<FaultSpec> specs = new java.util.ArrayList<>();
         Verification active = Verification.ACTIVE;
         Verification clean = Verification.INACTIVE;
+        Deque<Verification> cleans = new ArrayDeque<>(); // 비어 있지 않으면 verifyClean 이 차례로 돌려준다
         boolean interruptOnVerify;
 
         ResInjector(ResEnv env) {
@@ -717,7 +718,7 @@ class ScenarioRunnerTest {
         @Override
         public Verification verifyClean(Dependency dep) {
             env.event("verifyClean");
-            return clean;
+            return cleans.isEmpty() ? clean : cleans.poll();
         }
     }
 
@@ -823,6 +824,30 @@ class ScenarioRunnerTest {
         Cell c = single(resUnit(Map.of(), ScenarioId.R1), env);
         assertThat(c.verdict()).isEqualTo(Verdict.RED);
         assertThat(c.evidence()).isEqualTo("컨테이너 사망(final)");
+    }
+
+    @Test
+    @DisplayName("REQ-122: 최종 검사에서만 사망이 보이면 재기동(제한 원복) 뒤 verifyClean 을 다시 실행해 그 값을 기록한다")
+    void finalDeathRechecksCleanAfterRestart() {
+        List<Journal.JournalEntry> rows = new java.util.ArrayList<>();
+        RunContext ctx = RunContext.of("20261201-000000-0000", "sha", rows::add);
+        ResEnv env = new ResEnv();
+        env.killOn = "observe";
+        // 죽은 컨테이너에서 읽은 첫 값(ACTIVE)이 아니라 재기동 뒤 값(INACTIVE)이 기록돼야 한다
+        env.injector.cleans.add(Verification.ACTIVE);
+        env.injector.cleans.add(Verification.INACTIVE);
+        List<Cell> cells = ScenarioRunner.run(resUnit(Map.of(), ScenarioId.R1), env, ctx, true, 15);
+        assertThat(cells).singleElement().satisfies(c -> {
+            assertThat(c.verdict()).isEqualTo(Verdict.RED);
+            assertThat(c.evidence()).isEqualTo("컨테이너 사망(final)");
+        });
+        assertThat(env.events.lastIndexOf("verifyClean")).as("재기동(제한 원복) 뒤 verifyClean")
+                .isGreaterThan(env.events.indexOf("restoreLimit:CPU_1CORE"));
+        assertThat(rows).singleElement().satisfies(r -> {
+            assertThat(r.died()).isTrue();
+            assertThat(r.verifyClean()).isEqualTo(Verification.INACTIVE);
+        });
+        assertThat(env.discarded).as("재기동 뒤 깨끗하면 스택을 버리지 않는다").isFalse();
     }
 
     @Test

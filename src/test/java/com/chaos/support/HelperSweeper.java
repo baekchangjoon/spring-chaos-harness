@@ -7,8 +7,10 @@ import com.github.dockerjava.api.model.Container;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.testcontainers.DockerClientFactory;
 
@@ -46,8 +48,13 @@ public final class HelperSweeper {
     /** Pumba stress 보조 컨테이너(대상 = targetId). Pumba 1.6.0 이 붙이는 라벨이다(3단계 Task 1 확인 기록). */
     private static List<String> stressHelpers(DockerClient c, String targetId) {
         return c.listContainersCmd().withShowAll(true)
-                .withLabelFilter(java.util.Map.of(STRESS_KIND_LABEL, "stress", STRESS_TARGET_LABEL, targetId)).exec()
+                .withLabelFilter(stressLabels(targetId)).exec()
                 .stream().map(Container::getId).toList();
+    }
+
+    /** 대상이 targetId 인 Pumba stress 보조 컨테이너의 라벨 필터. */
+    static Map<String, String> stressLabels(String targetId) {
+        return Map.of(STRESS_KIND_LABEL, "stress", STRESS_TARGET_LABEL, targetId);
     }
 
     static final String STRESS_KIND_LABEL = "com.gaiaadm.pumba.kind";
@@ -66,17 +73,31 @@ public final class HelperSweeper {
         return ids;
     }
 
-    /** JVM 종료 훅 본문: 이 실행(test-run=runId)의 chaos.helper 컨테이너를 지운다. Docker 가 없으면 아무것도 안 한다. */
+    /**
+     * JVM 종료 훅 본문: 이 실행(test-run=runId)의 chaos.helper 컨테이너와, 대상이 이 실행의 컨테이너인 Pumba stress 보조
+     * 컨테이너를 지운다. Docker 가 없으면 아무것도 안 한다.
+     */
     public static void sweepRunHelpers(String runId) {
         try {
             DockerClient c = DockerClientFactory.instance().client();
-            List<String> ids = c.listContainersCmd().withShowAll(true)
-                    .withLabelFilter(java.util.Map.of("test-run", runId, "chaos.helper", "true")).exec()
-                    .stream().map(Container::getId).toList();
+            List<String> ids = runHelperIds(runId, labels -> c.listContainersCmd().withShowAll(true)
+                    .withLabelFilter(labels).exec().stream().map(Container::getId).toList());
             removeAll(ids, x -> remove(c, x));
         } catch (RuntimeException | Error e) {
             // Docker 미가용 등: 종료 경로를 막지 않는다. 남은 것은 누수 게이트가 검출한다
         }
+    }
+
+    /**
+     * 종료 훅이 지울 컨테이너 ID. byLabels 는 라벨 필터(모두 일치)로 컨테이너 ID 를 돌려준다(테스트 이음매).
+     */
+    static List<String> runHelperIds(String runId, Function<Map<String, String>, List<String>> byLabels) {
+        List<String> ids = new ArrayList<>(byLabels.apply(Map.of("test-run", runId, "chaos.helper", "true")));
+        // Pumba stress 보조 컨테이너는 test-run 라벨이 없다 — 대상이 이 실행의 컨테이너인 것만 지운다(sweep 과 같은 규칙, REQ-153)
+        for (String target : byLabels.apply(Map.of("test-run", runId))) {
+            ids.addAll(byLabels.apply(stressLabels(target)));
+        }
+        return ids.stream().distinct().toList();
     }
 
     /** 태그·다이제스트를 뗀 저장소 이름. */

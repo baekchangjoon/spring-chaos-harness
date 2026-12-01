@@ -235,6 +235,11 @@ class RunPlannerTest {
 
     /** SERVICE 자원 주입기 n 개(이름 res1..resN)와 R1·R2 runs 를 가진 비교 설정. */
     static HarnessConfig serviceConfig(int n) throws IOException {
+        return serviceConfig(n, "R1, R2");
+    }
+
+    /** scenarioLists 마다 SERVICE runs 항목 1개(반복 3)를 그 순서대로 둔다. */
+    static HarnessConfig serviceConfig(int n, String... scenarioLists) throws IOException {
         StringBuilder y = new StringBuilder();
         y.append("version: 1\n")
                 .append("report: { cellStore: docs/reports/compare-cells.json, gapReport: false, keepJournals: true }\n")
@@ -254,9 +259,13 @@ class RunPlannerTest {
             names.append(i == 1 ? "" : ", ").append("res").append(i);
         }
         y.append("runs:\n")
-                .append("  - { targets: [petclinic], injectors: [toxiproxy], domains: [DB], scenarios: [S1] }\n")
-                .append("  - { targets: [petclinic], injectors: [").append(names)
-                .append("], domains: [SERVICE], scenarios: [R1, R2], repeat: { R1: 3, R2: 3 } }\n");
+                .append("  - { targets: [petclinic], injectors: [toxiproxy], domains: [DB], scenarios: [S1] }\n");
+        for (String list : scenarioLists) {
+            y.append("  - { targets: [petclinic], injectors: [").append(names)
+                    .append("], domains: [SERVICE], scenarios: [").append(list).append("], repeat: { ")
+                    .append(String.join(", ", java.util.Arrays.stream(list.split(",\\s*")).map(x -> x + ": 3").toList()))
+                    .append(" } }\n");
+        }
         Path f = Files.createTempFile("service", ".yaml");
         Files.writeString(f, y.toString());
         try {
@@ -281,6 +290,19 @@ class RunPlannerTest {
         assertThat(r1).containsExactlyInAnyOrder("res1|n/a|SERVICE|petclinic|R1", "res2|n/a|SERVICE|petclinic|R1",
                 "res3|n/a|SERVICE|petclinic|R1", "res4|n/a|SERVICE|petclinic|R1");
         assertThat(RunPlanner.skipped(cfg)).noneMatch(s -> s.contains("SERVICE"));
+    }
+
+    @Test
+    @DisplayName("REQ-146: 설정의 시나리오 순서가 [R2, R1] 이어도 SERVICE 단위는 R1 → R2 순서로 실행한다")
+    void serviceUnitsOrderR1BeforeR2() throws IOException {
+        for (HarnessConfig cfg : List.of(serviceConfig(2, "R2, R1"), serviceConfig(2, "R2", "R1"))) {
+            List<RunUnit> svc = RunPlanner.plan(cfg).stream().filter(u -> u.domain() == Domain.SERVICE).toList();
+            assertThat(svc).hasSize(2).allSatisfy(u -> {
+                assertThat(u.scenarios()).as(u.key()).containsExactly(ScenarioId.R1, ScenarioId.R2);
+                assertThat(u.repeatOf(ScenarioId.R1)).isEqualTo(3);
+                assertThat(u.repeatOf(ScenarioId.R2)).isEqualTo(3);
+            });
+        }
     }
 
     static HarnessConfig compare(String file) {

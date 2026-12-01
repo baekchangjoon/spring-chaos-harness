@@ -174,7 +174,10 @@ public final class RunPlanner {
         }
 
         RunUnit build() {
-            return new RunUnit(target, injector, wiring, domain, List.copyOf(scenarios), Map.copyOf(repeat));
+            // SERVICE 단위는 설정 순서와 무관하게 ScenarioId 순서(R1 → R2)로 실행한다(REQ-146, 설계 10.3)
+            List<ScenarioId> order = domain == Domain.SERVICE
+                    ? scenarios.stream().sorted().toList() : List.copyOf(scenarios);
+            return new RunUnit(target, injector, wiring, domain, order, Map.copyOf(repeat));
         }
     }
 }
