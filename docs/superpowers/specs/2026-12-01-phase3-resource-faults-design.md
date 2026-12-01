@@ -195,7 +195,7 @@ Pumba `stress`는 대상 컨테이너의 cgroup을 부모로 하는 stress-ng �
 - SERVICE 단위를 소비하는 `@ChaosScenario` 테스트 클래스 `ServiceResourceScenarioTest`를 추가한다. DB·Kafka·Redis·INSTANCE 클래스와 같은 방식이다. 없으면 계획된 R1·R2 셀이 만들어지지 않아 `verifyReport` ①이 실패한다. `@ChaosScenario` 클래스는 `chaosReport`에서만 돌므로 `build.gradle` 게이트 기대 목록(`test` 태스크 결과 대상) 대상이 아니다. 게이트 목록에는 새 단위 테스트 클래스만 넣는다.
 - self-test 열거: `SelfTestMode`에 `RESOURCE`(`selfTest: resource`)를 추가한다. `ServiceInjectorSelfTest`는 `service` 모드만, 새 `ResourceInjectorSelfTest`는 `resource` 모드만 열거한다. CPU·메모리 종류를 의존성 스펙과 "비-2xx 증상" 단언으로 검사하는 일을 막기 위해서다. 무동작·PID 1 종료(`docker kill`)·실패 가짜 주입기는 테스트 전용 설정 `src/test/resources/resource-selftest.yaml`에 두고, 테스트가 그 파일을 직접 로드한다. 새 Docker self-test 2개(`ResourceInjectorSelfTest`, `ResourceLimitRestoreSelfTest`)는 `ServiceSelfTest` 태그라 `serviceSelfTest` 태스크와 `compare.yml` self-test 단계에서 돈다. 설정에 `selfTest: resource` 주입기가 없으면 skip한다.
 - `ReportVerifier`: (1) 지원 집합을 셀의 도메인 대상으로 계산한다(SERVICE 셀은 `supported(SERVICE)`, 지금은 `supported(DB)` 하나). (2) 판정 증거 검사(`HTTP_EVIDENCE`)에 S8·R1·R2를 추가하고, 사망 증거 형식 `컨테이너 사망(<단계>)`을 허용한다. (3) 사망 행(`died: true`)도 verifyClean INACTIVE와 행 수 검사를 그대로 받는다는 회귀 테스트를 둔다.
-- `ComparisonRenderer`는 셀에서 도메인을 읽어 섹션을 만든다(하드코딩 없음, 코드로 확인). SERVICE 섹션은 별도 작업 없이 생긴다. 표 1 "설정" 열만 추가한다(§5.7).
+- `ComparisonRenderer` 표 2는 셀의 도메인을 열로 표시한다(도메인 목록 하드코딩 없음, 코드로 확인). SERVICE 셀(R1·R2)은 별도 작업 없이 행으로 나온다. 렌더러 변경은 표 1 "설정" 열뿐이다(§5.7).
 - `ReportVerifier` 비교 검사 ①~⑤는 새 시나리오에도 같이 적용된다.
 - 문서 갱신: `docs/tool-comparison/{matrix(생성), usage-notes, selection-guide, decisions, README}.md`. 결정은 D-31부터 번호를 이어 쓴다.
 
