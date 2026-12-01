@@ -29,6 +29,19 @@ public final class StackVars {
         return v;
     }
 
+    /** SERVICE 대상 변수: 의존성 변수(dep.*) 없이 서비스·실행·스택 변수만(REQ-108). */
+    public static Map<String, String> computeService(String serviceContainerId, Integer servicePort, String runId,
+                                                     String stackId) {
+        Map<String, String> v = new HashMap<>();
+        if (serviceContainerId != null) {
+            v.put("service.container", serviceContainerId);
+            v.put("service.port", String.valueOf(servicePort));
+        }
+        v.put("run.id", runId);
+        v.put("stack.id", stackId);
+        return v;
+    }
+
     /** 실행 ID 끝 4자 + JVM 내 순번 3자리 + 무작위 4 hex. 같은 실행 안에서 스택마다 다르다. */
     public static String newStackId(String runId) {
         String tail = runId.length() >= 4 ? runId.substring(runId.length() - 4) : runId;

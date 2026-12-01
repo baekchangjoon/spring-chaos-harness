@@ -60,6 +60,8 @@ injectors:
         timeoutSeconds: 30
       TIMEOUT: unsupported
       BANDWIDTH: unsupported
+      CPU_SATURATE: unsupported
+      MEM_PRESSURE: unsupported
       CALL_ERROR: unsupported
   pumba:
     type: command
@@ -89,6 +91,8 @@ injectors:
       RESET: unsupported
       TIMEOUT: unsupported
       BANDWIDTH: unsupported
+      CPU_SATURATE: unsupported
+      MEM_PRESSURE: unsupported
       CALL_ERROR: unsupported
   chaosblade-net:
     type: command
@@ -120,6 +124,8 @@ injectors:
       RESET: unsupported
       TIMEOUT: unsupported
       BANDWIDTH: unsupported
+      CPU_SATURATE: unsupported
+      MEM_PRESSURE: unsupported
       CALL_ERROR: unsupported
 
 runs:

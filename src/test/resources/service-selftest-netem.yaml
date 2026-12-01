@@ -34,6 +34,8 @@ injectors:
       RESET: unsupported
       TIMEOUT: unsupported
       BANDWIDTH: unsupported
+      CPU_SATURATE: unsupported
+      MEM_PRESSURE: unsupported
       CALL_ERROR: unsupported
 runs:
   - { targets: [petclinic], injectors: [netem], domains: [DB], scenarios: [S2], wiring: { DB: direct } }

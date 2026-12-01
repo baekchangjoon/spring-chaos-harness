@@ -32,9 +32,17 @@ public class ToxiproxyInjector implements FaultInjector {
         return InjectionPoint.NETWORK_PROXY;
     }
 
+    /**
+     * 명시 지원 집합(3단계 설계 5.1). 새 FaultKind 를 자동으로 지원한다고 광고하지 않게 열거한다 —
+     * CALL_ERROR(앱 내부)·CPU_SATURATE·MEM_PRESSURE(서비스 자원)는 프록시로 만들 수 없다.
+     */
+    public static final Set<FaultKind> SUPPORTED = java.util.Collections.unmodifiableSet(EnumSet.of(
+            FaultKind.DOWN_REFUSE, FaultKind.DOWN_BLACKHOLE, FaultKind.LATENCY, FaultKind.RESET, FaultKind.TIMEOUT,
+            FaultKind.BANDWIDTH));
+
     @Override
     public Set<FaultKind> supported(Dependency dep) {
-        return EnumSet.complementOf(EnumSet.of(FaultKind.CALL_ERROR));
+        return EnumSet.copyOf(SUPPORTED);
     }
 
     @Override
@@ -69,7 +77,7 @@ public class ToxiproxyInjector implements FaultInjector {
                 case LATENCY -> p.toxics().latency(toxicName, ToxicDirection.DOWNSTREAM, spec.param("ms"));
                 case RESET -> p.toxics().resetPeer(toxicName, ToxicDirection.DOWNSTREAM, 0);
                 case BANDWIDTH -> p.toxics().bandwidth(toxicName, ToxicDirection.DOWNSTREAM, spec.param("kbps"));
-                case CALL_ERROR -> throw new IllegalStateException("unreachable: CALL_ERROR 미지원");
+                default -> throw new UnsupportedFaultException(name, spec.kind(), spec.dependency());
             }
         });
         return new FaultHandle() {

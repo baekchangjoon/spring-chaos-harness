@@ -51,6 +51,8 @@ class SelfTestEnumerationTest {
                       RESET: unsupported
                       TIMEOUT: unsupported
                       BANDWIDTH: unsupported
+                      CPU_SATURATE: unsupported
+                      MEM_PRESSURE: unsupported
                       CALL_ERROR: unsupported
                 runs:
                   - { targets: [petclinic], injectors: [toxiproxy, svc], domains: [DB] }

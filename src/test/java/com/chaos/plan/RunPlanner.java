@@ -121,6 +121,9 @@ public final class RunPlanner {
         }
         List<RunUnit> units = plan(cfg);
         for (Domain d : Domain.values()) {
+            if (d == Domain.SERVICE) {
+                continue; // 명시 전용 도메인 — "대상 0건" 보고에서 뺀다(REQ-115)
+            }
             if (units.stream().noneMatch(u -> u.domain() == d)) {
                 out.add(d + " 대상 0건");
             }

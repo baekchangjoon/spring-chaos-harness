@@ -22,6 +22,6 @@ public record InjectorInfo(String name, String tool, String version, InjectionPo
         }
         String img = cfg.stack().toxiproxyImage();
         return new InjectorInfo(name, "Toxiproxy", img.substring(img.lastIndexOf(':') + 1), InjectionPoint.NETWORK_PROXY,
-                "TCP 스트림(프록시)", VerifyMode.INDEPENDENT, EnumSet.complementOf(EnumSet.of(FaultKind.CALL_ERROR)));
+                "TCP 스트림(프록시)", VerifyMode.INDEPENDENT, EnumSet.copyOf(com.chaos.injector.ToxiproxyInjector.SUPPORTED));
     }
 }

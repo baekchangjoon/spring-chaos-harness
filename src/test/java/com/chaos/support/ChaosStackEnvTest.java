@@ -23,4 +23,15 @@ class ChaosStackEnvTest {
                 Map.of("SPRING_PROFILES_ACTIVE", "${chaos.target.profile},chaos-monkey"));
         assertThat(env).containsEntry("SPRING_PROFILES_ACTIVE", "mysql,chaos-monkey").containsEntry("A", "1");
     }
+
+    @Test
+    @DisplayName("REQ-108: SERVICE 대상 변수는 dep.* 없이 service.container·service.port·run.id·stack.id 만 준다")
+    void serviceVarsHaveNoDep() {
+        Map<String, String> v = ChaosStack.varsFor(Dependency.SERVICE, null, 0, "svc-id", 8080, "run1", "stk1");
+        assertThat(v).containsEntry("service.container", "svc-id").containsEntry("service.port", "8080")
+                .containsEntry("run.id", "run1").containsEntry("stack.id", "stk1");
+        assertThat(v.keySet()).noneMatch(k -> k.startsWith("dep."));
+        Map<String, String> db = ChaosStack.varsFor(Dependency.DB, "db-id", 3306, "svc-id", 8080, "run1", "stk1");
+        assertThat(db).containsEntry("dep.container", "db-id").containsEntry("dep.host", "db");
+    }
 }
