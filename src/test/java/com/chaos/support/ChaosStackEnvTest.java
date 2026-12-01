@@ -34,4 +34,13 @@ class ChaosStackEnvTest {
         Map<String, String> db = ChaosStack.varsFor(Dependency.DB, "db-id", 3306, "svc-id", 8080, "run1", "stk1");
         assertThat(db).containsEntry("dep.container", "db-id").containsEntry("dep.host", "db");
     }
+
+    @Test
+    @DisplayName("REQ-110: ${chaos.db.kind} 는 스택 범위 변수로 대상 DbKind 를 mysql|postgres 로 준다(SERVICE·DB 대상 모두)")
+    void dbKindVar() {
+        assertThat(ChaosStack.varsFor(Dependency.SERVICE, null, 0, "svc", 8080, "r", "s", DbKind.MYSQL))
+                .containsEntry("db.kind", "mysql");
+        assertThat(ChaosStack.varsFor(Dependency.DB, "db-id", 5432, "svc", 8080, "r", "s", DbKind.POSTGRES))
+                .containsEntry("db.kind", "postgres");
+    }
 }

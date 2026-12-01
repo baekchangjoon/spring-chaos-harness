@@ -99,10 +99,18 @@ public class CommandInjector implements FaultInjector {
         spec.serviceEnvAll(svc.env());
     }
 
+    /** 서비스 자원 장애 종류. SERVICE 대상에서만 지원하고, 나머지 종류는 의존성 대상에서만 지원한다(REQ-107). */
+    static final Set<FaultKind> RESOURCE_KINDS = EnumSet.of(FaultKind.CPU_SATURATE, FaultKind.MEM_PRESSURE);
+
     @Override
     public Set<FaultKind> supported(Dependency dep) {
         Set<FaultKind> s = EnumSet.noneOf(FaultKind.class);
-        cfg.faults().forEach((k, v) -> v.ifPresent(x -> s.add(k)));
+        boolean service = dep == Dependency.SERVICE;
+        cfg.faults().forEach((k, v) -> v.ifPresent(x -> {
+            if (RESOURCE_KINDS.contains(k) == service) {
+                s.add(k);
+            }
+        }));
         return s;
     }
 
@@ -266,9 +274,11 @@ public class CommandInjector implements FaultInjector {
             return Verification.INACTIVE;
         }
         FaultCommandConfig fc = cfg.faults().get(spec.kind()).orElseThrow();
-        if (fc.verifyCleanExpect() != null && fc.verify() != null) {
-            // 원복 확인은 "깨끗함"을 문자 그대로 요구한다 — mismatch(다른 장애 잔존)도 깨끗하지 않다(REQ-086)
-            Result r = run(Substitution.chaosVars(fc.verify(), vars(spec)), fc.timeoutSeconds());
+        List<String> cleanArgv = fc.verifyCleanCommand() != null ? fc.verifyCleanCommand() : fc.verify();
+        if (fc.verifyCleanExpect() != null && cleanArgv != null) {
+            // 원복 확인은 "깨끗함"을 문자 그대로 요구한다 — mismatch(다른 장애 잔존)도 깨끗하지 않다(REQ-086).
+            // verifyCleanCommand 가 있으면 그 argv 를 쓴다(자원 장애는 확인 모드가 달라야 한다, REQ-126)
+            Result r = run(Substitution.chaosVars(cleanArgv, vars(spec)), fc.timeoutSeconds());
             boolean clean = r.exit == 0 && r.stdout.trim().equals(fc.verifyCleanExpect().trim());
             return clean ? Verification.INACTIVE : Verification.ACTIVE;
         }

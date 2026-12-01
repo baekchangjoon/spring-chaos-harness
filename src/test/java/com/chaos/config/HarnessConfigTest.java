@@ -523,4 +523,121 @@ class HarnessConfigTest {
         assertThat(c.toolVersion()).isEqualTo("29");
         assertThat(((CommandInjectorConfig) load(withInjector(DOCKER_PAUSE)).injectors().get("docker-pause")).tool()).isNull();
     }
+
+    /** SERVICE 대상 자원 주입기 픽스처(selfTest: resource). __EXTRA__ 자리에 훅 등을 넣는다. */
+    static final String RES_CMD = """
+              res:
+                type: command
+                injectionPoint: CONTAINER_RUNTIME
+                unit: "프로세스"
+                verifyMode: independent
+                selfTest: resource
+            __EXTRA__
+                faults:
+                  CPU_SATURATE:
+                    inject: [scripts/injectors/x.sh, inject, "${chaos.service.container}", cpu, "${chaos.fault.workers}"]
+                    recover: [scripts/injectors/x.sh, recover, "${chaos.service.container}"]
+                    verify: [scripts/injectors/observe-load.sh, cpu, "${chaos.service.container}", expect-active, "80"]
+                    verifyExpect: active
+                    verifyCleanCommand: [scripts/injectors/observe-load.sh, cpu, "${chaos.service.container}", expect-clean, "80"]
+                    verifyCleanExpect: clean
+                    timeoutSeconds: 60
+                  MEM_PRESSURE:
+                    inject: [x, "${chaos.fault.bytes}", "${chaos.fault.pct}", "${chaos.db.kind}"]
+                    recover: [x]
+                    verify: [x, "${chaos.fault.activeMb}"]
+                    verifyExpect: active
+                    verifyCleanCommand: [x, "${chaos.fault.cleanMb}"]
+                    verifyCleanExpect: clean
+                    timeoutSeconds: 60
+                  DOWN_REFUSE: unsupported
+                  DOWN_BLACKHOLE: unsupported
+                  LATENCY: unsupported
+                  RESET: unsupported
+                  TIMEOUT: unsupported
+                  BANDWIDTH: unsupported
+                  CALL_ERROR: unsupported
+            """;
+
+    private String res(String extra) {
+        return withInjector(RES_CMD.replace("__EXTRA__\n", extra));
+    }
+
+    @Test
+    @DisplayName("REQ-110: 장애 argv 의 ${chaos.fault.workers|bytes|pct|activeMb|cleanMb}·${chaos.db.kind} 는 로드되고 params·DbKind 로 치환된다")
+    void resourceFaultVarsSubstituted() throws IOException {
+        HarnessConfig cfg = load(res(""));
+        var c = (CommandInjectorConfig) cfg.injectors().get("res");
+        FaultCommandConfig mem = c.faults().get(FaultKind.MEM_PRESSURE).orElseThrow();
+        Map<String, String> vars = Map.of("fault.bytes", "335544320", "fault.pct", "85", "fault.activeMb", "683",
+                "fault.cleanMb", "587", "db.kind", "mysql");
+        assertThat(Substitution.chaosVars(mem.inject(), vars)).containsExactly("x", "335544320", "85", "mysql");
+        assertThat(Substitution.chaosVars(mem.verifyCleanCommand(), vars)).containsExactly("x", "587");
+        assertThat(c.faults().get(FaultKind.CPU_SATURATE).orElseThrow().inject()).contains("${chaos.fault.workers}");
+    }
+
+    @Test
+    @DisplayName("REQ-110: stack 범위 훅 argv 의 ${chaos.fault.bytes} 는 ConfigException, ${chaos.db.kind} 는 허용된다")
+    void resourceVarScopeInHooks() throws IOException {
+        assertThat(fail(res("    prepare: { scope: stack, argv: [x, \"${chaos.fault.bytes}\"] }\n")).yamlPath())
+                .isEqualTo("injectors.res.prepare.argv[1]");
+        HarnessConfig ok = load(res("    prepare: { scope: stack, argv: [x, \"${chaos.db.kind}\", \"${chaos.service.container}\"] }\n"));
+        assertThat(((CommandInjectorConfig) ok.injectors().get("res")).prepare().argv()).contains("${chaos.db.kind}");
+    }
+
+    @Test
+    @DisplayName("REQ-112: 자원 장애 종류(CPU_SATURATE·MEM_PRESSURE)를 선언하지 않은 command 주입기는 ConfigException")
+    void resourceKindsMustBeDeclared() throws IOException {
+        assertThat(fail(withInjector(DOCKER_PAUSE.replace("      CPU_SATURATE: unsupported\n", ""))).yamlPath())
+                .isEqualTo("injectors.docker-pause.faults.CPU_SATURATE");
+        assertThat(fail(withInjector(DOCKER_PAUSE.replace("      MEM_PRESSURE: unsupported\n", ""))).yamlPath())
+                .isEqualTo("injectors.docker-pause.faults.MEM_PRESSURE");
+    }
+
+    @Test
+    @DisplayName("REQ-112: verifyCleanCommand argv 도 infra 주입기 서비스 변수 검사 대상이다")
+    void verifyCleanCommandInfraServiceVarRejected() throws IOException {
+        String infra = DOCKER_PAUSE.replace("        verifyExpect: \"true\"\n",
+                "        verifyExpect: \"true\"\n        verifyCleanCommand: [x, \"${chaos.service.container}\"]\n"
+                        + "        verifyCleanExpect: \"false\"\n");
+        assertThat(infra).contains("verifyCleanCommand");
+        assertThat(fail(withInjector(infra)).yamlPath())
+                .isEqualTo("injectors.docker-pause.faults.DOWN_BLACKHOLE.verifyCleanCommand[1]");
+    }
+
+    @Test
+    @DisplayName("REQ-113: runs 의 wiring 에 SERVICE 키가 있으면 ConfigException")
+    void serviceWiringRejected() throws IOException {
+        String yaml = res("").replace("injectors: [toxiproxy], domains: [DB] }",
+                "injectors: [res], domains: [SERVICE], wiring: { SERVICE: direct } }");
+        assertThat(fail(yaml).yamlPath()).isEqualTo("runs[0].wiring.SERVICE");
+    }
+
+    @Test
+    @DisplayName("REQ-126: verifyCleanCommand 는 argv 로 읽히고, verifyCleanExpect 없이 쓰면 ConfigException")
+    void verifyCleanCommandNeedsExpect() throws IOException {
+        var c = (CommandInjectorConfig) load(res("")).injectors().get("res");
+        assertThat(c.faults().get(FaultKind.CPU_SATURATE).orElseThrow().verifyCleanCommand())
+                .containsExactly("scripts/injectors/observe-load.sh", "cpu", "${chaos.service.container}", "expect-clean", "80");
+        String noExpect = res("").replaceFirst("        verifyCleanExpect: clean\n", "");
+        assertThat(fail(noExpect).yamlPath()).isEqualTo("injectors.res.faults.CPU_SATURATE.verifyCleanExpect");
+        assertThat(((CommandInjectorConfig) load(withInjector(DOCKER_PAUSE)).injectors().get("docker-pause"))
+                .faults().get(FaultKind.DOWN_BLACKHOLE).orElseThrow().verifyCleanCommand()).isNull();
+    }
+
+    @Test
+    @DisplayName("REQ-134: selfTest: resource 는 RESOURCE 모드로 읽히고 서비스 변수를 쓸 수 있다")
+    void resourceSelfTestMode() throws IOException {
+        assertThat(((CommandInjectorConfig) load(res("")).injectors().get("res")).selfTest())
+                .isEqualTo(SelfTestMode.RESOURCE);
+    }
+
+    @Test
+    @DisplayName("REQ-132: SERVICE 주입기 설정은 verifyMode independent, 장애 종류별 timeoutSeconds 60 으로 읽힌다")
+    void resourceInjectorTimeoutAndMode() throws IOException {
+        var c = (CommandInjectorConfig) load(res("")).injectors().get("res");
+        assertThat(c.verifyMode()).isEqualTo(com.chaos.injector.VerifyMode.INDEPENDENT);
+        assertThat(c.faults().get(FaultKind.CPU_SATURATE).orElseThrow().timeoutSeconds()).isEqualTo(60);
+        assertThat(c.faults().get(FaultKind.MEM_PRESSURE).orElseThrow().timeoutSeconds()).isEqualTo(60);
+    }
 }

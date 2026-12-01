@@ -401,4 +401,61 @@ class CommandInjectorTest {
         org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(5))
                 .until(() -> !ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false));
     }
+
+    private CommandInjector resource(FaultCommandConfig cpu) {
+        Map<FaultKind, Optional<FaultCommandConfig>> faults = new EnumMap<>(FaultKind.class);
+        for (FaultKind k : FaultKind.values()) {
+            faults.put(k, Optional.empty());
+        }
+        faults.put(FaultKind.CPU_SATURATE, Optional.of(cpu));
+        faults.put(FaultKind.DOWN_REFUSE, Optional.of(new FaultCommandConfig(List.of("true"), List.of("true"), null, null, 5)));
+        CommandInjectorConfig c = new CommandInjectorConfig(Map.copyOf(faults), InjectionPoint.CONTAINER_RUNTIME, "프로세스",
+                VerifyMode.INDEPENDENT, SelfTestMode.RESOURCE, null, 5, null, null, null);
+        return new CommandInjector("res", c, tmp.resolve("out"), tmp, null);
+    }
+
+    @Test
+    @DisplayName("REQ-107: 자원 종류는 SERVICE 대상에서만, 나머지 종류는 의존성 대상에서만 지원한다")
+    void supportedPerTarget() {
+        CommandInjector inj = resource(new FaultCommandConfig(List.of("true"), List.of("true"), null, null, 5));
+        assertThat(inj.supported(Dependency.SERVICE)).containsExactly(FaultKind.CPU_SATURATE);
+        assertThat(inj.supported(Dependency.DB)).containsExactly(FaultKind.DOWN_REFUSE);
+    }
+
+    @Test
+    @DisplayName("REQ-110: 장애 argv 의 ${chaos.fault.workers} 는 FaultSpec params 로 치환된다")
+    void resourceParamsSubstituted() throws Exception {
+        Path out = tmp.resolve("argv");
+        CommandInjector inj = resource(new FaultCommandConfig(
+                List.of("sh", "-c", "echo \"$0\" > " + out, "${chaos.fault.workers}"), List.of("true"), null, null, 5));
+        inj.onStackStarted(ctx(Set.of(Dependency.DB)));
+        inj.inject(FaultSpec.cpuSaturate(4)).close();
+        assertThat(Files.readString(out).strip()).isEqualTo("4");
+    }
+
+    @Test
+    @DisplayName("REQ-126: verifyCleanCommand 가 있으면 그 argv 를 실행하고 stdout = verifyCleanExpect 일 때만 INACTIVE")
+    void verifyCleanCommandUsed() throws Exception {
+        Path state = tmp.resolve("clean-state");
+        Files.writeString(state, "active");
+        FaultCommandConfig cpu = new FaultCommandConfig(List.of("true"), List.of("true"),
+                List.of("echo", "active"), "active", 5, "clean", List.of("cat", state.toString()));
+        CommandInjector inj = resource(cpu);
+        inj.onStackStarted(ctx(Set.of(Dependency.DB)));
+        FaultHandle h = inj.inject(FaultSpec.cpuSaturate(4));
+        assertThat(h.verifyActive()).isEqualTo(Verification.ACTIVE);
+        h.close();
+        assertThat(inj.verifyClean(Dependency.SERVICE)).as("verify(echo active) 가 아니라 verifyCleanCommand 를 쓴다")
+                .isEqualTo(Verification.ACTIVE);
+        Files.writeString(state, "clean");
+        assertThat(inj.verifyClean(Dependency.SERVICE)).isEqualTo(Verification.INACTIVE);
+        Files.writeString(state, "mismatch");
+        assertThat(inj.verifyClean(Dependency.SERVICE)).isEqualTo(Verification.ACTIVE);
+        FaultCommandConfig failing = new FaultCommandConfig(List.of("true"), List.of("true"), List.of("echo", "active"),
+                "active", 5, "clean", List.of("sh", "-c", "echo clean; exit 3"));
+        CommandInjector bad = resource(failing);
+        bad.onStackStarted(ctx(Set.of(Dependency.DB)));
+        bad.inject(FaultSpec.cpuSaturate(4)).close();
+        assertThat(bad.verifyClean(Dependency.SERVICE)).as("non-zero 는 ACTIVE").isEqualTo(Verification.ACTIVE);
+    }
 }
