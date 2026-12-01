@@ -397,7 +397,7 @@
 | REQ-080 | flaky·boundary | `AttemptAggregationTest#flaky`, `#boundaryThresholds` | unit | 🟢 green |
 | REQ-081 | 저널 키·불변식 | `ScenarioRunnerTest#repeatWritesOneRowPerAttempt`, `ReportVerifierTest#journalMatchesFullCellKeyAndAttempts`, `JournalTest#summaryCountsReportRowsOnly` | unit | 🟢 green |
 | REQ-082 | 변형 빌드·라벨 | `ImageBuilderTest#variantBuildRelabels`, 로컬 `docker inspect` 증거 — 로컬 `buildImages` 후 `docker inspect`: `chaos-petclinic-cm4sb/cbjvm:local` 에 `chaos.base.id`·revision 라벨(ledger Task 9) | unit+integration | 🟢 green |
-| REQ-083 | 변형 stale·검사 지점 | `ImageFreshnessTest#variantStaleWhenBaseChanged`, `StrictImageGateTest#strictPropagatedAndEnforcedBeforeStart` | integration+unit | 🟢 green |
+| REQ-083 | 변형 stale·검사 지점 | `ImageFreshnessTest#variantStaleWhenBaseChanged`, `#variantStaleWhenVariantDockerfileChanged`, `StrictImageGateTest#strictPropagatedAndEnforcedBeforeStart` | integration+unit | 🟢 green |
 | REQ-084 | tools.lock 정합 | `ToolsLockTest#allPinsMatchLock` | unit | 🟢 green |
 | REQ-085 | fetchTools | `verify-build-contracts.sh`(fetch-tools 오프라인 단계), 비교 job 로그 — 로컬 실제 다운로드(arm64) + 계약 오프라인 단계 PASS | integration+E2E | 🟢 green |
 | REQ-086 | 서비스 self-test 계약 | `ServiceInjectorSelfTest`, `verify-build-contracts.sh`(태그 제외 단계) — `serviceSelfTest`(비교 설정, strict) 5종 PASSED | integration | 🟢 green |

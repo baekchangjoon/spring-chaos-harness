@@ -292,7 +292,7 @@ public record FaultSpec(FaultKind kind, Dependency dependency, Map<String, Long>
 - 노후 판정 로직은 지원 클래스 `ImageFreshness` 하나에 둔다. `ServicePreconditionTest`가 대상마다 호출한다.
   - 다음 중 하나면 노후다: 라벨이 없음, SHA ≠ 현재 HEAD(`source.ref`가 있으면 그 ref), `chaos.dirty=true`, 현재 작업트리가 dirty, Dockerfile 해시 불일치.
   - 기본은 경고(콘솔·테스트 리포트)이고, `-Pchaos.strictImages=true`이면 실패한다. CI 기본값은 true다.
-  - `source.dir`이 없으면 "점검 생략" 로그를 남긴다.
+  - `source.dir`을 지정하지 않았으면 "점검 생략" 로그를 남긴다. 지정했는데 디렉터리가 없으면 생략이 아니라 노후(사유 "소스 디렉터리 없음")로 본다.
 - 전용 단위·통합 테스트 `ImageFreshnessTest`는 라벨을 조작한 임시 이미지를 만든다. 이 이미지에는 `test-run` 라벨을 붙이고 `@AfterAll`에서 `rmi`로 지운다. 이미지 잔존 0도 확인한다.
 
 ### 5.8 (삭제, 개정 2)

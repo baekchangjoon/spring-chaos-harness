@@ -302,6 +302,7 @@
   - Given 임시 git 저장소 픽스처와 라벨을 조작한 테스트 이미지로 각 사유를 만든 경우, When `ImageFreshness` 점검, Then 해당 사유가 보고된다.
   - Given 노후 이미지, When strict 없이 점검, Then 경고만 남는다. Given `-Pchaos.strictImages=true`(테스트 JVM 시스템 속성으로 전달), Then 점검이 실패를 돌려준다.
   - Given `source.dir` 미지정, Then "점검 생략" 로그가 남는다.
+  - Given `source.dir`을 설정했는데 그 디렉터리가 없음, Then 생략이 아니라 사유 "소스 디렉터리 없음"으로 노후이다(strict 면 실패, 아니면 경고).
   - And 테스트 이미지는 끝난 뒤 남지 않는다.
 - 검증 레벨: integration(`ImageFreshnessTest`)
 
@@ -499,7 +500,7 @@
 | REQ-043 | 최신 이미지 재실행 | 실행 결과물(`docs/resilience-gap-report.md` runId·변화 절) | E2E | 🟢 green |
 | REQ-044 | buildImages 단일 근거·부분 실패 | `scripts/verify-build-contracts.sh`(build-images 단계) | E2E | 🟢 green |
 | REQ-045 | 이미지 라벨 | `ImageFreshnessTest#builtImageHasLabels` | E2E | 🟢 green |
-| REQ-046 | 노후 감지·strict | `ImageFreshnessTest#staleWhenNoLabels`, `ImageFreshnessTest#staleWhenNewCommit`, `ImageFreshnessTest#staleWhenRefMismatch`, `ImageFreshnessTest#staleWhenBuiltDirty`, `ImageFreshnessTest#staleWhenWorktreeDirty`, `ImageFreshnessTest#staleWhenHarnessDockerfileChanged`, `ImageFreshnessTest#strictFailsWarnOtherwise`, `ImageFreshnessTest#skipsWhenNoSourceDir` | integration | 🟢 green |
+| REQ-046 | 노후 감지·strict | `ImageFreshnessTest#staleWhenNoLabels`, `ImageFreshnessTest#staleWhenNewCommit`, `ImageFreshnessTest#staleWhenRefMismatch`, `ImageFreshnessTest#staleWhenBuiltDirty`, `ImageFreshnessTest#staleWhenWorktreeDirty`, `ImageFreshnessTest#staleWhenHarnessDockerfileChanged`, `ImageFreshnessTest#strictFailsWarnOtherwise`, `ImageFreshnessTest#skipsWhenNoSourceDir`, `ImageFreshnessTest#missingSourceDirIsStaleNotSkipped`, `ImageFreshnessTest#detachedRefLabel` | integration | 🟢 green |
 | REQ-047 | 공개 설정 게이트 green | 게이트 실행(공개 설정) | E2E | 🟢 green |
 | REQ-048 | 게이트 실행 커버리지 | `scripts/verify-build-contracts.sh`(gate-coverage 단계) | E2E | 🟢 green |
 | REQ-049 | 컨테이너·이미지 잔존 0 | `LeakGateTest#noResidualContainers`(확장), CI 누수 단계 | E2E | 🟢 green |
