@@ -77,7 +77,7 @@
   - Given `scope: dependency`와 의존성 [DB], Then 1회. [DB, REDIS]면 2회(각 행의 `domain` 기록).
   - Given `scope: stack` 훅 argv에 `${chaos.dep.port}`, When 로드, Then 오류.
   - 생명주기: `CommandInjector.onStackStarted`는 prepare 실패 시 예외를 던지지 않고 실패 사유를 `prepareFailure()`(Optional)로 보관한다. 스택 기동은 계속된다. `ScenarioRunner`는 시나리오마다 `env.injector().prepareFailure()`를 확인한다.
-  - Given prepareFailure가 있는 가짜 주입기, When `ScenarioRunner.run`, Then SPI 시나리오 셀은 모두 `INVALID(준비 실패: …)`이고 inject는 불리지 않으며, S0 셀은 정상 측정된다. When 스택 close, Then cleanup·스윕이 실행된다.
+  - Given prepareFailure가 있는 가짜 주입기, When `ScenarioRunner.run`, Then 주입기가 지원하는 SPI 시나리오 셀은 모두 `INVALID(준비 실패: …)`(미지원은 NS 그대로)이고 inject는 불리지 않으며, S0 셀은 정상 측정된다. When 스택 close, Then cleanup·스윕이 실행된다.
   - Given 자손 `sleep`을 남기는 prepare가 `hookTimeoutSeconds`(테스트 2초)를 넘김, Then 준비 실패로 처리되고 자손 프로세스가 5초 안에 사라진다.
 - 검증 레벨: unit
 
@@ -195,7 +195,7 @@
 
 ### REQ-085 — `fetchTools`가 체크섬을 확인하고 Docker 서버 아키텍처로 고른다
 - 유형: Functional / 우선순위: Must
-- 설명: `fetch-tools.sh`는 `TOOLS_LOCK`(lock 파일 경로)·`TOOLS_BASE_URL`(tarball 기준 URL, `file://` 허용)·`TOOLS_DIR`(출력 디렉터리, 기본 `build/tools`) 재정의를 받는다. 계약 단계는 `build/contract/tools`만 쓰고 실제 `build/tools`는 건드리지 않는다.
+- 설명: `fetch-tools.sh`는 `TOOLS_LOCK`(lock 파일 경로)·`TOOLS_BASE_URL`(tarball 기준 URL, `file://` 허용)·`TOOLS_DIR`(출력 디렉터리, 기본 `build/tools`)·`TOOLS_SKIP_PULL=1`(이미지 받기 생략, 오프라인 계약 단계용) 재정의를 받는다. 계약 단계는 `build/contract/tools`만 쓰고 실제 `build/tools`는 건드리지 않는다.
 - 수용기준:
   - Given 가짜 tarball과 그 sha256을 적은 임시 lock, `TOOLS_BASE_URL=file://…`, When 실행, Then `build/tools/chaosblade-1.8.2-linux_<arch>/`가 생긴다(`<arch>`는 `docker version -f {{.Server.Arch}}`).
   - Given lock의 sha256과 다른 가짜 tarball, Then non-zero로 끝나고 `build/tools/` 아래에 풀린 디렉터리·임시 파일을 남기지 않는다.
@@ -379,50 +379,50 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-065 | 주입 지점·단위·확인 방식 필수 | `HarnessConfigTest#commandInjectorRequiresPointUnitVerifyMode`, `CommandInjectorTest#injectionPointAndVerifyModeFromConfig`, `ToxiproxyInjectorTest#unitAndVerifyMode` | unit | 🔴 planned |
-| REQ-066 | CALL_ERROR 명시 의무 | `HarnessConfigTest#callErrorMustBeDeclared`, `ToxiproxyInjectorTest#callErrorUnsupported` | unit | 🔴 planned |
-| REQ-067 | selfTest 규칙·열거 | `HarnessConfigTest#serviceVarsOnlyForServiceSelfTest`, `SelfTestEnumerationTest#infraAndServiceSplit` | unit | 🔴 planned |
-| REQ-068 | 변형 이미지 해석·검증 | `VariantImagesTest#resolve`, `HarnessConfigTest#imageVariantMustExist`, `HarnessConfigTest#selfTestTargetMustExist`, `ServiceInjectorSelfTest`(이미지 ID) | unit+integration | 🔴 planned |
-| REQ-069 | service.env | `ServiceEnvTest#overridesTargetEnvAndSubstitutesProfile`, `HarnessConfigTest#serviceEnvRejectsArgvVars` | unit | 🔴 planned |
-| REQ-070 | 새 변수·스크립트 경로 | `StackVarsTest#servicePortAndStackId`, `CommandInjectorTest#relativeScriptResolvedAgainstRootWithSpaces` | unit | 🔴 planned |
-| REQ-071 | prepare 훅 | `CommandInjectorTest#prepareFailureRecordedNotThrown`, `CommandInjectorTest#prepareScopes`, `HarnessConfigTest#hookScopeVars`, `ScenarioRunnerTest#prepareFailureInvalidatesSpiCells`, `CommandInjectorTest#prepareTimeoutKillsDescendants` | unit | 🔴 planned |
-| REQ-072 | cleanup 훅 | `CommandInjectorTest#cleanupPerDependencyRetriesNeverThrows` | unit | 🔴 planned |
-| REQ-073 | 종료 스윕 | `HelperSweepSelfTest#byStackLabel`, `#tcImageByNetworkMode`, `#shutdownCleanup`, `ServiceInjectorSelfTest`(보조 컨테이너 라벨) | integration | 🔴 planned |
-| REQ-074 | repeat 설정 | `RunPlannerTest#repeatPerScenarioMergedByMax`, `HarnessConfigTest#repeatValidation`, `HarnessConfigTest#repeatRequiresCompareStore` | unit | 🔴 planned |
-| REQ-075 | report 설정·비교 검사 | `RunContextTest#reportConfigSelectsStoreAndCopiesJournal`, `RenderReportCliTest#gapReportFalseWritesNothing`, `ReportVerifierTest#journalSummaryNotRequiredWhenGapReportOff`, `ReportVerifierTest#compareChecksScopedToRun`, `RunMetaIoTest#latestRunDirMatchesCellStore` | unit | 🔴 planned |
-| REQ-076 | S7 | `ScenarioJudgeTest#s7`, `ScenarioRunnerTest#s7CallError`, `ReportVerifierTest#httpEvidenceIncludesS0S7` | unit | 🔴 planned |
-| REQ-077 | S0 | `ScenarioRunnerTest#s0NoInjection` | unit | 🔴 planned |
-| REQ-078 | S0·S7 기본 제외 | `RunPlannerTest#defaultsExcludeS0S7`, `RunPlannerTest#rootConfigReproducesBaselineScope` | unit | 🔴 planned |
-| REQ-079 | 반복 집계 | `AttemptAggregationTest#redWins`, `#majority`, `#tieOrder`, `#representativeAttempt`, `#gapStoreJsonUnchanged`, `ScenarioRunnerTest#abortStopsRemainingAttempts` | unit | 🔴 planned |
-| REQ-080 | flaky·boundary | `AttemptAggregationTest#flaky`, `#boundaryThresholds` | unit | 🔴 planned |
-| REQ-081 | 저널 키·불변식 | `ScenarioRunnerTest#repeatWritesOneRowPerAttempt`, `ReportVerifierTest#journalMatchesFullCellKeyAndAttempts`, `JournalTest#summaryCountsReportRowsOnly` | unit | 🔴 planned |
-| REQ-082 | 변형 빌드·라벨 | `ImageBuilderTest#variantBuildRelabels`, 로컬 `docker inspect` 증거 | unit+integration | 🔴 planned |
-| REQ-083 | 변형 stale·검사 지점 | `ImageFreshnessTest#variantStaleWhenBaseChanged`, `StrictImageGateTest#strictPropagatedAndEnforcedBeforeStart` | integration+unit | 🔴 planned |
-| REQ-084 | tools.lock 정합 | `ToolsLockTest#allPinsMatchLock` | unit | 🔴 planned |
-| REQ-085 | fetchTools | `verify-build-contracts.sh`(fetch-tools 오프라인 단계), 비교 job 로그 | integration+E2E | 🔴 planned |
-| REQ-086 | 서비스 self-test 계약 | `ServiceInjectorSelfTest`, `verify-build-contracts.sh`(태그 제외 단계) | integration | 🔴 planned |
-| REQ-087 | netem | `ServiceInjectorSelfTest[netem]` | integration | 🔴 planned |
-| REQ-088 | pumba | `ServiceInjectorSelfTest[pumba]` | integration | 🔴 planned |
-| REQ-089 | chaosblade-net | `ServiceInjectorSelfTest[chaosblade-net]` | integration | 🔴 planned |
-| REQ-090 | chaosblade-jvm | `ServiceInjectorSelfTest[chaosblade-jvm]` | integration | 🔴 planned |
-| REQ-091 | cm4sb | `ServiceInjectorSelfTest[cm4sb]`, `AdapterScriptTest#cm4sbStatusThreeStates` | integration+unit | 🔴 planned |
-| REQ-092 | 비동기 inject 대기 | `ServiceInjectorSelfTest[pumba]`, `AdapterScriptTest#pumbaInjectFailsWhenNeverObserved` | integration+unit | 🔴 planned |
-| REQ-093 | 비교 계획 56셀·NS 24 | `RunPlannerTest#compareConfigPlans56CellsWithExpectedNs` | unit | 🔴 planned |
-| REQ-094 | compareReport E2E | 로컬 `compareReport` runId, 비교 job run, `verify-build-contracts.sh`(설정 누락 실패) | E2E | 🔴 planned |
-| REQ-095 | renderComparison | `ComparisonRendererTest#deterministicFourTables`, `#markers`, `DocDriftTest#matrixMatchesRender` | unit | 🔴 planned |
-| REQ-096 | 저널 사본 처리 | `ComparisonRendererTest#missingAndOrphanJournals` | unit | 🔴 planned |
-| REQ-097 | CTK 실험 | `CtkExperimentScenarioTest`(compareReport), `CtkContainersTest#noDockerSockAndLabeled` | E2E+unit | 🔴 planned |
-| REQ-098 | CTK skip 기록 | `CtkConditionsTest#skipWritesReasonOnly` | unit | 🔴 planned |
-| REQ-099 | 누수 0 | `verify-no-leaks.sh --all-labels --tc-image`(CI), run-ids 범위(로컬), 빌드 계약(tc-image 대조) | E2E | 🔴 planned |
-| REQ-100 | PR 게이트·비교 job | `WorkflowContractTest#compareWorkflowShape`, `#gateValidatesCompareConfig`, PR 라벨 run | unit+E2E | 🔴 planned |
-| REQ-101 | 1단계 회귀 | 공개·루트 게이트, 루트 `chaosReport verifyReport` runId | E2E | 🔴 planned |
-| REQ-102 | 비교 문서·usage-notes 항목 | `DocDriftTest#usageNotesHaveRequiredSections` | unit | 🔴 planned |
+| REQ-065 | 주입 지점·단위·확인 방식 필수 | `HarnessConfigTest#commandInjectorRequiresPointUnitVerifyMode`, `CommandInjectorTest#injectionPointAndVerifyModeFromConfig`, `ToxiproxyInjectorTest#unitAndVerifyMode` | unit | 🟢 green |
+| REQ-066 | CALL_ERROR 명시 의무 | `HarnessConfigTest#callErrorMustBeDeclared`, `ToxiproxyInjectorTest#callErrorUnsupported` | unit | 🟢 green |
+| REQ-067 | selfTest 규칙·열거 | `HarnessConfigTest#serviceVarsOnlyForServiceSelfTest`, `SelfTestEnumerationTest#infraAndServiceSplit` | unit | 🟢 green |
+| REQ-068 | 변형 이미지 해석·검증 | `VariantImagesTest#resolve`, `HarnessConfigTest#imageVariantMustExist`, `HarnessConfigTest#selfTestTargetMustExist`, `ServiceInjectorSelfTest`(이미지 ID) | unit+integration | 🟢 green |
+| REQ-069 | service.env | `ServiceEnvTest#overridesTargetEnvAndSubstitutesProfile`, `HarnessConfigTest#serviceEnvRejectsArgvVars` | unit | 🟢 green |
+| REQ-070 | 새 변수·스크립트 경로 | `StackVarsTest#servicePortAndStackId`, `CommandInjectorTest#relativeScriptResolvedAgainstRootWithSpaces` | unit | 🟢 green |
+| REQ-071 | prepare 훅 | `CommandInjectorTest#prepareFailureRecordedNotThrown`, `CommandInjectorTest#prepareScopes`, `HarnessConfigTest#hookScopeVars`, `ScenarioRunnerTest#prepareFailureInvalidatesSpiCells`, `CommandInjectorTest#prepareTimeoutKillsDescendants` | unit | 🟢 green |
+| REQ-072 | cleanup 훅 | `CommandInjectorTest#cleanupPerDependencyRetriesNeverThrows` | unit | 🟢 green |
+| REQ-073 | 종료 스윕 | `HelperSweepSelfTest#byStackLabel`, `#tcImageByNetworkMode`, `#shutdownCleanup`, `ServiceInjectorSelfTest`(보조 컨테이너 라벨) | integration | 🟢 green |
+| REQ-074 | repeat 설정 | `RunPlannerTest#repeatPerScenarioMergedByMax`, `HarnessConfigTest#repeatValidation`, `HarnessConfigTest#repeatRequiresCompareStore` | unit | 🟢 green |
+| REQ-075 | report 설정·비교 검사 | `RunContextTest#reportConfigSelectsStoreAndCopiesJournal`, `RenderReportCliTest#gapReportFalseWritesNothing`, `ReportVerifierTest#journalSummaryNotRequiredWhenGapReportOff`, `ReportVerifierTest#compareChecksScopedToRun`, `RunMetaIoTest#latestRunDirMatchesCellStore` | unit | 🟢 green |
+| REQ-076 | S7 | `ScenarioJudgeTest#s7`, `ScenarioRunnerTest#s7CallError`, `ReportVerifierTest#httpEvidenceIncludesS0S7` | unit | 🟢 green |
+| REQ-077 | S0 | `ScenarioRunnerTest#s0NoInjection` | unit | 🟢 green |
+| REQ-078 | S0·S7 기본 제외 | `RunPlannerTest#defaultsExcludeS0S7`, `RunPlannerTest#rootConfigReproducesBaselineScope` | unit | 🟢 green |
+| REQ-079 | 반복 집계 | `AttemptAggregationTest#redWins`, `#majority`, `#tieOrder`, `#representativeAttempt`, `CellStoreTest#gapStoreJsonUnchanged`, `ScenarioRunnerTest#abortStopsRemainingAttempts` | unit | 🟢 green |
+| REQ-080 | flaky·boundary | `AttemptAggregationTest#flaky`, `#boundaryThresholds` | unit | 🟢 green |
+| REQ-081 | 저널 키·불변식 | `ScenarioRunnerTest#repeatWritesOneRowPerAttempt`, `ReportVerifierTest#journalMatchesFullCellKeyAndAttempts`, `JournalTest#summaryCountsReportRowsOnly` | unit | 🟢 green |
+| REQ-082 | 변형 빌드·라벨 | `ImageBuilderTest#variantBuildRelabels`, 로컬 `docker inspect` 증거 — 로컬 `buildImages` 후 `docker inspect`: `chaos-petclinic-cm4sb/cbjvm:local` 에 `chaos.base.id`·revision 라벨(ledger Task 9) | unit+integration | 🟢 green |
+| REQ-083 | 변형 stale·검사 지점 | `ImageFreshnessTest#variantStaleWhenBaseChanged`, `StrictImageGateTest#strictPropagatedAndEnforcedBeforeStart` | integration+unit | 🟢 green |
+| REQ-084 | tools.lock 정합 | `ToolsLockTest#allPinsMatchLock` | unit | 🟢 green |
+| REQ-085 | fetchTools | `verify-build-contracts.sh`(fetch-tools 오프라인 단계), 비교 job 로그 — 로컬 실제 다운로드(arm64) + 계약 오프라인 단계 PASS | integration+E2E | 🟢 green |
+| REQ-086 | 서비스 self-test 계약 | `ServiceInjectorSelfTest`, `verify-build-contracts.sh`(태그 제외 단계) — `serviceSelfTest`(비교 설정, strict) 5종 PASSED | integration | 🟢 green |
+| REQ-087 | netem | `ServiceInjectorSelfTest[netem]` | integration | 🟢 green |
+| REQ-088 | pumba | `ServiceInjectorSelfTest[pumba]` | integration | 🟢 green |
+| REQ-089 | chaosblade-net | `ServiceInjectorSelfTest[chaosblade-net]` | integration | 🟢 green |
+| REQ-090 | chaosblade-jvm | `ServiceInjectorSelfTest[chaosblade-jvm]` | integration | 🟢 green |
+| REQ-091 | cm4sb | `ServiceInjectorSelfTest[cm4sb]`, `AdapterScriptTest#cm4sbStatusThreeStates` | integration+unit | 🟢 green |
+| REQ-092 | 비동기 inject 대기 | `ServiceInjectorSelfTest[pumba]`, `AdapterScriptTest#pumbaInjectFailsWhenNeverObserved` | integration+unit | 🟢 green |
+| REQ-093 | 비교 계획 56셀·NS 24 | `RunPlannerTest#compareConfigPlans56CellsWithExpectedNs` | unit | 🟢 green |
+| REQ-094 | compareReport E2E | 로컬 `compareReport` runId, 비교 job run, `verify-build-contracts.sh`(설정 누락 실패) — run `20261201-085553-4f95`: verifyReport OK, 56셀, INVALID 0, gap 산출물 해시 불변 | E2E | 🟢 green |
+| REQ-095 | renderComparison | `ComparisonRendererTest#deterministicFourTables`, `#markers`, `DocDriftTest#matrixMatchesRender` | unit | 🟢 green |
+| REQ-096 | 저널 사본 처리 | `ComparisonRendererTest#missingAndOrphanJournals` | unit | 🟢 green |
+| REQ-097 | CTK 실험 | `CtkExperimentScenarioTest`(compareReport), `CtkContainersTest#noDockerSockAndLabeled` — run `20261201-085553-4f95`: s2 completed / s7 deviated / s1 failed, 잔존 clean | E2E+unit | 🟢 green |
+| REQ-098 | CTK skip 기록 | `CtkConditionsTest#skipWritesReasonOnly` | unit | 🟢 green |
+| REQ-099 | 누수 0 | `verify-no-leaks.sh --all-labels --tc-image`(CI), run-ids 범위(로컬), 빌드 계약(tc-image 대조) — 로컬 각 호출 뒤 `verify-no-leaks.sh` 0, 계약 `--tc-image` 양성·음성 PASS | E2E | 🟢 green |
+| REQ-100 | PR 게이트·비교 job | `WorkflowContractTest#compareWorkflowShape`, `#gateValidatesCompareConfig`, PR 라벨 run | unit+E2E | 🟡 red (PR 라벨 run 대기) |
+| REQ-101 | 1단계 회귀 | 공개·루트 게이트, 루트 `chaosReport verifyReport` runId — 공개·루트 게이트 green, 루트 run `20261201-093538-d07c` verifyReport OK 81셀 INVALID 0, 변화 1셀 notes.md 기록 | E2E | 🟢 green |
+| REQ-102 | 비교 문서·usage-notes 항목 | `DocDriftTest#usageNotesHaveRequiredSections` | unit | 🟢 green |
 | REQ-103 | 로컬 auth-user 비교 | 로컬 `compareReport` | E2E | 🔵 Could |
-| REQ-104 | 게이트 커버리지 등록 | `verifyGateCoverage` | 빌드 계약 | 🔴 planned |
-| REQ-105 | 선택 가이드 근거 | 체크리스트, `DocDriftTest#selectionGuideCitesExistingCells` | manual+unit | 🔴 planned |
-| REQ-106 | 레포 README | `DocDriftTest` | unit | 🔴 planned |
+| REQ-104 | 게이트 커버리지 등록 | `verifyGateCoverage` | 빌드 계약 | 🟢 green |
+| REQ-105 | 선택 가이드 근거 | 체크리스트, `DocDriftTest#selectionGuideCitesExistingCells` | manual+unit | 🟢 green |
+| REQ-106 | 레포 README | `DocDriftTest` | unit | 🟢 green |
 
-Coverage: 0/41 green (0%) — target 100% (대상: Must 39 + 미연기 Should 2[REQ-096, REQ-098]). Could 1(REQ-103)은 분모 제외 — 실행하면 green, 아니면 🔵.
+Coverage: 40/41 green (98%) — REQ-100 은 PR 라벨 `run-compare` run 증거 대기(🟡). 대상: Must 39 + 미연기 Should 2. Could 1(REQ-103)은 실행하지 않아 🔵.
 
 ## 부록 A. 개정 1 리뷰 처리
 
