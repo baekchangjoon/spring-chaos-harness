@@ -61,4 +61,24 @@ class SelfTestEnumerationTest {
         assertThat(SelfTestEnumeration.infraInjectors(cfg)).containsExactly("toxiproxy");
         assertThat(SelfTestEnumeration.serviceInjectors(cfg)).containsExactly("svc");
     }
+
+    @Test
+    @DisplayName("REQ-073: 보조 컨테이너가 있어야 하는 주입기에서 0개면 라벨 검사가 공허하게 통과하지 않는다")
+    void helperLabelCheckNotVacuous() {
+        assertThat(SelfTestEnumeration.helperLabelProblem(0, 0, true)).isPresent();
+        assertThat(SelfTestEnumeration.helperLabelProblem(1, 2, true)).isPresent();
+        assertThat(SelfTestEnumeration.helperLabelProblem(1, 1, true)).isEmpty();
+        assertThat(SelfTestEnumeration.helperLabelProblem(0, 0, false)).isEmpty();
+        assertThat(SelfTestEnumeration.helperLabelProblem(0, 1, false)).isPresent();
+    }
+
+    @Test
+    @DisplayName("REQ-073: 사이드카(prepare dependency)·상주 Pumba 를 쓰는 주입기만 장애 중 보조 컨테이너를 기대한다")
+    void expectsLiveHelperFromConfig() {
+        HarnessConfig cfg = ConfigLoader.load(ROOT.resolve("config/compare-petclinic.yaml"), Map.of(), ROOT);
+        Map<String, Boolean> expected = Map.of("pumba", true, "chaosblade-net", true, "netem", false,
+                "chaosblade-jvm", false, "cm4sb", false);
+        expected.forEach((name, want) -> assertThat(SelfTestEnumeration.expectsLiveHelper(
+                (com.chaos.config.CommandInjectorConfig) cfg.injectors().get(name))).as(name).isEqualTo(want));
+    }
 }
