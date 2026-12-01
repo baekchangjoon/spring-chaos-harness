@@ -330,9 +330,9 @@
 
 ### H. 문서·CI·게이트
 
-### REQ-144 — matrix.md에 SERVICE 섹션과 S8 행이 있다
+### REQ-144 — matrix.md에 SERVICE 도메인 행과 S8 행이 있다
 - 유형: Functional / 우선순위: Must
-- 수용기준: Given 커밋된 `docs/tool-comparison/matrix.md`, Then `matrixMatchesRender`가 통과하고 SERVICE 도메인 섹션 제목과 S8 행이 있다.
+- 수용기준: Given 커밋된 `docs/tool-comparison/matrix.md`, Then `matrixMatchesRender`가 통과하고 표 2에 도메인 열이 `SERVICE`인 R1·R2 행과 S8 행이 있다(렌더러는 도메인을 열로 표시하며 별도 섹션을 만들지 않는다).
 - 검증 레벨: Unit(`DocDriftTest`)
 
 ### REQ-148 — usage-notes.md에 새 도구 4개 항목이 있다
@@ -409,7 +409,7 @@
 | REQ-141 | tainted 비교 실행 | `compareReport` × 2 실행 기록 | E2E | 🔴 planned |
 | REQ-142 | auth-user 비교 실행 | `compareReport` 실행 기록 | E2E | 🔴 planned |
 | REQ-143 | SERVICE 셀 실행 | REQ-139 실행 기록(`verifyReport` ①) | E2E | 🔴 planned |
-| REQ-144 | matrix SERVICE·S8 | `DocDriftTest#matrixMatchesRender` + 섹션 단언 | Unit | 🔴 planned |
+| REQ-144 | matrix SERVICE·S8 행 | `DocDriftTest#matrixMatchesRender` + 행 단언 | Unit | 🔴 planned |
 | REQ-148 | usage-notes 12개 도구 | `DocDriftTest` | Unit | 🔴 planned |
 | REQ-149 | decisions D-31~38 | `DocDriftTest` | Unit | 🔴 planned |
 | REQ-150 | selection-guide 결론·셀 키 | `DocDriftTest` | Unit | 🔴 planned |
