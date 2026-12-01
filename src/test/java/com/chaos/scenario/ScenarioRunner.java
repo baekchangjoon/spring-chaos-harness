@@ -365,7 +365,7 @@ public final class ScenarioRunner {
         private Attempt attempt(ScenarioId s, Verdict v, boolean min, boolean ideal, String evidence) {
             if (lastPool != null) {
                 return Attempt.pool(v, min, ideal, lastPool.responded(), lastPool.total(), lastPool.maxMs(),
-                        AttemptAggregation.boundary(s, lastPool.maxMs(), true), evidence);
+                        AttemptAggregation.boundary(s, lastPool.maxMs(), true, probeSec), evidence);
             }
             if (lastRecovered != null) {
                 return Attempt.recovery(v, min, ideal, lastRecovered, evidence);
@@ -374,7 +374,7 @@ public final class ScenarioRunner {
                 String status = lastProbe.timedOut() ? "TIMEOUT"
                         : lastProbe.connectionRefused() ? "CONN_ERROR" : String.valueOf(lastProbe.status());
                 return Attempt.http(v, min, ideal, status, lastProbe.ms(),
-                        AttemptAggregation.boundary(s, lastProbe.ms(), lastProbe.responded()), evidence);
+                        AttemptAggregation.boundary(s, lastProbe.ms(), lastProbe.responded(), probeSec), evidence);
             }
             return new Attempt(v, min, ideal, "-", null, null, null, null, null, false, evidence);
         }

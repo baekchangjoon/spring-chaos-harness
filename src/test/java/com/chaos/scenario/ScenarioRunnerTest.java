@@ -416,6 +416,24 @@ class ScenarioRunnerTest {
         assertThat(timeouts).containsExactly(10, 7, 7, 7, 40, 7, 7, 7);
     }
 
+    @Test
+    @DisplayName("defaults.probeTimeoutSeconds 는 경계 표식 기준(90%)에도 쓰인다")
+    void probeTimeoutDrivesBoundary() {
+        java.util.function.IntFunction<Boolean> boundaryWith = probeSec -> {
+            FakeEnv env = new FakeEnv(new FakeInjector()) {
+                @Override
+                public HttpProbe.Result probe(String path, int sec) {
+                    probes++;
+                    return probes == 1 ? baseline : new HttpProbe.Result(503, 6400, false, null, 17);
+                }
+            };
+            List<Cell> cells = ScenarioRunner.run(unit("t", ScenarioId.S1), env, CTX, true, probeSec);
+            return cells.get(0).attempts().get(0).boundary();
+        };
+        assertThat(boundaryWith.apply(7)).as("6400ms >= 7s*90%").isTrue();
+        assertThat(boundaryWith.apply(15)).as("6400ms < 15s*90%").isFalse();
+    }
+
     // ------------------------------------------------------------ 2단계 반복(REQ-079~081, 071)
 
     static RunUnit repeated(ScenarioId s, int n) {

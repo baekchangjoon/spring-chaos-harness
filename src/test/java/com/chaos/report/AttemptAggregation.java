@@ -50,15 +50,25 @@ public final class AttemptAggregation {
 
     /** 판정 프로브 타임아웃(초). 1단계 값 그대로(설계 D-15). */
     public static int probeTimeoutSec(ScenarioId s) {
+        return probeTimeoutSec(s, com.chaos.config.HarnessConfig.Defaults.DEFAULT_PROBE_TIMEOUT);
+    }
+
+    /** 판정 프로브 타임아웃(초). S2·S4 는 고정, 나머지는 설정 defaults.probeTimeoutSeconds. */
+    public static int probeTimeoutSec(ScenarioId s, int configuredSec) {
         return switch (s) {
             case S2 -> 40;
             case S4 -> 30;
-            default -> 15;
+            default -> configuredSec;
         };
     }
 
-    /** 응답한 시도의 소요가 판정 프로브 타임아웃의 90% 이상이면 경계. */
+    /** 응답한 시도의 소요가 판정 프로브 타임아웃(기본값)의 90% 이상이면 경계. */
     public static boolean boundary(ScenarioId s, Long elapsedMs, boolean responded) {
-        return responded && elapsedMs != null && elapsedMs >= probeTimeoutSec(s) * 900L;
+        return boundary(s, elapsedMs, responded, com.chaos.config.HarnessConfig.Defaults.DEFAULT_PROBE_TIMEOUT);
+    }
+
+    /** 응답한 시도의 소요가 판정 프로브 타임아웃(설정값 반영)의 90% 이상이면 경계. */
+    public static boolean boundary(ScenarioId s, Long elapsedMs, boolean responded, int configuredSec) {
+        return responded && elapsedMs != null && elapsedMs >= probeTimeoutSec(s, configuredSec) * 900L;
     }
 }
