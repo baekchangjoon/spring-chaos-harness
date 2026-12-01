@@ -516,7 +516,7 @@
 | REQ-058 | 신뢰 경계 명시 | `DocDriftTest#readmeStatesTrustBoundary` | unit | 🟢 green |
 | REQ-059 | verifyReport 엄격 검사 | `ReportVerifierTest#detectsEachViolation`, `ReportVerifierTest#failsWhenNoArtifacts`, `ReportVerifierTest#storeCrossChecked` + `verifyReport` 실행 | unit+E2E | 🟢 green |
 | REQ-060 | 0건 도메인 skip | `ReportVerifierTest#emptyDomainsSkippedRecorded` + 공개 설정 리포트 실행 | E2E | 🟢 green |
-| REQ-061 | baseline 실패·실행 오류 INVALID | `ScenarioRunnerTest#baselineFailureRecordsInvalid`, `ScenarioClassSupportTest#unrecordedScenariosBecomeInvalid`, `ScenarioRunnerTest#exceptionAfterInjectStillRestores` | unit | 🟢 green |
+| REQ-061 | baseline 실패·실행 오류 INVALID | `ScenarioRunnerTest#baselineFailureRecordsInvalid`, `ScenarioClassSupportTest#unrecordedScenariosBecomeInvalid`, `ScenarioClassSupportTest#partialCellsSurviveBodyFailure`, `ScenarioRunnerTest#exceptionAfterInjectStillRestores` | unit | 🟢 green |
 | REQ-062 | 서비스 경유 실증 | `ServicePreconditionTest#dbFaultReachesServiceThroughProxy` | E2E | 🟢 green |
 | REQ-063 | 시나리오 ID 키 | `GapReportTest#keyUsesScenarioId` | unit | 🟢 green |
 | REQ-064 | 시크릿 있음 경로 | `gate.yml` 실행 기록 | E2E | 🔵 deferred(사용자 결정 2026-11-30) |
