@@ -93,6 +93,17 @@ class CommandInjectorTest {
     }
 
     @Test
+    @DisplayName("REQ-031: inject 실패의 진단(저널 error 로 남는 예외 메시지)에는 출력 앞 2KB 만 담긴다")
+    void injectFailureMessageCarriesOutputHeadOnly() {
+        CommandInjector inj = injector(cmd(
+                List.of("sh", "-c", "head -c 1048576 /dev/zero | tr '\\0' a; exit 4"), List.of("true"), 10));
+        assertThatThrownBy(() -> inj.inject(FaultSpec.blackhole(Dependency.DB)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("exit 4").hasMessageContaining("aaaa")
+                .satisfies(e -> assertThat(e.getMessage()).hasSizeLessThanOrEqualTo(2048 + 100));
+    }
+
+    @Test
     @DisplayName("inject 가 non-zero 로 끝나면 recover 를 best-effort 로 1회 실행하고 예외를 낸다")
     void injectFailureRunsRecover() {
         Path marker = tmp.resolve("marker");
