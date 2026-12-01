@@ -22,7 +22,20 @@
 - 메모리 MB = MiB, 반올림 half-up, `bytes` = MiB × 1,048,576.
 - R1: `--cpus 1`(`throttleCpu(100)`), workers 4, 활성 임계 80%. R2: 제한 1024MiB, H < 256 → INVALID, bytes = round(0.6 × H), activeMb = round(U0 + 0.6 × bytes), cleanMb = round(U0 + 0.3 × bytes).
 - observe-load 벽시계 기한 25초, 장애 종류별 `timeoutSeconds: 60`, 시간 제한 도구는 120초.
-- 이 브랜치는 `fix/deferred-minors` 위에 쌓는다(같은 ScenarioRunner·ReportVerifier를 고친다).
+- 이 브랜치는 `fix/deferred-minors`(PR #4, 현재 HEAD `1c88176`) 위에 쌓는다(같은 ScenarioRunner·ReportVerifier를 고친다). 기반이 바뀌면 다시 rebase한 뒤 게이트를 돌린다.
+- 게이트 명령: 공개 게이트 `./gradlew test -Pchaos.config=config/ci-public.yaml`, 루트 게이트 `./gradlew test`(tainted sibling 필요). 각 Task의 "green"은 둘 다 통과를 뜻한다.
+- 새 단위 테스트 클래스에는 `@Unit`을 붙이고, 만든 Task에서 바로 `build.gradle` `gateExpectedClasses`에 넣는다. 단일 테스트 확인은 `--tests '<정규화 클래스명>'`으로 좁힌다(패키지 와일드카드 금지: Docker self-test가 섞인다).
+- S8·R1·R2 판정 프로브는 S1·S3·S7과 같이 `probeSec`(설정 `defaults.probeTimeoutSeconds`, 기본 15)를 쓰고, 경계 표식도 같은 값을 쓴다(`AttemptAggregation.boundary(s, ms, responded, probeSec)`).
+- Docker 실행 순서: `./gradlew fetchTools buildImages -Pchaos.config=<설정> -Pchaos.strictImages=true` 다음 `./gradlew serviceSelfTest -Pchaos.config=<설정> -Pchaos.strictImages=true`.
+
+## E2E 작성 시점과 완료 정의
+
+- 이 저장소는 모든 코드가 `src/test` 단일 소스셋이다. 컴파일되지 않는 E2E가 있으면 게이트 전체가 깨진다. 그래서 Docker E2E(REQ-127~130)는 그 테스트가 쓰는 타입(Task 2·3·5)이 생긴 뒤인 Task 8 Step 1에서 먼저 작성하고, 실패를 확인한 뒤 구현한다(외부 루프). 단위 수준 수용 테스트는 각 Task Step 1에서 먼저 쓴다.
+- 완료 정의(Task 12 Step 1에서 대조):
+  - 요구사항 매트릭스 대상(Must 40 + 미연기 Should) 100% green, 각 green REQ와 통과 테스트명·실행 기록 대조
+  - Docker E2E 4개와 실행 기록 REQ(115, 137, 139~143) green
+  - 공개·루트 게이트, 계약 스크립트 통과
+  - `verify-no-leaks.sh --all-labels --tc-image`(REQ-153 발동 시 `--stress-image` 포함) 누수 0
 
 ## Review Focus
 
@@ -43,6 +56,7 @@
 - Create: `docs/tool-comparison/decisions.md`의 "D-31 이후" 절 초안(Pumba 확인 표)
 
 - [ ] **Step 1:** `git rebase fix/deferred-minors`. 문서 커밋만 있어 충돌이 없어야 한다. `./gradlew -q validateChaosConfig`로 확인한다.
+- [ ] **Step 1-1:** 코드 변경 0인 이 시점에 계획 키 스냅샷을 만든다. `src/test/resources/plan-snapshots/{ci-public,compare-authuser-local,service-selftest-netem}.keys`, `compare-petclinic-phase2.keys`(`RunPlanner.plan` → 셀 키, 정렬). 일회용 `@Unit` 테스트 대신 jshell이나 임시 main으로 뽑고 결과 파일만 커밋한다. Commit `test(plan): snapshot planned keys before phase 3`
 - [ ] **Step 2:** spike 스택(petclinic + MySQL, 라벨 `test-run=spike-p3`)에서 §5.6의 5개 항목을 확인한다.
   - `pumba stress --duration 60s --stressors "--cpu 4 --cpu-load 100" <svc>`가 동작하는지(cgroup v2)
   - `docker stats <svc>`에 부하가 합산되는지
@@ -55,10 +69,10 @@
 
 ### Task 2: 장애 대상·도메인·장애 종류
 
-**REQ-IDs:** REQ-107, REQ-108, REQ-109
+**REQ-IDs:** REQ-107, REQ-108, REQ-109, REQ-112(선언 부분), REQ-115(skipped 부분)
 
 **Files:**
-- Modify: `support/Dependency.java`, `config/Domain.java`, `injector/FaultKind.java`, `injector/FaultSpec.java`, `support/StackWiring.java`, `support/ChaosStack.java`(vars·배선 switch), `config/TargetConfig.java`(`hasDomain`), `plan/ScenarioId.java`(`defaults(SERVICE)` 빈 목록만. 시나리오 추가는 Task 4)
+- Modify: `support/Dependency.java`, `config/Domain.java`, `injector/FaultKind.java`, `injector/FaultSpec.java`, `support/StackWiring.java`, `support/ChaosStack.java`(vars·배선 switch), `config/TargetConfig.java`(`hasDomain`), `plan/ScenarioId.java`(`defaults(SERVICE)` 빈 목록만. 시나리오 추가는 Task 4), `plan/RunPlanner.java`(`skipped()`가 SERVICE 제외), 기존 설정 5개(`CPU_SATURATE: unsupported`, `MEM_PRESSURE: unsupported`), exhaustive switch가 있는 테스트(`selftest/ServiceInjectorSelfTest.spec` 등. 컴파일 오류만 고친다)
 - Test: `injector/FaultSpecTest.java`(새), `support/StackWiringTest.java`(새 또는 기존), `support/ChaosStackEnvTest.java`
 
 **Interfaces:**
@@ -72,19 +86,19 @@
   - `StackWiringTest#serviceHasNoProxy`(REQ-107): `alias(SERVICE)`, `proxyPort(SERVICE)`가 IllegalArgumentException.
   - `ChaosStackEnvTest#serviceVarsHaveNoDep`(REQ-108): SERVICE vars에 `service.container`·`run.id`·`stack.id`가 있고 `dep.`로 시작하는 키가 없다(스택 없이 vars 계산 경로를 쓰는 기존 테스트 패턴을 따른다).
   - `HarnessConfigTest#serviceDomainOnAllTargets`(REQ-107): 모든 대상에서 `hasDomain(SERVICE)`가 true이고 `defaults(SERVICE)`가 빈 목록.
-- [ ] **Step 2:** `./gradlew test --tests 'com.chaos.injector.FaultSpecTest' --tests 'com.chaos.support.*'` → 컴파일 실패 또는 FAIL을 확인한다.
+  - `HarnessConfigTest#existingConfigsLoadWithResourceKinds`(REQ-112): 5개 설정 로드, 루트 = `baseline-keys.txt`, 3개 = 스냅샷, compare-petclinic ⊇ phase2 스냅샷.
+  - `RunPlannerTest`(REQ-115): 루트 `skipped()` = 빈 목록, ci-public = 기존 목록(기존 단언 그대로, 기대값 변경 금지).
+- [ ] **Step 2:** `./gradlew test -Pchaos.config=config/ci-public.yaml --tests 'com.chaos.injector.FaultSpecTest' --tests 'com.chaos.support.StackWiringTest' --tests 'com.chaos.support.ChaosStackEnvTest' --tests 'com.chaos.config.HarnessConfigTest' --tests 'com.chaos.plan.RunPlannerTest'` → 컴파일 실패 또는 FAIL을 확인한다.
 - [ ] **Step 3:** 구현한다. exhaustive switch(`Domain.dependency`, `ChaosStack` 배선·vars, `StackWiring`, `ScenarioId.defaults`, `TargetConfig.hasDomain`)에 SERVICE 분기를 넣는다. `Dependency` Javadoc을 "장애 대상(인프라 의존성 또는 서비스 자신)"으로 고친다.
-- [ ] **Step 4:** 위 테스트와 `./gradlew test`(public gate) green을 확인한다. 기존 테스트가 새 enum 값 때문에 깨지면 그 테스트의 기대만 고친다. 판정 로직은 Task 4·5에서 다룬다.
+- [ ] **Step 4:** 위 테스트와 공개·루트 게이트 green을 확인한다. 새 enum 값 때문에 생긴 컴파일 오류만 고친다. skipped·계획 키·판정 기대값은 바꾸지 않는다. 새 클래스는 `@Unit` + `gateExpectedClasses`에 넣는다.
 - [ ] **Step 5:** Commit `feat(spi): SERVICE fault target and resource fault kinds`
 
 ### Task 3: 설정·주입기 계약
 
-**REQ-IDs:** REQ-110, REQ-111, REQ-112, REQ-113, REQ-126, REQ-134
+**REQ-IDs:** REQ-110, REQ-111, REQ-113, REQ-126, REQ-134, REQ-107(대상별 지원)
 
 **Files:**
 - Modify: `config/Substitution.java`, `config/FaultCommandConfig.java`(`verifyCleanCommand`), `config/ConfigLoader.java`(resource 모드, `wiring.SERVICE` 거부, 변수 범위), `config/SelfTestMode.java`(`RESOURCE`), `injector/CommandInjector.java`(verifyClean argv·변수), `injector/ToxiproxyInjector.java`, `report/InjectorInfo.java`, `selftest/SelfTestEnumeration.java`, `support/ChaosStack.java`(`db.kind` 변수)
-- Modify(설정): `chaos-harness.yaml`, `config/ci-public.yaml`, `config/compare-petclinic.yaml`, `config/compare-authuser-local.yaml`, `src/test/resources/service-selftest-netem.yaml`. command 주입기마다 `CPU_SATURATE: unsupported`, `MEM_PRESSURE: unsupported`를 추가한다.
-- Create: `src/test/resources/plan-snapshots/{ci-public,compare-authuser-local,service-selftest-netem}.keys`, `compare-petclinic-phase2.keys`. Step 1 **전에** 현재 코드로 생성한다.
 - Test: `HarnessConfigTest`, `CommandInjectorTest`, `ToxiproxyInjectorTest`, `InjectorInfoTest`(없으면 새), `SelfTestEnumerationTest`, `RunPlannerTest`
 
 **Interfaces:**
@@ -93,26 +107,26 @@
   - `SelfTestMode.RESOURCE`, `SelfTestEnumeration.resourceInjectors(HarnessConfig)`
   - 치환 변수 `fault.workers|bytes|pct|activeMb|cleanMb`(장애 argv 범위), `db.kind`(스택 범위, 값 `mysql|postgres`)
 
-- [ ] **Step 0:** 현재 코드로 4개 설정의 계획 키를 정렬된 텍스트로 뽑아 스냅샷 파일로 커밋한다(`RunPlanner.plan` → `cellOf` 키). Commit `test(plan): snapshot planned keys before phase 3`
 - [ ] **Step 1:** 실패 테스트를 쓴다(각 `@DisplayName("REQ-xxx: …")`).
   - REQ-110: argv `${chaos.fault.bytes}`가 params로 치환되고, 훅 argv의 `${chaos.fault.bytes}`는 ConfigException, `${chaos.db.kind}`는 `mysql`.
   - REQ-111: toxiproxy 지원 집합이 정확히 6종이고, CPU_SATURATE 주입은 `UnsupportedFaultException`.
-  - REQ-112: 5개 설정 로드. 루트 = `baseline-keys.txt`, 3개 = 스냅샷 동일, compare-petclinic ⊇ phase2 스냅샷. 새 종류를 미선언한 command 주입기는 ConfigException.
+  - REQ-112(남은 부분): 새 종류를 미선언한 command 주입기는 ConfigException.
+  - `verifyCleanCommand`의 argv도 infra 모드 변수 범위 검사(`validateForInfraOnly`)와 서비스 변수 검사 대상이다: infra 주입기의 `verifyCleanCommand`에 `${chaos.service.container}`가 있으면 ConfigException.
   - REQ-113: `wiring: { SERVICE: direct }` → ConfigException.
   - REQ-126: `verifyCleanCommand` 있으면 그 argv 실행. 없으면 verify. exit 0 & stdout = verifyCleanExpect → INACTIVE, 그 밖 → ACTIVE. `verifyCleanCommand`만 있고 expect 없음 → ConfigException.
   - REQ-107: CPU_SATURATE·DOWN_REFUSE 선언 command 주입기의 `supported(SERVICE)`={CPU_SATURATE}, `supported(DB)`={DOWN_REFUSE}.
   - REQ-134: `selfTest: resource` 주입기는 `resourceInjectors`에만, `service`는 `serviceInjectors`에만 있다.
 - [ ] **Step 2:** 해당 테스트만 돌려 FAIL을 확인한다.
-- [ ] **Step 3:** 구현하고, 설정 5개에 선언을 추가한다.
-- [ ] **Step 4:** 해당 테스트와 `./gradlew test` green, `./gradlew -q validateChaosConfig -Pchaos.config=<각 설정>` 5회 OK를 확인한다.
+- [ ] **Step 3:** 구현한다. `CommandInjector.supported(dep)`는 자원 종류를 SERVICE에서만, 나머지를 의존성 대상에서만 돌려준다.
+- [ ] **Step 4:** 해당 테스트, 공개·루트 게이트 green, `./gradlew -q validateChaosConfig -Pchaos.config=<각 설정>` 5회 OK를 확인한다.
 - [ ] **Step 5:** Commit `feat(config): resource fault vars, verifyCleanCommand, resource self-test mode, explicit toxiproxy kinds`
 
 ### Task 4: 시나리오·계획·배선
 
-**REQ-IDs:** REQ-114, REQ-115, REQ-116, REQ-117
+**REQ-IDs:** REQ-114, REQ-116, REQ-117
 
 **Files:**
-- Modify: `plan/ScenarioId.java`(S8, R1, R2), `plan/RunPlanner.java`(SERVICE 단위 wiring NA, `cellOf`, `skipped` 제외), `config/RunConfig.java`(SERVICE wiringFor → NA), `scenario/ScenarioClassSupport.java`(SERVICE → `{DB: DIRECT}`), `scenario/ScenarioJudge.java`(`s8`), `report/AttemptAggregation.java`(S8·R1·R2 프로브 15초)
+- Modify: `plan/ScenarioId.java`(S8, R1, R2), `plan/RunPlanner.java`(SERVICE 단위 wiring NA, `cellOf`), `config/RunConfig.java`(SERVICE wiringFor → NA), `scenario/ScenarioClassSupport.java`(SERVICE → `{DB: DIRECT}`), `scenario/ScenarioJudge.java`(`s8`), `report/AttemptAggregation.java`(S8·R1·R2 프로브 15초)
 - Test: `RunPlannerTest`, `ScenarioClassSupportTest`, `ScenarioJudgeTest`, `ScenarioIdTest`(없으면 새)
 
 **Interfaces:**
@@ -123,12 +137,11 @@
 
 - [ ] **Step 1:** 실패 테스트를 쓴다.
   - REQ-114: 주입기 4개 × R1 계획 → 단위 wiring NA, 키 4개가 서로 다르고 형식이 `<inj>|n/a|SERVICE|petclinic|R1`이다.
-  - REQ-115: 루트 `skipped()` == 빈 목록, ci-public == 기존 목록(지금 테스트 값 그대로).
   - REQ-116: SERVICE 단위 execute의 스택 wiring 맵 == `{DB: DIRECT}`.
   - REQ-117: S8 라벨·defaults(DB) 미포함, `s8`은 응답 & 상태 < 500일 때 ideal, `probeTimeoutSec(S8)==15`.
   - R1·R2: 라벨, defaults 미포함, `probeTimeoutSec==15`.
 - [ ] **Step 2:** FAIL을 확인한다.
-- [ ] **Step 3:** 구현한다. ScenarioRunner의 S8 분기(`probe(stim, 15)` + `s8`)와 `spec(S8) = latency(dep, 300)`도 여기서 넣는다.
+- [ ] **Step 3:** 구현한다. ScenarioRunner의 S8 분기(`probe(stim, probeSec)` + `s8`)와 `spec(S8) = latency(dep, 300)`도 여기서 넣는다.
 - [ ] **Step 4:** 해당 테스트와 `./gradlew test` green을 확인한다.
 - [ ] **Step 5:** Commit `feat(plan): S8/R1/R2 scenarios and SERVICE planning`
 
@@ -137,9 +150,9 @@
 **REQ-IDs:** REQ-118, REQ-119, REQ-120, REQ-121, REQ-122, REQ-123, REQ-124
 
 **Files:**
-- Create: `scenario/ResourceBudget.java`, `scenario/ServiceState.java`(record), `scenario/ResourceLimit.java`(enum CPU_1CORE, MEM_1024)
+- Create: `scenario/ResourceBudget.java`, `scenario/ServiceState.java`(record), `scenario/ResourceLimit.java`(enum CPU_1CORE, MEM_1024), `scenario/Load.java`(record + `parse`)
 - Modify: `scenario/ScenarioEnv.java`, `scenario/ScenarioRunner.java`(R1/R2 분기), `report/Journal.java`(JournalEntry `died`, NON_NULL)
-- Test: `scenario/ResourceBudgetTest.java`(새), `ScenarioRunnerTest`(가짜 env 확장)
+- Test: `scenario/ResourceBudgetTest.java`(새), `scenario/LoadParseTest.java`(새), `ScenarioRunnerTest`(가짜 env 확장). 새 클래스는 `@Unit` + `gateExpectedClasses`.
 
 **Interfaces:**
 - Produces:
@@ -150,10 +163,12 @@
     - `boolean restoreLimit(ResourceLimit l)`
     - `ServiceState serviceState()`
     - `Load observeLoad()`(`record Load(double cpuPct, long memMb)`)
-  - `JournalEntry.died`(Boolean, null이면 생략)
+  - `JournalEntry`에 `Boolean died`를 마지막 컴포넌트로 추가(NON_NULL). 기존 17-인자 생성자와 12-인자 레거시 생성자는 `died = null`로 위임해 기존 호출부 13곳이 그대로 컴파일된다. `ScenarioRunner.recordInjection`에 `died`를 받는 오버로드를 추가한다.
+  - `Load.parse(String cpuPerc, String memUsage)` → `Optional<Load>`. 순수 함수이고 `--`·빈 값이면 empty, `700MiB / 1GiB`·`1.2GiB / 2GiB`·`98.5%`를 파싱한다. U0 측정에서 empty가 3회 연속이면 시도는 INVALID("관측 불가"), 프로브 직후 관측이 empty면 부하 소실과 같이 INVALID다.
 
 - [ ] **Step 1:** 실패 테스트를 쓴다.
   - `ResourceBudgetTest`(REQ-119): U0 491 → (335544320, 683, 587). U0 768 → (161480704, 860, 814). U0 769 → empty.
+  - `LoadParseTest`(REQ-123·119 보조): `--`·빈 값 → empty, `700MiB / 1GiB` → 700, `1.2GiB / 2GiB` → 1229, `98.5%` → 98.5.
   - `ScenarioRunnerTest`, 가짜 env 순서 기록 리스트:
     - `resourceAttemptOrder`(REQ-120): 순서 문자열 리스트가 설계 §5.3과 일치한다.
     - `resourceFinallyOnInjectException`(REQ-120)
@@ -199,7 +214,7 @@
 
 **Files:**
 - Create: `scripts/injectors/observe-load.sh`, `scripts/injectors/shell-stress.sh`, `scripts/injectors/chaosblade-res.sh`, `scripts/injectors/stress-ng.sh`, `scripts/injectors/pumba-stress.sh`
-- Modify: `scripts/injectors/chaosblade-jvm.sh`(`db.kind` 인자), `scripts/tools.lock`, `scripts/fetch-tools.sh`(stress-ng 바이너리 추출), `tools/ToolsLock.java` 최소 개수 표
+- Modify: `scripts/injectors/chaosblade-jvm.sh`(`db.kind` 인자), `scripts/tools.lock`, `scripts/fetch-tools.sh`(stress-ng 바이너리 추출), `tools/ToolsLock.java` 최소 개수 표, `build.gradle`(`serviceSelfTest`에 `mustRunAfter 'fetchTools', 'buildImages'`)
 - Test: `tools/AdapterScriptTest.java`(가짜 `docker` 셸 패턴 재사용), `tools/ObserveLoadScriptTest.java`(새), `ToolsLockTest`
 
 **Interfaces:**
@@ -234,19 +249,19 @@
 **REQ-IDs:** REQ-127, REQ-128, REQ-129, REQ-130, REQ-143, REQ-153
 
 **Files:**
-- Modify: `scenario/StackScenarioEnv.java`(`applyLimit`→`InstanceFaults.throttleCpu(100)`/`limitMemory(1024)`, `restoreLimit`→`restoreCpu`/`restoreMemory`, `serviceState` = `docker inspect`, `observeLoad` = `docker stats --no-stream`), `support/HelperSweeper.java`·`scripts/verify-no-leaks.sh`(REQ-153, Task 1에서 라벨 불가일 때만)
+- Modify: `scenario/StackScenarioEnv.java`(`applyLimit`→`InstanceFaults.throttleCpu(100)`/`limitMemory(1024)`, `restoreLimit`→ 컨테이너가 멈춰 있으면 먼저 start한 뒤 `restoreCpu`/`restoreMemory`(현재 `restoreCpu`는 start하지 않는다), `serviceState` = `docker inspect`, `observeLoad` = `docker stats --no-stream` 결과를 `Load.parse`로), `support/HelperSweeper.java`·`scripts/verify-no-leaks.sh`(REQ-153, Task 1에서 라벨 불가일 때만)
 - Create: `ServiceResourceScenarioTest.java`(`@ChaosScenario`, Instance 클래스 패턴), `selftest/ResourceInjectorSelfTest.java`, `selftest/ResourceLimitRestoreSelfTest.java`(둘 다 설정에 `selfTest: resource` 주입기가 없으면 Assumption skip), `src/test/resources/resource-selftest.yaml`
   - `resource-selftest.yaml`에는 무동작 주입기(`noop`), PID 1 종료 주입기(`killer`: inject = `docker kill <container>`), 실패 주입기(`failing`: inject exit 1)를 둔다.
 - Test: 위 self-test(`ServiceSelfTest` 태그)
 
-- [ ] **Step 1:** 외부 루프 E2E를 먼저 쓴다(🔴→🟡).
+- [ ] **Step 1:** 외부 루프 E2E를 먼저 쓴다(🔴→🟡). REQ-128~130 테스트는 `resource-selftest.yaml`을 직접 `ConfigLoader.load`하고 `-Pchaos.config`와 무관하게 돈다(대상 petclinic 이미지, 없으면 FAIL). REQ-127 테스트만 `-Pchaos.config`의 `resourceInjectors`를 쓰고, 목록이 비면 Assumption skip한다.
   - `ResourceInjectorSelfTest#injectorKindOnServiceStack`(REQ-127): (주입기, 종류) 파라미터, 기대표대로.
   - `#noOpInjectorIsInvalid`(REQ-128)
   - `ResourceLimitRestoreSelfTest#limitsRestoredOnFailurePaths`(REQ-129): failing·verify 예외·killer 경로 뒤 CPU 쿼터 −1, 메모리 2GiB, running.
   - `#deathAttemptsAreRedAndRunVerifies`(REQ-130): killer × R2 × 3회, 전용 임시 run 디렉터리, `ReportVerifier.verify` 빈 목록.
-- [ ] **Step 2:** `./gradlew serviceSelfTest -Pchaos.config=config/compare-petclinic.yaml` → FAIL(주입기·연결 없음)을 확인한다. Task 9 설정이 필요한 파라미터는 skip이 아니라 FAIL이어야 한다.
+- [ ] **Step 2:** `./gradlew serviceSelfTest -Pchaos.config=config/compare-petclinic.yaml` → REQ-128~130은 FAIL(`StackScenarioEnv` 자원 메서드 미구현 → UnsupportedOperationException), REQ-127은 Task 9 전까지 skip임을 확인한다.
 - [ ] **Step 3:** StackScenarioEnv 메서드를 구현하고 `ServiceResourceScenarioTest`를 만든다. REQ-153이면 HelperSweeper와 누수 스크립트도 고친다.
-- [ ] **Step 4:** Task 9를 마친 뒤 E2E green과 누수 0을 확인한다(이 Task의 완료 조건은 Task 9와 같이 판정한다).
+- [ ] **Step 4:** REQ-128~130 E2E green과 누수 0을 확인한다. REQ-127 green은 Task 9 Step 4에서 확인한다.
 - [ ] **Step 5:** Commit `feat(stack): resource limits, service state and load observation on real stacks; resource self-tests`
 
 ### Task 9: 비교 설정·변형 이미지·표 1
@@ -261,6 +276,7 @@
   - chaosblade-jvm argv에 `${chaos.db.kind}`
 - Create: `config/compare-community.yaml`, `config/compare-analytics.yaml`, `docker/{community,analytics}-{cm4sb,cbjvm}/Dockerfile`(spike 기록 §2, `ADD --chmod=755`, 체크섬·다이제스트는 tools.lock 값)
 - Modify: `report/RenderComparisonCli.java`, `report/ComparisonRenderer.java`(표 1 키 (설정 파일, 주입기), "설정" 열)
+- Create(조건부): `config/local/compare-petclinic-local.yaml`(Task 1에서 pumba-stress가 로컬에서만 안 되면, 그 주입기를 뺀 로컬 실행용)
 - Test: `RunPlannerTest`(REQ-146), `ComparisonRendererTest`(REQ-138), `ToolsLockTest`(새 Dockerfile)
 
 - [ ] **Step 1:** 실패 테스트를 쓴다.
@@ -274,6 +290,7 @@
 - [ ] **Step 4:** 단위 테스트를 확인한다. 이어서 아래를 실행한다(Task 8 E2E 포함). 전부 PASSED, 누수 0이어야 한다.
   - `./gradlew buildImages serviceSelfTest -Pchaos.config=config/compare-petclinic.yaml -Pchaos.strictImages=true`
   - 같은 명령을 community·analytics 설정으로 한 번씩(REQ-137)
+  - 기대: petclinic은 전부 PASSED. community·analytics는 `ServiceInjectorSelfTest`의 cm4sb·chaosblade-jvm PASSED, REQ-127은 skip, REQ-128~130은 PASSED(petclinic 스택)
 - [ ] **Step 5:** Commit `feat(compare): phase-3 compare configs, tainted variants and per-config injector info`
 
 ### Task 10: 비교 실행과 회귀
@@ -301,7 +318,7 @@
   - `docs/reports/notes.md`
   - `.github/workflows/compare.yml`(self-test 단계 이름)
   - `docs/superpowers/requirements/2026-11-30-tool-comparison-requirements.md`(REQ-103 → 🟢)
-- Test: `docs/DocDriftTest.java`(scope에 3단계 명세 추가, 도구 12개, D-31~38, 셀 키 정규식 `[SKIR]`, README 명령, decisions Pumba 표 5행, matrix SERVICE 섹션·S8), `gate/WorkflowContractTest.java`(단계 이름 단언), `build.gradle` `gateExpectedClasses`(새 단위 테스트 클래스)
+- Test: `docs/DocDriftTest.java`(scope에 3단계 명세 추가, 도구 12개, D-31~38 표 행, 셀 키 정규식 `[SKIR]`, README 명령, decisions Pumba 표 5행, matrix에 SERVICE 도메인 행(R1·R2)과 S8 행), `gate/WorkflowContractTest.java`(단계 이름 단언, REQ-153 발동 시 `--stress-image`), `build.gradle` `gateExpectedClasses`(누락 점검만)
 
 - [ ] **Step 1:** DocDriftTest·WorkflowContractTest에 새 단언을 추가하고 FAIL을 확인한다.
 - [ ] **Step 2:** 문서를 쓴다. writing-documentation 규칙을 따른다(권장 경로 먼저, 자기 평가 금지). 결론은 Task 10 실측 수치를 인용한다.
@@ -321,7 +338,7 @@
   - 스펙 준수 리뷰 → 코드 품질 리뷰(`pr-review-toolkit:code-reviewer`)
   - 지적 분류
 - [ ] **Step 2:** `fix/deferred-minors`가 병합된 뒤 main 기준으로 rebase하고 PR을 연다. 라벨 `run-compare`를 붙인다.
-- [ ] **Step 3:** Compare run이 green이면 run URL을 REQ-140 증거로 기록하고(문서 커밋), decisions.md Pumba 표의 CI 열을 채운다.
+- [ ] **Step 3:** Compare run이 green이면 run URL을 REQ-140 증거로 기록하고(문서 커밋), decisions.md Pumba 표의 CI 열을 채운다. CI 결과가 Task 1 로컬 결과와 다르면(설계 §5.6) 역전파한다: Task 9 설정(`unsupported` 또는 로컬 전용 설정) → Task 10 해당 실행 재실행 → Task 11 문서 갱신 → 라벨 run 재실행.
 - [ ] **Step 4:** 문서를 Drive·Evernote에 올리고 메모리를 갱신한다.
 
 ## 자기검토
