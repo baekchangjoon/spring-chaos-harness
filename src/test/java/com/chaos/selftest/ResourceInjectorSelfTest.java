@@ -46,7 +46,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * 자원 주입기 self-test(3단계 설계 5.10·6장, REQ-127·128). selfTest: resource 주입기 × 자원 종류마다 서비스 스택 1개를 띄워
- * 제한 적용 → 주입 → 확인(active) → HTTP 증상(상태 &lt; 500) → 원복 → 깨끗함 → 제한 원복을 확인한다. 의존성 장애용
+ * 제한 적용 → 주입 → 확인(active) → HTTP 증상(상태 &lt; 500, 사망 없음) → 원복 → 깨끗함 → 제한 원복을 확인한다. 의존성 장애용
  * ServiceInjectorSelfTest 와 분리한 이유: CPU·메모리 종류를 의존성 스펙과 "비-2xx" 단언으로 검사하지 않게 하기 위해서다.
  * REQ-127 은 -Pchaos.config 의 resource 주입기를 열거하고(없으면 0건), REQ-128 은 전용 설정(resource-selftest.yaml)으로 돈다.
  */
@@ -72,14 +72,6 @@ class ResourceInjectorSelfTest {
 
     static TargetConfig targetFor(CommandInjectorConfig c) {
         return c.selfTestTarget() != null ? CFG.target(c.selfTestTarget()) : CFG.publicTargets().get(0);
-    }
-
-    /**
-     * ChaosBlade mem load 는 퍼센트를 호스트 메모리 기준으로 잡아 컨테이너를 죽일 수 있다(spike 관측, 설계 5.5) —
-     * 이 조합만 "사망 또는 active" 를 허용한다(REQ-127 기대표).
-     */
-    static boolean deathAllowed(String name, FaultKind kind) {
-        return "chaosblade-res".equals(name) && kind == FaultKind.MEM_PRESSURE;
     }
 
     @ParameterizedTest(name = "[{0}] {1}")
@@ -118,49 +110,27 @@ class ResourceInjectorSelfTest {
         ResourceLimit limit = kind == FaultKind.CPU_SATURATE ? ResourceLimit.CPU_1CORE : ResourceLimit.MEM_1024;
         ServiceState start = env.serviceState();
         env.applyLimit(limit);
-        boolean died = false;
         boolean restored;
+        Verification vc;
         FaultHandle h = null;
         try {
-            FaultSpec spec = spec(kind, kind == FaultKind.MEM_PRESSURE ? u0(env, what) : 0);
-            try {
-                h = inj.inject(spec);
-            } catch (RuntimeException e) {
-                if (!(deathAllowed(name, kind) && env.serviceState().diedSince(start))) {
-                    throw e;
-                }
-                died = true;
-            }
-            if (!died) {
-                Verification va = h.verifyActive();
-                died = deathAllowed(name, kind) && env.serviceState().diedSince(start);
-                if (!died) {
-                    assertThat(va).as(what + " verifyActive").isEqualTo(Verification.ACTIVE);
-                    HttpProbe.Result r = env.probe(path, 15);
-                    died = deathAllowed(name, kind) && env.serviceState().diedSince(start);
-                    if (!died) {
-                        assertThat(r.responded() && r.status() < 500).as(what + " HTTP 상태 < 500: " + r).isTrue();
-                    }
-                }
-            }
+            h = inj.inject(spec(kind, kind == FaultKind.MEM_PRESSURE ? u0(env, what) : 0));
+            assertThat(h.verifyActive()).as(what + " verifyActive").isEqualTo(Verification.ACTIVE);
+            HttpProbe.Result r = env.probe(path, 15);
+            assertThat(r.responded() && r.status() < 500).as(what + " HTTP 상태 < 500: " + r).isTrue();
+            assertThat(env.serviceState().diedSince(start)).as(what + " 컨테이너 사망").isFalse();
         } finally {
             if (h != null) {
                 h.close();
             }
-            // 살아 있으면 제한을 유지한 채 깨끗함을 본다(설계 5.3 10단계). 사망했으면 제한 원복(재기동) 뒤에 본다
-            if (!died && !env.serviceState().diedSince(start)) {
-                assertThat(inj.verifyClean(Dependency.SERVICE)).as(what + " verifyClean").isEqualTo(Verification.INACTIVE);
-            } else {
-                died = true;
-            }
+            // 제한을 유지한 채 깨끗함을 본다(설계 5.3 10단계)
+            vc = inj.verifyClean(Dependency.SERVICE);
             restored = env.restoreLimit(limit);
         }
+        assertThat(vc).as(what + " verifyClean").isEqualTo(Verification.INACTIVE);
         assertThat(restored).as(what + " 제한 원복").isTrue();
         assertThat(ResourceSelfTestSupport.inspect(serviceId, "{{.State.Running}}")).as(what + " running").isEqualTo("true");
-        if (died) {
-            assertThat(inj.verifyClean(Dependency.SERVICE)).as(what + " 재기동 뒤 verifyClean").isEqualTo(Verification.INACTIVE);
-        }
-        assertThat(env.awaitBaseline(path, base.status(), died ? 120 : 30)).as(what + " baseline 복귀").isTrue();
+        assertThat(env.awaitBaseline(path, base.status(), 30)).as(what + " baseline 복귀").isTrue();
     }
 
     /** 제한 하 무부하 사용량 U0(MiB). docker stats 가 시작 직후 비면 3회까지 다시 읽는다. */

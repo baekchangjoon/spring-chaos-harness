@@ -117,3 +117,16 @@
 | 5. `--stress-image` 요구 | 기본 `ghcr.io/alexei-led/stress-ng:latest`(`/cg-inject` 포함, 다중 아키텍처 다이제스트 `sha256:6f5de542…`). cgroup 부모 방식은 `--inject-cgroup` 없이 동작 | (대기) | `pumba.stressImage`에 이 다이제스트를 고정. `stressng.image`(바이너리 추출용 `alexeiled/stress-ng`, `sha256:91f1313a…`)와 별개 키 |
 
 같은 spike에서 R2 여유도 확인했다. 1024MiB 제한에서 U0는 488MiB였다. 판정 프로브 10회 뒤 RSS는 +12MiB, 40회 뒤 +24MiB 늘었다. cleanMb 여유(0.3 × bytes ≈ 96MiB)보다 작으므로 계수는 그대로 둔다.
+
+## 3단계 확인 기록: ChaosBlade mem-percent (2026-12-01)
+
+Task 9 self-test에서 chaosblade-res MEM_PRESSURE(`blade create mem load --mode ram --mem-percent 85`)가 서비스 컨테이너는 살려 둔 채 stressor만 OOM-kill돼 부하가 관측되지 않았다. `--mem-percent`의 기준을 확인했다. ChaosBlade 1.8.2, `eclipse-temurin:21-jre` 컨테이너(`--memory 1024m`), 호스트 MemTotal 32GB(32,810,996kB), 측정 시 호스트 사용 약 1.35GB(MemTotal − MemAvailable).
+
+| `--mem-percent` | 컨테이너 메모리 증가 | 비고 |
+|---|---|---|
+| 1 | 약 0MiB | 호스트 사용률이 이미 1%를 넘는다 |
+| 2 | 약 0MiB | 같다 |
+| 5 | 약 +700MiB | 32GB × 5% − 호스트 사용량 |
+| 6 | 약 +955MiB | 1024MiB 한도 근처, OOM 직전 |
+
+결론: `--mem-percent`는 "P% 할당"이 아니라 "호스트 전체 사용률을 MemTotal의 P%까지 채움"이다. 1.8.2에는 절대 바이트나 cgroup 한도 기준 모드가 없다. 1단계가 호스트 RAM의 1%(이 호스트에서 약 328MB)이고 결과가 다른 프로세스의 사용량에 따라 달라지므로, R2의 바이트 목표(약 320MiB)를 1024MiB 제한 안에서 맞출 수 없다. 그래서 chaosblade-res는 MEM_PRESSURE를 `unsupported`(N/S)로 선언한다(도구 한계, INVALID 셀이 아니다). CPU_SATURATE(R1)는 지원한다. 설계 rev 3.3 §10.4, 요구사항 rev 2.2.

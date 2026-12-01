@@ -1,6 +1,6 @@
 # 3단계 설계: 자원 장애 도구 비교와 비교 범위 확장
 
-- 상태: rev 3 (2026-12-01). rev 1 → rev 2: 3-벤더 리뷰(Claude Fable 5.2, GPT 5.6 Sol, GLM-5) 반영. rev 2 → rev 3: 바뀐 부분 재리뷰(Fable)와 추가 spike(§11) 반영. rev 3.1·3.2: 요구사항명세 리뷰에서 역전파된 계약(§10.2, §10.3). 처리 내역은 §10.
+- 상태: rev 3 (2026-12-01). rev 1 → rev 2: 3-벤더 리뷰(Claude Fable 5.2, GPT 5.6 Sol, GLM-5) 반영. rev 2 → rev 3: 바뀐 부분 재리뷰(Fable)와 추가 spike(§11) 반영. rev 3.1·3.2: 요구사항명세 리뷰에서 역전파된 계약(§10.2, §10.3). rev 3.3: 구현 중 역전파(§10.4). 처리 내역은 §10.
 - 선행 문서: `2026-11-30-tool-comparison-design.md`(2단계, rev 3), `2026-11-30-config-and-injector-spi-design.md`(1단계)
 - spike 기록: `docs/tool-comparison/spike-2026-12-01.md`
 - 대상 코드 결함은 고치지 않는다(1·2단계와 같다).
@@ -143,6 +143,7 @@ R1·R2 시도 1회의 순서. 반복 3회는 이 순서를 시도마다 처음�
 - 대상 컨테이너가 멈춰 있거나 없으면 `recover`는 상태 파일을 지우고 exit 0이다. 사망한 컨테이너에 `docker exec`를 시도하다 원복 실패로 번지지 않게 하기 위해서다.
 - ChaosBlade와 stress-ng 바이너리는 stack 범위 `prepare` 훅에서 대상 컨테이너에 한 번 `docker cp`로 복사한다(2단계 chaosblade-net 방식). inject의 60초 안에 복사 시간이 들어가지 않게 하기 위해서다. 대상 이미지에 `sh`, `head`, `tail`, `sleep`이 있어야 한다. petclinic(`eclipse-temurin:21-jre`)에서는 확인됐다. tainted 대상에는 R1·R2를 돌리지 않는다.
 - ChaosBlade `mem load`는 퍼센트만 받고, spike에서 기준이 컨테이너 한도가 아니라 호스트 메모리로 보였다(768MB 컨테이너가 수 초 안에 OOMKilled). 이 동작은 고치지 않고 측정 대상으로 둔다. §5.3의 사망 경로가 RED로 기록하고, 사용 특이 사항이 원인을 설명한다.
+- rev 3.3: 구현 중 측정에서 `--mem-percent`는 호스트 전체 사용률 목표로 확인됐다. 바이트 목표를 맞출 수 없어 chaosblade-res의 MEM_PRESSURE는 `unsupported`(N/S)다. R2 측정 도구는 3종이다(§10.4).
 
 ### 5.6 Pumba stress 확인 항목(첫 구현 태스크)
 
@@ -344,3 +345,7 @@ petclinic 서비스 컨테이너, macOS arm64.
 - 자원 self-test는 `selfTest: resource` 주입기가 없는 설정에서 skip.
 - 어댑터 PID 파일은 inject마다 다시 쓰고, recover는 cmdline을 확인한 뒤 kill한다.
 - 부분 INVALID 처리와 로컬 전용 설정 위치(`config/local/`).
+
+### 10.4 구현 중 역전파(rev 3.3)
+
+- chaosblade-res MEM_PRESSURE는 N/S. blade 1.8.2 `mem load --mode ram --mem-percent P`는 호스트 전체 사용률이 MemTotal의 P%에 이를 때까지 채운다(컨테이너 한도·절대 바이트 모드 없음). 1단계가 호스트 RAM의 1%이고 다른 사용량에 따라 0 또는 목표의 2배가 되어 1024MiB 제한 안에서 R2 바이트 목표를 맞출 수 없다. 측정표는 `docs/tool-comparison/decisions.md` "3단계 확인 기록: ChaosBlade mem-percent". 요구사항 rev 2.2.

@@ -25,7 +25,7 @@
 | cm4sb | compare-community.yaml | Chaos Monkey for Spring Boot | 2.7.2 | IN_PROCESS | Spring @Repository 메서드 호출; CALL_ERROR=DataAccessResourceFailureException | self-reported | CALL_ERROR, LATENCY |
 | cm4sb | compare-petclinic.yaml | Chaos Monkey for Spring Boot | 4.0.0 | IN_PROCESS | Spring @Repository 메서드 호출; CALL_ERROR=DataAccessResourceFailureException | self-reported | CALL_ERROR, LATENCY |
 | docker-pause | compare-petclinic.yaml | docker CLI(pause) | Docker Engine | CONTAINER_RUNTIME | 컨테이너 전체 정지(docker pause) | independent | DOWN_BLACKHOLE |
-| chaosblade-res | compare-petclinic.yaml | ChaosBlade cpu/mem | 1.8.2 | CONTAINER_RUNTIME | 서비스 컨테이너 안 ChaosBlade 실험(cpu fullload / mem load --mode ram, 퍼센트) | independent | CPU_SATURATE, MEM_PRESSURE |
+| chaosblade-res | compare-petclinic.yaml | ChaosBlade cpu/mem | 1.8.2 | CONTAINER_RUNTIME | 서비스 컨테이너 안 ChaosBlade 실험(cpu fullload) | independent | CPU_SATURATE |
 | pumba-stress | compare-petclinic.yaml | Pumba stress | 1.6.0 | CONTAINER_RUNTIME | 서비스 컨테이너 cgroup 을 부모로 하는 stress-ng 보조 컨테이너 | independent | CPU_SATURATE, MEM_PRESSURE |
 | shell-stress | compare-petclinic.yaml | sh (docker exec) | Docker Engine | CONTAINER_RUNTIME | 서비스 컨테이너 안 쉘 프로세스(CPU 루프 / head\|tail 메모리 점유) | independent | CPU_SATURATE, MEM_PRESSURE |
 | stress-ng | compare-petclinic.yaml | stress-ng | alexeiled/stress-ng (tools.lock 다이제스트) | CONTAINER_RUNTIME | 서비스 컨테이너 안 stress-ng 프로세스(정적 바이너리 복사) | independent | CPU_SATURATE, MEM_PRESSURE |

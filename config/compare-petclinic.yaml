@@ -261,7 +261,7 @@ injectors:
   chaosblade-res:
     type: command
     injectionPoint: CONTAINER_RUNTIME
-    unit: "서비스 컨테이너 안 ChaosBlade 실험(cpu fullload / mem load --mode ram, 퍼센트)"
+    unit: "서비스 컨테이너 안 ChaosBlade 실험(cpu fullload)"
     verifyMode: independent
     selfTest: resource
     selfTestTarget: petclinic
@@ -277,14 +277,9 @@ injectors:
         verifyCleanCommand: [scripts/injectors/observe-load.sh, cpu, "${chaos.service.container}", expect-clean, "80"]
         verifyCleanExpect: clean
         timeoutSeconds: 60
-      MEM_PRESSURE:
-        inject: [scripts/injectors/chaosblade-res.sh, inject, "${chaos.service.container}", mem, "${chaos.fault.bytes}", "${chaos.fault.pct}"]
-        recover: [scripts/injectors/chaosblade-res.sh, recover, "${chaos.service.container}"]
-        verify: [scripts/injectors/observe-load.sh, mem, "${chaos.service.container}", expect-active, "${chaos.fault.activeMb}"]
-        verifyExpect: active
-        verifyCleanCommand: [scripts/injectors/observe-load.sh, mem, "${chaos.service.container}", expect-clean, "${chaos.fault.cleanMb}"]
-        verifyCleanExpect: clean
-        timeoutSeconds: 60
+      # N/S(3단계 결정): blade mem load 의 --mem-percent 는 호스트 전체 사용률 목표(/proc/meminfo, 컨테이너 한도 아님)라
+      # 1024MiB 제한 안에서 바이트 목표를 맞출 수 없다(1%=호스트 RAM 의 1%, 다른 사용량에 따라 0 또는 2배). decisions.md 참고
+      MEM_PRESSURE: unsupported
       DOWN_REFUSE: unsupported
       DOWN_BLACKHOLE: unsupported
       LATENCY: unsupported

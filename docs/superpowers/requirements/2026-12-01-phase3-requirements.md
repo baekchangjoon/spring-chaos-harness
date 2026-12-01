@@ -2,7 +2,7 @@
 
 > 출처(design spec): docs/superpowers/specs/2026-12-01-phase3-resource-faults-design.md (rev 3.1)
 > 완료 정의(DoD): 커버리지 대상 요구사항이 모두 ≥1개의 통과 수용 테스트(또는 아래 표기 규약의 실행 기록)를 가짐. 예외: REQ-140(CI 라벨 run)은 PR을 연 뒤 충족하고 병합 전에 green이어야 한다.
-> REQ-ID는 REQ-107부터 이어 쓴다(REQ-065~106은 2단계 명세). rev 2: 3-벤더 리뷰 반영(맨 끝 처리 표).
+> REQ-ID는 REQ-107부터 이어 쓴다(REQ-065~106은 2단계 명세). rev 2: 3-벤더 리뷰 반영(맨 끝 처리 표). rev 2.2: chaosblade-res MEM_PRESSURE N/S(구현 중 역전파, 맨 끝).
 
 ## 표기 규약
 
@@ -188,7 +188,7 @@
 |---|---|---|
 | shell-stress | active → HTTP 상태 < 500 → recover → clean | 같다 |
 | stress-ng | 같다 | 같다 |
-| chaosblade-res | 같다 | 사망 또는 active 중 하나가 관측되고, 제한 원복 뒤 컨테이너 running이며 clean(spike에서 OOM 관측) |
+| chaosblade-res | 같다 | `unsupported`(N/S, rev 2.2). `--mem-percent`가 호스트 전체 사용률 목표라 바이트 목표를 맞출 수 없다. self-test 대상이 아니다 |
 | pumba-stress | §5.6 확인 결과 CI에서 지원이면 위와 같다. 미지원이면 `unsupported`(N/S)이고 self-test 대상이 아니다 | 같다 |
 
 - 검증 레벨: Docker E2E (`ResourceInjectorSelfTest#injectorKindOnServiceStack`)
@@ -278,7 +278,7 @@
 - 수용기준:
   - Given `compare-petclinic.yaml`, When `RunPlanner.plan()`, Then 아래 셀이 반복 3으로 계획된다.
     - S8 × 지연 주입기 6종(toxiproxy, netem, pumba, chaosblade-net, chaosblade-jvm, cm4sb)
-    - R1·R2 × SERVICE 주입기 4종(N/S 포함). SERVICE 단위의 시나리오 순서는 R1 → R2로 고정한다(R2 사망 뒤 재기동된 JVM이 R1을 오염시키지 않게)
+    - R1·R2 × SERVICE 주입기 4종(N/S 포함). 측정 셀은 R1 4종, R2 3종이다(chaosblade-res × R2는 N/S, rev 2.2). SERVICE 단위의 시나리오 순서는 R1 → R2로 고정한다(R2 사망 뒤 재기동된 JVM이 R1을 오염시키지 않게)
   - Given `compare-community.yaml`·`compare-analytics.yaml`, Then 아래가 성립한다.
     - 대상은 각 1개이고, 주입기는 toxiproxy·cm4sb·chaosblade-jvm이다.
     - 시나리오 {S0, S2, S4, S7, S8}를 계획하고 S2·S4·S7·S8은 repeat 3이다.
@@ -390,7 +390,7 @@
 | REQ-152 | 도메인별 지원 집합 검증 | `ReportVerifierTest` | Unit | 🔴 planned |
 | REQ-125 | observe-load 모드 | `ObserveLoadScriptTest` | Unit | 🔴 planned |
 | REQ-126 | verifyCleanCommand | `CommandInjectorTest`, `HarnessConfigTest` | Unit | 🔴 planned |
-| REQ-127 | 주입기 × 종류 기대 결과 | `ResourceInjectorSelfTest#injectorKindOnServiceStack` | Docker E2E | 🔴 7/8 green — chaosblade-res MEM_PRESSURE: stressor 만 OOM-kill(컨테이너 생존), verifyActive INACTIVE. 기대표(사망 또는 active)와 불일치, 결정 대기 |
+| REQ-127 | 주입기 × 종류 기대 결과 | `ResourceInjectorSelfTest#injectorKindOnServiceStack` (지원 7조합 + chaosblade-res MEM N/S 확인) | Docker E2E | 🟢 green (Task 9, petclinic serviceSelfTest) |
 | REQ-128 | 무동작 주입기 INVALID | `ResourceInjectorSelfTest#noOpInjectorIsInvalid` | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
 | REQ-129 | 실패 경로 제한 원복 | `ResourceLimitRestoreSelfTest#limitsRestoredOnFailurePaths` [failing, verify-error, killer] | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
 | REQ-130 | 사망 실행 완결 | `ResourceLimitRestoreSelfTest#deathAttemptsAreRedAndRunVerifies` | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
@@ -465,3 +465,8 @@ Coverage: 0/47 green (0%) — target 100% (대상: Must 40 + 미연기 Should 7)
 | I9 정지 컨테이너의 PID 파일 | 반영: REQ-131 PID 파일 재작성·cmdline 확인 |
 | I10 journal 필드명·decisions 형식 | 반영: `domain`, 표 행 |
 
+## 구현 중 역전파(rev 2.2)
+
+| 사유 | 처리 |
+|---|---|
+| Task 9 self-test에서 chaosblade-res MEM_PRESSURE가 verifyActive INACTIVE(stressor만 OOM-kill). 측정 결과 blade 1.8.2 `mem load --mode ram --mem-percent P`는 P% 할당이 아니라 호스트 전체 사용률이 MemTotal의 P%에 이를 때까지 채운다(32GB 호스트, 사용 약 1.35GB, 1024m 제한: 1%·2% → +0MiB, 5% → 약 +700MiB, 6% → 약 +955MiB). 1단계 = 호스트 RAM 1%(약 328MB)이고 호스트 사용량에 따라 달라져 바이트 목표(약 320MiB)를 맞출 수 없다 | 반영: chaosblade-res는 MEM_PRESSURE를 `unsupported`(N/S)로 선언(도구 한계, INVALID 셀이 아니다). REQ-127 기대표, REQ-146 측정 셀 수(R2 3종) 갱신. 측정표는 decisions.md "3단계 확인 기록: ChaosBlade mem-percent" |
