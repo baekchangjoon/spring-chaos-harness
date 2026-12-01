@@ -103,3 +103,17 @@
 | D-28 | CTK 결과는 `status`와 `deviated`를 합쳐 기록, 프록시 비활성 액션 뒤 3초 대기 | CTK 저널은 가설이 깨져도 `status: completed`. Toxiproxy 프록시 비활성 직후 열린 풀 커넥션이 요청 1건을 더 처리해 가설이 통과했다(손 재현) | 대기 시간이 짧으면 다른 환경에서 다시 놓칠 수 있다 |
 | D-29 | 다른 설정으로 `buildImages`를 돌리면 변형 이미지가 stale — 비교 전에는 비교 설정으로 빌드(README) | 기본 이미지는 jar 를 다시 빌드할 때마다 ID 가 바뀌고, 변형은 기본 이미지 ID 를 라벨로 기억한다. strict 게이트가 잡았다 | 비교 job 은 항상 비교 설정으로 빌드하므로 CI 영향 없음 |
 | D-30 | S2(3000ms)의 PASS/RED 차이는 도구 비교 근거로 쓰지 않는다 | 네트워크 계층 도구들의 응답(39~42초)이 40초 판정 경계에 걸려 같은 앱 동작이 도구마다 다른 verdict 가 됐다. 경계 표식(⏱)과 선택 가이드에 명시 | 프로브 타임아웃은 기준선 비교 때문에 바꾸지 않았다(D-15) |
+
+## 3단계 확인 기록: Pumba stress (2026-12-01)
+
+설계 §5.6의 확인 항목. 로컬은 macOS arm64 Docker Desktop(cgroup v2), Pumba 1.6.0, petclinic 서비스에 `--cpus 1 --memory 1024m`을 건 상태다. CI 열은 PR 라벨 실행 뒤 채운다.
+
+| 항목 | 로컬 | CI | 결정 |
+|---|---|---|---|
+| 1. cgroup v2에서 동작 | 동작함. `pumba stress --stressors "--cpu 4 --cpu-load 100"`에서 서비스 CPU 99.4%, 응답 129~175ms | (대기) | 지원으로 설정 |
+| 2. `docker stats <대상>`에 부하 합산 | 합산됨. CPU 99.4%, 메모리 `--vm-bytes 320M`에서 488 → 810MiB | (대기) | `observe-load.sh`로 그대로 관측 |
+| 3. 보조 컨테이너 라벨 | `test-run` 라벨은 붙일 수 없음. Pumba가 `com.gaiaadm.pumba.kind=stress`, `com.gaiaadm.pumba.target=<대상 컨테이너 ID>`를 붙인다 | (대기) | REQ-153 구현: `HelperSweeper`와 누수 검사가 `com.gaiaadm.pumba.kind=stress` + 대상 ID로 찾는다 |
+| 4. 조기 종료 | `docker stop -t 20 <pumba>`(SIGTERM)로 보조 컨테이너까지 제거됨, CPU 0.6%로 복귀 | (대기) | 2단계 pumba.sh와 같은 stop → rm 순서 |
+| 5. `--stress-image` 요구 | 기본 `ghcr.io/alexei-led/stress-ng:latest`(`/cg-inject` 포함, 다중 아키텍처 다이제스트 `sha256:6f5de542…`). cgroup 부모 방식은 `--inject-cgroup` 없이 동작 | (대기) | `pumba.stressImage`에 이 다이제스트를 고정. `stressng.image`(바이너리 추출용 `alexeiled/stress-ng`, `sha256:91f1313a…`)와 별개 키 |
+
+같은 spike에서 R2 여유도 확인했다. 1024MiB 제한에서 U0는 488MiB였다. 판정 프로브 10회 뒤 RSS는 +12MiB, 40회 뒤 +24MiB 늘었다. cleanMb 여유(0.3 × bytes ≈ 96MiB)보다 작으므로 계수는 그대로 둔다.
