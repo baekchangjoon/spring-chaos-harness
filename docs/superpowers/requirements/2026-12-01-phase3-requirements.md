@@ -377,7 +377,7 @@
 | REQ-112 | 기존 설정 로드·계획 유지 | `HarnessConfigTest`, `RunPlannerTest` | Unit | 🔴 planned |
 | REQ-113 | wiring.SERVICE 거부 | `HarnessConfigTest` | Unit | 🔴 planned |
 | REQ-114 | SERVICE 단위·셀 키·journal 매칭 | `RunPlannerTest`, `ReportVerifierTest` | Unit | 🔴 planned |
-| REQ-115 | skipped·루트 리포트 유지 | `RunPlannerTest` + 루트 `chaosReport`/`verifyReport` 실행 기록 | Unit+E2E | 🔴 planned |
+| REQ-115 | skipped·루트 리포트 유지 | `RunPlannerTest` + 루트 `chaosReport`/`verifyReport` 실행 기록 — 루트 run `20261201-221101-89da` verifyReport OK, 81셀(키 집합 동일), INVALID 0, `meta.json.skipped` = [] 동일, 변화 1셀(analytics S4 경계) notes.md 기록, 누수 0 | Unit+E2E | 🟢 green (Task 10) |
 | REQ-116 | SERVICE direct 배선 | `ScenarioClassSupportTest` | Unit | 🔴 planned |
 | REQ-117 | S8 정의·판정 | `ScenarioJudgeTest`, `ScenarioIdTest` | Unit | 🔴 planned |
 | REQ-118 | R1 정의·판정 | `ScenarioRunnerTest` | Unit | 🔴 planned |
@@ -404,11 +404,11 @@
 | REQ-137 | tainted self-test | `serviceSelfTest` × 2 실행 기록 | Docker E2E | 🟢 green (Task 9, community·analytics: `ServiceInjectorSelfTest` [cm4sb]·[chaosblade-jvm] PASSED, 누수 0) |
 | REQ-138 | 표 1 설정 열 | `ComparisonRendererTest#table1PerConfigInjectorRows` | Unit | 🟢 green (Task 9) |
 | REQ-146 | 비교 설정 구성 | `RunPlannerTest#comparePetclinicPhase3Cells`, `#compareTaintedConfigs` | Unit | 🟢 green (Task 9) |
-| REQ-139 | petclinic 비교 실행 | `compareReport` 실행 기록 | E2E | 🔴 planned |
+| REQ-139 | petclinic 비교 실행 | `compareReport` 실행 기록 — run `20261201-212202-0b44` verifyReport OK, 70셀(PASS 29 / RED 16 / N/S 25), INVALID 시도 0, N/S 아닌 셀 attempts = repeat, 누수 0(`--all-labels --tc-image --stress-image`) | E2E | 🟢 green (Task 10) |
 | REQ-140 | CI 비교 job | `compare.yml` run URL | E2E | 🔴 planned |
-| REQ-141 | tainted 비교 실행 | `compareReport` × 2 실행 기록 | E2E | 🔴 planned |
-| REQ-142 | auth-user 비교 실행 | `compareReport` 실행 기록 | E2E | 🔴 planned |
-| REQ-143 | SERVICE 셀 실행 | REQ-139 실행 기록(`verifyReport` ①) | E2E | 🔴 planned |
+| REQ-141 | tainted 비교 실행 | `compareReport` × 2 실행 기록 — community run `20261201-215924-6891`, analytics run `20261201-220532-fb86`: 각 verifyReport OK, 15셀(PASS 14 / N/S 1), INVALID 시도 0, attempts = repeat, 누수 0 | E2E | 🟢 green (Task 10) |
+| REQ-142 | auth-user 비교 실행 | `compareReport` 실행 기록 — run `20261201-132143-a08a` verifyReport OK, 40셀, 누수 0(전후), 2단계 매트릭스 REQ-103 🟢 갱신 | E2E | 🟢 green (Task 10) |
+| REQ-143 | SERVICE 셀 실행 | REQ-139 실행 기록(`verifyReport` ①) — run `20261201-212202-0b44`에서 `ServiceResourceScenarioTest` 4단위 PASSED, R1×4·R2×4 셀 생성(R2 chaosblade-res N/S), verifyReport OK | E2E | 🟢 green (Task 10) |
 | REQ-144 | matrix SERVICE·S8 행 | `DocDriftTest#matrixMatchesRender` + 행 단언 | Unit | 🔴 planned |
 | REQ-148 | usage-notes 12개 도구 | `DocDriftTest` | Unit | 🔴 planned |
 | REQ-149 | decisions D-31~38 | `DocDriftTest` | Unit | 🔴 planned |
