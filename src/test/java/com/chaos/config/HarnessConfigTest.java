@@ -256,6 +256,15 @@ class HarnessConfigTest {
     }
 
     @Test
+    @DisplayName("defaults.probeTimeoutSeconds 가 1 미만이면 로드 오류")
+    void probeTimeoutMustBePositive() {
+        assertThatThrownBy(() -> load("defaults: { probeTimeoutSeconds: 0 }\n" + VALID))
+                .isInstanceOf(ConfigException.class).hasMessageContaining("probeTimeoutSeconds");
+        assertThatThrownBy(() -> load("defaults: { probeTimeoutSeconds: -3 }\n" + VALID))
+                .isInstanceOf(ConfigException.class).hasMessageContaining("probeTimeoutSeconds");
+    }
+
+    @Test
     @DisplayName("REQ-020: payloadTemplate 의 ${chaos.uuid} 는 렌더링마다 새 값")
     void payloadTemplateUuid() throws IOException {
         HarnessConfig cfg = load(VALID.replace("    db: { kind", KAFKA_CHAIN_BLOCK + "    db: { kind"));

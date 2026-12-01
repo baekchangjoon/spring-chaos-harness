@@ -126,7 +126,11 @@ public final class ConfigLoader {
         if (rootNode.has("defaults")) {
             JsonNode d = obj(rootNode.get("defaults"), "defaults");
             keys(d, "defaults", "probeTimeoutSeconds");
-            defaults = new HarnessConfig.Defaults(optInt(d, "defaults", "probeTimeoutSeconds", HarnessConfig.Defaults.DEFAULT_PROBE_TIMEOUT));
+            int probeTimeout = optInt(d, "defaults", "probeTimeoutSeconds", HarnessConfig.Defaults.DEFAULT_PROBE_TIMEOUT);
+            if (probeTimeout < 1) {
+                throw new ConfigException(null, "defaults.probeTimeoutSeconds", "1 이상이어야 한다: " + probeTimeout);
+            }
+            defaults = new HarnessConfig.Defaults(probeTimeout);
         }
 
         List<TargetConfig> targets = new ArrayList<>();
