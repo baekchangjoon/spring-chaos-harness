@@ -11,7 +11,8 @@ import org.testcontainers.DockerClientFactory;
 
 /**
  * 이미지 노후 판정(REQ-046). 사유 6가지: 라벨 없음, revision≠HEAD, ref 불일치(detached 포함),
- * chaos.dirty=true, 현재 작업트리 dirty, Dockerfile 해시 불일치. 기본은 경고, strict 면 실패.
+ * chaos.dirty=true, 현재 작업트리 dirty, Dockerfile 해시 불일치. 그 밖에 이미지 없음·설정한 source.dir 없음도
+ * 노후로 본다. 기본은 경고, strict 면 실패.
  */
 public final class ImageFreshness {
 
@@ -26,9 +27,13 @@ public final class ImageFreshness {
 
     public static Report check(TargetConfig t, Path harnessRoot) {
         SourceConfig src = t.source();
-        if (src == null || !Files.isDirectory(src.dir())) {
-            System.out.println("[freshness] " + t.name() + ": source 미지정/미존재로 점검 생략");
+        if (src == null) {
+            System.out.println("[freshness] " + t.name() + ": source 미지정으로 점검 생략");
             return new Report(t.name(), List.of(), true);
+        }
+        if (!Files.isDirectory(src.dir())) {
+            // 설정했는데 없으면 출처를 확인할 수 없다 — 생략으로 넘기지 않는다(strict 면 실패, 아니면 경고)
+            return new Report(t.name(), List.of("소스 디렉터리 없음: " + src.dir()), false);
         }
         List<String> reasons = new ArrayList<>();
         Map<String, String> labels;

@@ -139,6 +139,8 @@ class ImageFreshnessTest {
         TargetConfig t = target(r, null, "dockerfile:docker/test/Dockerfile",
                 "mkdir -p target && echo x > target/app-1.jar", "target/app-*.jar");
         build(t);
+        assertThat(ImageFreshness.labels(t.image())).as("라벨 값은 빌드에 쓴 Dockerfile 의 sha256")
+                .containsEntry("chaos.dockerfile.sha", ImageBuilder.sha256(df));
         assertThat(ImageFreshness.check(t, tmp).stale()).isFalse();
         Files.writeString(df, "FROM alpine:3.20\nCOPY app.jar /opt/app.jar\n");
         assertThat(ImageFreshness.check(t, tmp).reasons()).anyMatch(x -> x.contains("Dockerfile 해시"));
@@ -179,6 +181,25 @@ class ImageFreshnessTest {
         assertThatCode(() -> ImageFreshness.enforce(stale, false)).doesNotThrowAnyException();
         assertThatThrownBy(() -> ImageFreshness.enforce(stale, true)).isInstanceOf(AssertionError.class)
                 .hasMessageContaining("라벨 없음");
+    }
+
+    @Test
+    @DisplayName("REQ-045: detached HEAD 에서 빌드하면 chaos.ref=detached 라벨이 붙는다")
+    void detachedRefLabel() throws IOException {
+        Path r = repo();
+        sh(r, "git", "checkout", "-q", "--detach");
+        TargetConfig t = dockerBuild(r, null);
+        build(t);
+        assertThat(ImageFreshness.labels(t.image())).containsEntry("chaos.ref", "detached");
+    }
+
+    @Test
+    @DisplayName("REQ-046: source.dir 을 설정했는데 디렉터리가 없으면 생략이 아니라 노후(strict 면 실패)")
+    void missingSourceDirIsStaleNotSkipped() {
+        ImageFreshness.Report r = ImageFreshness.check(dockerBuild(tmp.resolve("no-such-dir"), null), tmp);
+        assertThat(r.skipped()).isFalse();
+        assertThat(r.reasons()).anyMatch(x -> x.contains("소스 디렉터리 없음"));
+        assertThatThrownBy(() -> ImageFreshness.enforce(r, true)).isInstanceOf(AssertionError.class);
     }
 
     @Test
@@ -225,5 +246,32 @@ class ImageFreshnessTest {
                 t.stimulus(), t.db(), t.env(), t.dependencies(), t.kafkaChain(), t.source(), t.visibility(),
                 Map.of("w", new com.chaos.config.VariantConfig(vdir.resolve("Dockerfile").toString())));
         assertThat(ImageFreshness.checkVariant(missing, "w", tmp).reasons()).anyMatch(x -> x.contains("이미지 없음"));
+    }
+
+    @Test
+    @DisplayName("REQ-083: 변형 Dockerfile 이 바뀌면 '(변형)' Dockerfile 해시 불일치로 stale, 같으면 그 사유가 없다")
+    void variantStaleWhenVariantDockerfileChanged() throws IOException {
+        Path r = repo();
+        TargetConfig base = dockerBuild(r, null);
+        build(base);
+        Path vdir = Files.createDirectories(tmp.resolve("variant" + SEQ.incrementAndGet()));
+        Path vdf = vdir.resolve("Dockerfile");
+        Files.writeString(vdf, "ARG BASE_IMAGE\nFROM ${BASE_IMAGE}\n");
+        TargetConfig t = new TargetConfig(base.name(), base.image(), base.port(), base.profile(), base.health(),
+                base.baseline(), base.stimulus(), base.db(), base.env(), base.dependencies(), base.kafkaChain(),
+                base.source(), base.visibility(), Map.of("v", new com.chaos.config.VariantConfig(vdf.toString())));
+        List<ImageBuilder.BuildResult> built = ImageBuilder.buildVariants(t, tmp);
+        assertThat(built).singleElement().satisfies(b -> assertThat(b.status()).as(b.message())
+                .isEqualTo(ImageBuilder.BuildResult.Status.OK));
+        String variantImage = com.chaos.support.VariantImages.resolve(t.image(), "v");
+        try {
+            assertThat(ImageFreshness.labels(variantImage)).containsEntry("chaos.dockerfile.sha", ImageBuilder.sha256(vdf));
+            assertThat(ImageFreshness.checkVariant(t, "v", tmp).stale()).as("방금 빌드한 변형").isFalse();
+            Files.writeString(vdf, "ARG BASE_IMAGE\nFROM ${BASE_IMAGE}\nRUN true\n");
+            assertThat(ImageFreshness.checkVariant(t, "v", tmp).reasons()).contains("Dockerfile 해시 불일치(변형)");
+        } finally {
+            // buildVariants 는 test-run 라벨을 다시 달지 않으므로(REQ-082) 이 이미지는 직접 지운다
+            Proc.run(null, List.of("docker", "rmi", "-f", variantImage));
+        }
     }
 }
