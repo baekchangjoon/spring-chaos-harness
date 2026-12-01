@@ -1,11 +1,14 @@
 package com.chaos.support;
 
 import com.github.dockerjava.api.DockerClient;
+import com.github.dockerjava.api.exception.ConflictException;
 import com.github.dockerjava.api.exception.NotFoundException;
 import com.github.dockerjava.api.model.Container;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.testcontainers.DockerClientFactory;
 
@@ -27,27 +30,34 @@ public final class HelperSweeper {
         DockerClient c = DockerClientFactory.instance().client();
         List<Container> labeled = c.listContainersCmd().withShowAll(true)
                 .withLabelFilter(java.util.Map.of("chaos.stack", stackId)).exec();
-        labeled.forEach(x -> remove(c, x.getId()));
-        if (tcImage == null || stackContainerIds.isEmpty()) {
-            return;
+        List<String> ids = new ArrayList<>(labeled.stream().map(Container::getId).toList());
+        if (tcImage != null && !stackContainerIds.isEmpty()) {
+            ids.addAll(tcHelpers(c, stackContainerIds, tcImage));
         }
+        removeAll(ids, x -> remove(c, x));
+    }
+
+    private static List<String> tcHelpers(DockerClient c, Collection<String> stackContainerIds, String tcImage) {
+        List<String> ids = new ArrayList<>();
         Set<String> modes = stackContainerIds.stream().map(id -> "container:" + id).collect(Collectors.toSet());
         String repo = repo(tcImage);
         for (Container x : c.listContainersCmd().withShowAll(true).exec()) {
             String mode = x.getHostConfig() == null ? null : x.getHostConfig().getNetworkMode();
             if (mode != null && modes.contains(mode) && repo.equals(repo(x.getImage()))) {
-                remove(c, x.getId());
+                ids.add(x.getId());
             }
         }
+        return ids;
     }
 
     /** JVM 종료 훅 본문: 이 실행(test-run=runId)의 chaos.helper 컨테이너를 지운다. Docker 가 없으면 아무것도 안 한다. */
     public static void sweepRunHelpers(String runId) {
         try {
             DockerClient c = DockerClientFactory.instance().client();
-            c.listContainersCmd().withShowAll(true)
+            List<String> ids = c.listContainersCmd().withShowAll(true)
                     .withLabelFilter(java.util.Map.of("test-run", runId, "chaos.helper", "true")).exec()
-                    .forEach(x -> remove(c, x.getId()));
+                    .stream().map(Container::getId).toList();
+            removeAll(ids, x -> remove(c, x));
         } catch (RuntimeException | Error e) {
             // Docker 미가용 등: 종료 경로를 막지 않는다. 남은 것은 누수 게이트가 검출한다
         }
@@ -69,10 +79,43 @@ public final class HelperSweeper {
     }
 
     private static void remove(DockerClient c, String id) {
-        try {
-            c.removeContainerCmd(id).withForce(true).withRemoveVolumes(true).exec();
-        } catch (NotFoundException e) {
-            // 이미 없음
+        c.removeContainerCmd(id).withForce(true).withRemoveVolumes(true).exec();
+    }
+
+    /**
+     * ids 를 차례로 지운다. 이미 없는 컨테이너와 이미 지워지는 중인 컨테이너(409 "removal ... already in progress")는
+     * 건너뛴다. 그 밖의 실패는 나머지를 다 지운 뒤 첫 실패를 던진다(묻지 않는다).
+     */
+    static void removeAll(List<String> ids, Consumer<String> remover) {
+        RuntimeException first = null;
+        for (String id : ids) {
+            try {
+                remover.accept(id);
+            } catch (NotFoundException e) {
+                // 이미 없음
+            } catch (ConflictException e) {
+                if (!isRemovalInProgress(e)) {
+                    first = keepFirst(first, e);
+                }
+            } catch (RuntimeException e) {
+                first = keepFirst(first, e);
+            }
         }
+        if (first != null) {
+            throw first;
+        }
+    }
+
+    private static boolean isRemovalInProgress(ConflictException e) {
+        String m = e.getMessage();
+        return m != null && m.contains("already in progress");
+    }
+
+    private static RuntimeException keepFirst(RuntimeException first, RuntimeException e) {
+        if (first == null) {
+            return e;
+        }
+        first.addSuppressed(e);
+        return first;
     }
 }
