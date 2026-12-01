@@ -372,6 +372,28 @@ class AdapterScriptTest {
     }
 
     @Test
+    @DisplayName("리뷰 I3(3단계): 실행 중인 컨테이너에 docker exec 가 실패하면 자원 어댑터 status 는 clean 을 내지 않고 실패한다")
+    void resourceStatusExecFailureIsNotClean() throws Exception {
+        Map<String, String> env = new java.util.HashMap<>(fakeDocker("""
+                case "$1" in
+                  inspect) case "$3" in *Running*) echo true ;; *) echo svc ;; esac ;;
+                  exec) echo 'exec-boom' >&2; exit 1 ;;
+                  *) exit 0 ;;
+                esac
+                """));
+        env.put("CHAOS_STATE_DIR", tmp.resolve("state").toString());
+        Path dir = Files.createDirectories(tmp.resolve("state"));
+        for (String tool : List.of("shell-stress", "stress-ng", "chaosblade-res")) {
+            Files.writeString(dir.resolve(tool + "-svc.state"), "123\n");
+            String script = "scripts/injectors/" + tool + ".sh";
+            Out o = run(env, script, "status", "svc");
+            assertThat(o.exit()).as(tool + ": " + o.out()).isNotZero();
+            assertThat(o.out().lines()).as(tool).doesNotContain("clean", "active");
+            assertThat(runStderr(env, script, "status", "svc").out()).as(tool + " 진단").contains("exec-boom");
+        }
+    }
+
+    @Test
     @DisplayName("REQ-131: 이전 inject 의 PID 파일이 남아 있으면 inject 전에 그 프로세스를 정리하고 PID 파일을 새로 쓴다")
     void leftoverPidFileCleanedBeforeInject() throws Exception {
         Path log = tmp.resolve("docker.log");

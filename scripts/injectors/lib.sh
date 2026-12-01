@@ -66,12 +66,14 @@ kill_marked() {
   docker exec "$ctr" sh -c "for p in$list; do if tr '\\000' ' ' < $PROC_ROOT/\$p/cmdline 2>/dev/null | grep -q -- '$marker'; then $KILL_CMD -TERM -\$p 2>/dev/null; $KILL_CMD -TERM \$p 2>/dev/null; fi; done; true"
 }
 
-# $1=컨테이너, $2=표식, 나머지=PID → 표식이 맞는 살아 있는 PID 가 있으면 0
+# $1=컨테이너, $2=표식, 나머지=PID → 표식이 맞는 살아 있는 PID 가 있으면 0.
+# exec 실패는 "살아 있는 PID 없음"이 아니다 — status 가 clean 을 내지 않게 진단과 함께 실패한다(리뷰 I3)
 any_marked_alive() {
   local ctr="$1" marker="$2" out
   shift 2
   [ $# -gt 0 ] || return 1
-  out="$(docker exec "$ctr" sh -c "for p in $*; do tr '\\000' ' ' < $PROC_ROOT/\$p/cmdline 2>/dev/null | grep -q -- '$marker' && echo alive; done; true")" || return 1
+  out="$(docker exec "$ctr" sh -c "for p in $*; do tr '\\000' ' ' < $PROC_ROOT/\$p/cmdline 2>/dev/null | grep -q -- '$marker' && echo alive; done; true")" \
+    || die "docker exec 실패($ctr): 표식 프로세스를 확인할 수 없다"
   echo "$out" | grep -q alive
 }
 
