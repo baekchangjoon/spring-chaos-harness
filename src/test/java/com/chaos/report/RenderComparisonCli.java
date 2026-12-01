@@ -46,16 +46,19 @@ public final class RenderComparisonCli {
         return ComparisonRenderer.render(cells, in.journals(), injectorInfos(root), ctk, in.missing());
     }
 
-    /** config/compare-*.yaml 전부의 주입기 정의(이름이 겹치면 먼저 읽은 것). */
+    /**
+     * config/compare-*.yaml 전부의 주입기 정의. (설정 파일, 주입기)마다 하나다 — 같은 이름도 설정마다 버전·unit 이 다를 수 있다
+     * (REQ-138). 순서는 파일 이름순, 파일 안에서는 주입기 이름순.
+     */
     static List<InjectorInfo> injectorInfos(Path root) throws IOException {
-        Map<String, InjectorInfo> out = new TreeMap<>();
+        List<InjectorInfo> out = new ArrayList<>();
         try (Stream<Path> s = Files.list(root.resolve("config"))) {
             for (Path f : s.filter(p -> p.getFileName().toString().matches("compare-.*\\.yaml")).sorted().toList()) {
                 HarnessConfig c = ConfigLoader.load(f, System.getenv(), root);
-                c.injectors().forEach((n, ic) -> out.putIfAbsent(n, InjectorInfo.of(n, ic, c)));
+                new TreeMap<>(c.injectors()).forEach((n, ic) -> out.add(InjectorInfo.of(n, ic, c)));
             }
         }
-        return List.copyOf(out.values());
+        return List.copyOf(out);
     }
 
     /** 셀의 runId 별 저널 사본을 읽고, 없는 것은 목록으로, 참조되지 않는 사본은 지운다(REQ-096). */

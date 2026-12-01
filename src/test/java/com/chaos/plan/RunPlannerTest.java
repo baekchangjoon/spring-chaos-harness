@@ -202,11 +202,15 @@ class RunPlannerTest {
                 .doesNotContain(ScenarioId.S0, ScenarioId.S7);
     }
 
+    static final Set<ScenarioId> PHASE3_SCENARIOS = Set.of(ScenarioId.S8, ScenarioId.R1, ScenarioId.R2);
+
     @Test
     @DisplayName("REQ-093: 비교 설정 계획은 56셀이고 예상 NS 는 설계 6.1 표의 24키다")
     void compareConfigPlans56CellsWithExpectedNs() {
         HarnessConfig cfg = ConfigLoader.load(ROOT.resolve("config/compare-petclinic.yaml"), Map.of(), ROOT);
-        List<PlannedCell> cells = RunPlanner.cells(cfg);
+        // 3단계에서 더한 S8·R1·R2 는 REQ-146 이 따로 본다 — 여기서는 2단계 범위(56셀)만 본다
+        List<PlannedCell> cells = RunPlanner.cells(cfg).stream()
+                .filter(c -> !PHASE3_SCENARIOS.contains(c.scenario())).toList();
         assertThat(cells).hasSize(56);
         Set<String> ns = new HashSet<>();
         for (PlannedCell pc : cells) {
@@ -277,5 +281,75 @@ class RunPlannerTest {
         assertThat(r1).containsExactlyInAnyOrder("res1|n/a|SERVICE|petclinic|R1", "res2|n/a|SERVICE|petclinic|R1",
                 "res3|n/a|SERVICE|petclinic|R1", "res4|n/a|SERVICE|petclinic|R1");
         assertThat(RunPlanner.skipped(cfg)).noneMatch(s -> s.contains("SERVICE"));
+    }
+
+    static HarnessConfig compare(String file) {
+        return ConfigLoader.load(ROOT.resolve("config/" + file), Map.of(), ROOT);
+    }
+
+    static final List<String> LATENCY_INJECTORS = List.of("toxiproxy", "netem", "pumba", "chaosblade-net",
+            "chaosblade-jvm", "cm4sb");
+    static final List<String> SERVICE_INJECTORS = List.of("shell-stress", "chaosblade-res", "stress-ng", "pumba-stress");
+
+    @Test
+    @DisplayName("REQ-146: compare-petclinic 은 S8 × 지연 주입기 6종, R1·R2 × SERVICE 주입기 4종을 반복 3으로 계획하고 SERVICE 단위는 R1 → R2 순서다")
+    void comparePetclinicPhase3Cells() {
+        HarnessConfig cfg = compare("compare-petclinic.yaml");
+        List<RunUnit> units = RunPlanner.plan(cfg);
+        Set<String> s8 = new HashSet<>();
+        for (RunUnit u : units) {
+            if (u.scenarios().contains(ScenarioId.S8)) {
+                assertThat(u.domain()).isEqualTo(Domain.DB);
+                assertThat(u.repeatOf(ScenarioId.S8)).as(u.key()).isEqualTo(3);
+                s8.add(u.injector());
+            }
+        }
+        assertThat(s8).containsExactlyInAnyOrderElementsOf(LATENCY_INJECTORS);
+        List<RunUnit> svc = units.stream().filter(u -> u.domain() == Domain.SERVICE).toList();
+        assertThat(svc).extracting(RunUnit::injector).containsExactlyInAnyOrderElementsOf(SERVICE_INJECTORS);
+        assertThat(svc).allSatisfy(u -> {
+            assertThat(u.scenarios()).as(u.key()).containsExactly(ScenarioId.R1, ScenarioId.R2);
+            assertThat(u.repeatOf(ScenarioId.R1)).isEqualTo(3);
+            assertThat(u.repeatOf(ScenarioId.R2)).isEqualTo(3);
+            assertThat(u.wiring()).isEqualTo(Wiring.NA);
+        });
+        Set<String> svcCells = RunPlanner.cells(cfg).stream().filter(c -> c.domain() == Domain.SERVICE)
+                .map(PlannedCell::key).collect(Collectors.toSet());
+        assertThat(svcCells).hasSize(8);
+        for (String inj : SERVICE_INJECTORS) {
+            var c = (com.chaos.config.CommandInjectorConfig) cfg.injectors().get(inj);
+            assertThat(c.selfTest()).as(inj).isEqualTo(com.chaos.config.SelfTestMode.RESOURCE);
+            assertThat(c.selfTestTarget()).as(inj).isEqualTo("petclinic");
+        }
+        assertThat(cfg.report().cellStore()).isEqualTo("docs/reports/compare-cells.json");
+    }
+
+    @Test
+    @DisplayName("REQ-146: compare-community·compare-analytics 는 대상 1개 × toxiproxy·cm4sb·chaosblade-jvm × {S0,S2,S4,S7,S8}, S2·S4·S7·S8 반복 3")
+    void compareTaintedConfigs() {
+        for (String target : List.of("community", "analytics")) {
+            HarnessConfig cfg = compare("compare-" + target + ".yaml");
+            assertThat(cfg.targets()).as(target).extracting(com.chaos.config.TargetConfig::name).containsExactly(target);
+            assertThat(cfg.injectors().keySet()).as(target)
+                    .containsExactlyInAnyOrder("toxiproxy", "cm4sb", "chaosblade-jvm");
+            assertThat(cfg.report().cellStore()).isEqualTo("docs/reports/compare-cells.json");
+            List<RunUnit> units = RunPlanner.plan(cfg);
+            assertThat(units).extracting(RunUnit::injector).as(target)
+                    .containsExactlyInAnyOrder("toxiproxy", "cm4sb", "chaosblade-jvm");
+            assertThat(units).allSatisfy(u -> {
+                assertThat(u.domain()).isEqualTo(Domain.DB);
+                assertThat(u.scenarios()).as(u.key()).containsExactlyInAnyOrder(ScenarioId.S0, ScenarioId.S2,
+                        ScenarioId.S4, ScenarioId.S7, ScenarioId.S8);
+                for (ScenarioId s : List.of(ScenarioId.S2, ScenarioId.S4, ScenarioId.S7, ScenarioId.S8)) {
+                    assertThat(u.repeatOf(s)).as(u.key() + " " + s).isEqualTo(3);
+                }
+            });
+            assertThat(RunPlanner.cells(cfg)).as(target).hasSize(15);
+            for (String inj : List.of("cm4sb", "chaosblade-jvm")) {
+                var c = (com.chaos.config.CommandInjectorConfig) cfg.injectors().get(inj);
+                assertThat(c.selfTestTarget()).as(target + " " + inj).isEqualTo(target);
+                assertThat(c.selfTest()).isEqualTo(com.chaos.config.SelfTestMode.SERVICE);
+            }
+        }
     }
 }

@@ -424,7 +424,9 @@ class AdapterScriptTest {
         assertThat(run(env, "scripts/injectors/shell-stress.sh", "status", "svc").out().strip()).isEqualTo("active");
         Out o = run(env, "scripts/injectors/shell-stress.sh", "recover", "svc");
         assertThat(o.exit()).as(o.out()).isZero();
-        assertThat(Files.readAllLines(kills)).containsExactly("-TERM -- -123", "-TERM 123");
+        // 그룹 kill 은 "-TERM -<pgid>" 형식이다. 대상 이미지의 sh(dash) 내장 kill 은 "--" 를 "Illegal number" 로 거부해
+        // 파이프라인 자식(tail·sleep)이 살아남고 메모리가 해제되지 않았다(Task 9 REQ-127 실측)
+        assertThat(Files.readAllLines(kills)).containsExactly("-TERM -123", "-TERM 123");
         assertThat(sf).doesNotExist();
     }
 

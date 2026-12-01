@@ -6,15 +6,29 @@
 
 ## 표 1. 주입기 개요
 
-| 주입기 | 도구 | 버전 | 주입 지점 | 주입 단위 | 확인 방식 | 지원 FaultKind |
-|---|---|---|---|---|---|---|
-| toxiproxy | Toxiproxy | 2.11.0 | NETWORK_PROXY | TCP 스트림(프록시) | independent | BANDWIDTH, DOWN_BLACKHOLE, DOWN_REFUSE, LATENCY, RESET, TIMEOUT |
-| netem | tc/iptables (netshoot) | netshoot v0.13 | CONTAINER_NETNS | 패킷 — 지연은 의존성 인터페이스 전체 egress, 거부·차단은 의존성 포트 수신(iptables). REFUSE 와 RESET 은 같은 규칙 | independent | DOWN_BLACKHOLE, DOWN_REFUSE, LATENCY, RESET |
-| pumba | Pumba | 1.6.0 | CONTAINER_NETNS | 패킷(netem) — 의존성 인터페이스 전체 egress, 블랙홀은 loss 100% | independent | DOWN_BLACKHOLE, LATENCY |
-| chaosblade-net | ChaosBlade network | 1.8.2 | CONTAINER_NETNS | 패킷 — 지연은 의존성 포트 출발(--local-port), 차단은 의존성 포트 도착(drop) | independent | DOWN_BLACKHOLE, LATENCY |
-| chaosblade-jvm | ChaosBlade JVM | 1.8.2 | IN_PROCESS | JDBC 메서드 호출(ClientPreparedStatement.executeQuery); CALL_ERROR=SQLTransientConnectionException | self-reported | CALL_ERROR, LATENCY |
-| cm4sb | Chaos Monkey for Spring Boot | 4.0.0 | IN_PROCESS | Spring @Repository 메서드 호출; CALL_ERROR=DataAccessResourceFailureException | self-reported | CALL_ERROR, LATENCY |
-| docker-pause | docker CLI(pause) | Docker Engine | CONTAINER_RUNTIME | 컨테이너 전체 정지(docker pause) | independent | DOWN_BLACKHOLE |
+| 주입기 | 설정 | 도구 | 버전 | 주입 지점 | 주입 단위 | 확인 방식 | 지원 FaultKind |
+|---|---|---|---|---|---|---|---|
+| toxiproxy | compare-analytics.yaml | Toxiproxy | 2.11.0 | NETWORK_PROXY | TCP 스트림(프록시) | independent | BANDWIDTH, DOWN_BLACKHOLE, DOWN_REFUSE, LATENCY, RESET, TIMEOUT |
+| toxiproxy | compare-authuser-local.yaml | Toxiproxy | 2.11.0 | NETWORK_PROXY | TCP 스트림(프록시) | independent | BANDWIDTH, DOWN_BLACKHOLE, DOWN_REFUSE, LATENCY, RESET, TIMEOUT |
+| toxiproxy | compare-community.yaml | Toxiproxy | 2.11.0 | NETWORK_PROXY | TCP 스트림(프록시) | independent | BANDWIDTH, DOWN_BLACKHOLE, DOWN_REFUSE, LATENCY, RESET, TIMEOUT |
+| toxiproxy | compare-petclinic.yaml | Toxiproxy | 2.11.0 | NETWORK_PROXY | TCP 스트림(프록시) | independent | BANDWIDTH, DOWN_BLACKHOLE, DOWN_REFUSE, LATENCY, RESET, TIMEOUT |
+| netem | compare-authuser-local.yaml | tc/iptables (netshoot) | netshoot v0.13 | CONTAINER_NETNS | 패킷 — 지연은 의존성 인터페이스 전체 egress, 거부·차단은 의존성 포트 수신(iptables). REFUSE 와 RESET 은 같은 규칙 | independent | DOWN_BLACKHOLE, DOWN_REFUSE, LATENCY, RESET |
+| netem | compare-petclinic.yaml | tc/iptables (netshoot) | netshoot v0.13 | CONTAINER_NETNS | 패킷 — 지연은 의존성 인터페이스 전체 egress, 거부·차단은 의존성 포트 수신(iptables). REFUSE 와 RESET 은 같은 규칙 | independent | DOWN_BLACKHOLE, DOWN_REFUSE, LATENCY, RESET |
+| pumba | compare-authuser-local.yaml | Pumba | 1.6.0 | CONTAINER_NETNS | 패킷(netem) — 의존성 인터페이스 전체 egress, 블랙홀은 loss 100% | independent | DOWN_BLACKHOLE, LATENCY |
+| pumba | compare-petclinic.yaml | Pumba | 1.6.0 | CONTAINER_NETNS | 패킷(netem) — 의존성 인터페이스 전체 egress, 블랙홀은 loss 100% | independent | DOWN_BLACKHOLE, LATENCY |
+| chaosblade-net | compare-authuser-local.yaml | ChaosBlade network | 1.8.2 | CONTAINER_NETNS | 패킷 — 지연은 의존성 포트 출발(--local-port), 차단은 의존성 포트 도착(drop) | independent | DOWN_BLACKHOLE, LATENCY |
+| chaosblade-net | compare-petclinic.yaml | ChaosBlade network | 1.8.2 | CONTAINER_NETNS | 패킷 — 지연은 의존성 포트 출발(--local-port), 차단은 의존성 포트 도착(drop) | independent | DOWN_BLACKHOLE, LATENCY |
+| chaosblade-jvm | compare-analytics.yaml | ChaosBlade JVM | 1.8.2 | IN_PROCESS | JDBC 메서드 호출(PgPreparedStatement.executeQuery); CALL_ERROR=SQLTransientConnectionException | self-reported | CALL_ERROR, LATENCY |
+| chaosblade-jvm | compare-community.yaml | ChaosBlade JVM | 1.8.2 | IN_PROCESS | JDBC 메서드 호출(ClientPreparedStatement.executeQuery); CALL_ERROR=SQLTransientConnectionException | self-reported | CALL_ERROR, LATENCY |
+| chaosblade-jvm | compare-petclinic.yaml | ChaosBlade JVM | 1.8.2 | IN_PROCESS | JDBC 메서드 호출(ClientPreparedStatement.executeQuery); CALL_ERROR=SQLTransientConnectionException | self-reported | CALL_ERROR, LATENCY |
+| cm4sb | compare-analytics.yaml | Chaos Monkey for Spring Boot | 3.2.2 | IN_PROCESS | Spring @Repository 메서드 호출; CALL_ERROR=DataAccessResourceFailureException | self-reported | CALL_ERROR, LATENCY |
+| cm4sb | compare-community.yaml | Chaos Monkey for Spring Boot | 2.7.2 | IN_PROCESS | Spring @Repository 메서드 호출; CALL_ERROR=DataAccessResourceFailureException | self-reported | CALL_ERROR, LATENCY |
+| cm4sb | compare-petclinic.yaml | Chaos Monkey for Spring Boot | 4.0.0 | IN_PROCESS | Spring @Repository 메서드 호출; CALL_ERROR=DataAccessResourceFailureException | self-reported | CALL_ERROR, LATENCY |
+| docker-pause | compare-petclinic.yaml | docker CLI(pause) | Docker Engine | CONTAINER_RUNTIME | 컨테이너 전체 정지(docker pause) | independent | DOWN_BLACKHOLE |
+| chaosblade-res | compare-petclinic.yaml | ChaosBlade cpu/mem | 1.8.2 | CONTAINER_RUNTIME | 서비스 컨테이너 안 ChaosBlade 실험(cpu fullload / mem load --mode ram, 퍼센트) | independent | CPU_SATURATE, MEM_PRESSURE |
+| pumba-stress | compare-petclinic.yaml | Pumba stress | 1.6.0 | CONTAINER_RUNTIME | 서비스 컨테이너 cgroup 을 부모로 하는 stress-ng 보조 컨테이너 | independent | CPU_SATURATE, MEM_PRESSURE |
+| shell-stress | compare-petclinic.yaml | sh (docker exec) | Docker Engine | CONTAINER_RUNTIME | 서비스 컨테이너 안 쉘 프로세스(CPU 루프 / head\|tail 메모리 점유) | independent | CPU_SATURATE, MEM_PRESSURE |
+| stress-ng | compare-petclinic.yaml | stress-ng | alexeiled/stress-ng (tools.lock 다이제스트) | CONTAINER_RUNTIME | 서비스 컨테이너 안 stress-ng 프로세스(정적 바이너리 복사) | independent | CPU_SATURATE, MEM_PRESSURE |
 
 ## 표 2. 실측 매트릭스
 

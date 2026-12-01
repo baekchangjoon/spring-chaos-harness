@@ -80,7 +80,7 @@ class ToolsLockTest {
         Map<String, String> lock = ToolsLock.load(ROOT);
         PHASE3.forEach((k, v) -> assertThat(lock.get(k)).as(k).isEqualTo(v));
         assertThat(lock.get("stressng.image")).isNotEqualTo(lock.get("pumba.stressImage"));
-        // 파일별 최소 lock 참조(파일 → 반드시 읽어야 하는 키). 새 Dockerfile 4개는 Task 9 에서 추가한다.
+        // 파일별 최소 lock 참조(파일 → 반드시 읽어야 하는 키). tainted 변형 Dockerfile 4개는 taintedVariantPins 가 본다.
         Map<String, List<String>> refs = Map.of(
                 "scripts/fetch-tools.sh", List.of("stressng.image", "pumba.stressImage", "chaosblade.version"),
                 "scripts/injectors/pumba-stress.sh", List.of("pumba.image", "pumba.stressImage"),
@@ -96,6 +96,36 @@ class ToolsLockTest {
             Path p = ROOT.resolve("scripts/injectors/" + s);
             assertThat(p).as(s).isExecutable();
             assertThat(shas(p)).as(s + " 의 리터럴 체크섬").isEmpty();
+        }
+    }
+
+    /** tainted 변형 Dockerfile 4개(3단계 설계 5.7, REQ-133) → 반드시 고정해야 하는 lock 키. ChaosBlade 는 두 아키텍처 모두. */
+    static final Map<String, List<String>> TAINTED_VARIANTS = Map.of(
+            "docker/community-cm4sb/Dockerfile", List.of("cm4sb-2.7.2.jar.sha256", "spring-instrument-5.3.31.jar.sha256"),
+            "docker/analytics-cm4sb/Dockerfile", List.of("cm4sb-3.2.2.jar.sha256", "spring-instrument-6.2.1.jar.sha256"),
+            "docker/community-cbjvm/Dockerfile", List.of("temurin.jdk8.image", "chaosblade.linux_arm64.sha256",
+                    "chaosblade.linux_amd64.sha256"),
+            "docker/analytics-cbjvm/Dockerfile", List.of("temurin.jdk23.image", "chaosblade.linux_arm64.sha256",
+                    "chaosblade.linux_amd64.sha256"));
+
+    @Test
+    @DisplayName("REQ-133: tainted 변형 Dockerfile 4개의 체크섬·다이제스트는 정확히 그 lock 키 값이고, jar 는 ADD --chmod=755 로 넣는다")
+    void taintedVariantPins() throws IOException {
+        Map<String, String> lock = ToolsLock.load(ROOT);
+        for (var e : TAINTED_VARIANTS.entrySet()) {
+            Path f = ROOT.resolve(e.getKey());
+            List<String> want = e.getValue().stream().map(k -> {
+                String v = lock.get(k);
+                assertThat(v).as(k).isNotNull();
+                return v.contains("@sha256:") ? v.substring(v.indexOf("@sha256:") + 8) : v;
+            }).toList();
+            assertThat(shas(f)).as(e.getKey()).containsExactlyInAnyOrderElementsOf(want);
+            String body = Files.readString(f);
+            if (e.getKey().contains("cm4sb")) {
+                // 644 는 자동 생성 디렉터리에도 적용돼 appuser 가 jar 를 못 읽고 CM4SB 가 조용히 빠진다(spike 기록 §2)
+                assertThat(body.lines().filter(l -> l.startsWith("ADD "))).as(e.getKey())
+                        .hasSize(2).allMatch(l -> l.contains("--chmod=755"));
+            }
         }
     }
 }

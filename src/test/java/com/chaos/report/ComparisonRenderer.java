@@ -48,7 +48,7 @@ public final class ComparisonRenderer {
         md.append("> 입력: `docs/reports/compare-cells.json`, `docs/reports/compare-journals/`, `config/compare-*.yaml`, `docs/reports/ctk-results.json`.\n");
         md.append("> 해석과 선택 기준은 [selection-guide.md](selection-guide.md), 도구별 사용 특이 사항은 [usage-notes.md](usage-notes.md).\n\n");
 
-        table1(md, info);
+        table1(md, injectors);
         List<Col> cols = columns(cells);
         table2(md, cells, cols, info);
         table3(md, cells, journalsByRun, cols, missingRuns);
@@ -68,12 +68,16 @@ public final class ComparisonRenderer {
                 .toList();
     }
 
-    private static void table1(StringBuilder md, Map<String, InjectorInfo> info) {
+    /** 표 1 은 (설정 파일, 주입기)마다 한 행이다 — 같은 이름 주입기도 설정마다 버전·unit 이 다르다(REQ-138). */
+    private static void table1(StringBuilder md, List<InjectorInfo> injectors) {
         md.append("## 표 1. 주입기 개요\n\n");
-        md.append("| 주입기 | 도구 | 버전 | 주입 지점 | 주입 단위 | 확인 방식 | 지원 FaultKind |\n");
-        md.append("|---|---|---|---|---|---|---|\n");
-        info.values().stream().sorted(Comparator.comparingInt((InjectorInfo i) -> order(i.name())).thenComparing(InjectorInfo::name))
-                .forEach(i -> md.append("| ").append(i.name()).append(" | ").append(i.tool()).append(" | ")
+        md.append("| 주입기 | 설정 | 도구 | 버전 | 주입 지점 | 주입 단위 | 확인 방식 | 지원 FaultKind |\n");
+        md.append("|---|---|---|---|---|---|---|---|\n");
+        injectors.stream().distinct()
+                .sorted(Comparator.comparingInt((InjectorInfo i) -> order(i.name())).thenComparing(InjectorInfo::name)
+                        .thenComparing(i -> i.config() == null ? "" : i.config()))
+                .forEach(i -> md.append("| ").append(i.name()).append(" | ").append(i.config() == null ? "-" : i.config())
+                        .append(" | ").append(i.tool()).append(" | ")
                         .append(i.version()).append(" | ").append(i.point()).append(" | ").append(esc(i.unit()))
                         .append(" | ").append(i.mode().yaml()).append(" | ")
                         .append(i.supported().stream().map(Enum::name).sorted().collect(Collectors.joining(", ")))
