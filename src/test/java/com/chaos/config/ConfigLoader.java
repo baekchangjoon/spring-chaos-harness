@@ -126,7 +126,7 @@ public final class ConfigLoader {
         if (rootNode.has("defaults")) {
             JsonNode d = obj(rootNode.get("defaults"), "defaults");
             keys(d, "defaults", "probeTimeoutSeconds");
-            defaults = new HarnessConfig.Defaults(optInt(d, "defaults", "probeTimeoutSeconds", 15));
+            defaults = new HarnessConfig.Defaults(optInt(d, "defaults", "probeTimeoutSeconds", HarnessConfig.Defaults.DEFAULT_PROBE_TIMEOUT));
         }
 
         List<TargetConfig> targets = new ArrayList<>();

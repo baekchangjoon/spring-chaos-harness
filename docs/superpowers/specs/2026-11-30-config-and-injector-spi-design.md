@@ -143,7 +143,7 @@ chaos-harness.yaml ─► validateChaosConfig(Gradle, 실패 시 모든 태스�
 | `injectors.<name>.type` | 예 | — | `toxiproxy` \| `command` |
 | `injectors.<name>.faults.<FaultKind>` | command면 **모든 FaultKind를 명시** | — | `{inject, recover, verify?, verifyExpect?, timeoutSeconds?}` 또는 `unsupported` |
 | `runs[]` | 예 | — | `{targets, injectors, domains, scenarios?}` |
-| `defaults.probeTimeoutSeconds` | 아니오 | 15 | |
+| `defaults.probeTimeoutSeconds` | 아니오 | 15 | SPI 판정 프로브(S0·S1·S1b·S3·S6·S7) 타임아웃(초). S2(40초)·baseline(10초)·복귀 대기(30초)는 고정 |
 
 **검증(두 단계, 모두 테스트 밖 Gradle 태스크 `validateChaosConfig`에서 실행)**
 1. 구문 검증(구현 노트: Jackson 역직렬화 기능 대신, YAML 경로를 정확히 보고하려고 `JsonNode`를 경로 추적 수동 바인더로 바인딩했다. `STRICT_DUPLICATE_DETECTION`으로 중복 키도 오류다): Jackson YAML(`jackson-dataformat-yaml`, 버전은 wiremock이 끌어오는 `jackson-databind`와 BOM으로 정렬). 알 수 없는 키, 필수 creator 속성 누락, null primitive는 오류로 처리한다(`FAIL_ON_UNKNOWN_PROPERTIES`, `FAIL_ON_MISSING_CREATOR_PROPERTIES`, `FAIL_ON_NULL_FOR_PRIMITIVES`, `FAIL_ON_NULL_CREATOR_PROPERTIES`). `unsupported` 문자열과 객체가 섞이는 다형 값은 커스텀 역직렬화기로 받는다.
