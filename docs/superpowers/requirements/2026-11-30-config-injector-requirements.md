@@ -211,6 +211,7 @@
 - 수용기준:
   - Given toxiproxy 리포트 실행, When 각 시나리오가 끝난 직후(스택 생존 중), Then `verifyClean`=INACTIVE(toxic 0개, 프록시 enabled)가 저널 원자료에 기록된다.
   - Given `verifyClean`=INACTIVE인데 30초 안에 baseline에 복귀하지 못하는 테스트 대상, When 실행, Then 남은 시나리오가 `INVALID(baseline 미복귀)`로 기록되고 근거가 주입기 원복 실패(`restore-failed`)와 구분된다.
+  - 이 경계 규칙은 주입 직후 `verifyActive()`=INACTIVE로 끝난 시나리오에도 같이 적용된다.
 - 검증 레벨: E2E black-box(`verifyReport`가 저널 원자료 검사) + unit(`ScenarioRunnerTest`)
 
 ### D. 리포트·저널 (G3, G7)
@@ -488,7 +489,7 @@
 | REQ-033 | N/A 셀 | `ScenarioRunnerTest#notApplicableRecordsNa` | unit | 🟢 green |
 | REQ-034 | 주입 실패 INVALID | `ScenarioRunnerTest#injectionInactiveRecordsInvalid` | unit | 🟢 green |
 | REQ-035 | 원복 실패 처리 | `ScenarioRunnerTest#restoreFailureKeepsMeasuredAndInvalidatesRest` | unit | 🟢 green |
-| REQ-036 | 경계 원복 확인·미복귀 | `ReportVerifierTest#verifyCleanRecordedPerScenario`, `ScenarioRunnerTest#baselineNotRecoveredInvalidatesRest` | E2E+unit | 🟢 green |
+| REQ-036 | 경계 원복 확인·미복귀 | `ReportVerifierTest#verifyCleanRecordedPerScenario`, `ScenarioRunnerTest#baselineNotRecoveredInvalidatesRest`, `#inactiveChecksCleanAndBaseline` | E2E+unit | 🟢 green |
 | REQ-037 | verdict 명시·합계 | `GapReportTest#verdictStoredAndTotalsPerVerdict` | unit | 🟢 green |
 | REQ-038 | 셀 출처 메타 | `ReportVerifierTest#cellsHaveProvenance` | E2E | 🟢 green |
 | REQ-039 | 저장소 왕복·숨김 | `GapReportTest#roundTripAndHiddenCount` | unit | 🟢 green |

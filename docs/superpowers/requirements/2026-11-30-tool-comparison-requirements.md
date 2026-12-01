@@ -387,13 +387,13 @@
 | REQ-070 | 새 변수·스크립트 경로 | `StackVarsTest#servicePortAndStackId`, `CommandInjectorTest#relativeScriptResolvedAgainstRootWithSpaces` | unit | 🟢 green |
 | REQ-071 | prepare 훅 | `CommandInjectorTest#prepareFailureRecordedNotThrown`, `CommandInjectorTest#prepareScopes`, `HarnessConfigTest#hookScopeVars`, `ScenarioRunnerTest#prepareFailureInvalidatesSpiCells`, `CommandInjectorTest#prepareTimeoutKillsDescendants` | unit | 🟢 green |
 | REQ-072 | cleanup 훅 | `CommandInjectorTest#cleanupPerDependencyRetriesNeverThrows` | unit | 🟢 green |
-| REQ-073 | 종료 스윕 | `HelperSweepSelfTest#byStackLabel`, `#tcImageByNetworkMode`, `#shutdownCleanup`, `ServiceInjectorSelfTest`(보조 컨테이너 라벨) | integration | 🟢 green |
+| REQ-073 | 종료 스윕 | `HelperSweepSelfTest#byStackLabel`, `#tcImageByNetworkMode`, `#shutdownCleanup`, `HelperSweeperTest#conflictInProgressContinuesSweep`, `ServiceInjectorSelfTest`(보조 컨테이너 라벨) | integration | 🟢 green |
 | REQ-074 | repeat 설정 | `RunPlannerTest#repeatPerScenarioMergedByMax`, `HarnessConfigTest#repeatValidation`, `HarnessConfigTest#repeatRequiresCompareStore` | unit | 🟢 green |
 | REQ-075 | report 설정·비교 검사 | `RunContextTest#reportConfigSelectsStoreAndCopiesJournal`, `RenderReportCliTest#gapReportFalseWritesNothing`, `ReportVerifierTest#journalSummaryNotRequiredWhenGapReportOff`, `ReportVerifierTest#compareChecksScopedToRun`, `RunMetaIoTest#latestRunDirMatchesCellStore` | unit | 🟢 green |
 | REQ-076 | S7 | `ScenarioJudgeTest#s7`, `ScenarioRunnerTest#s7CallError`, `ReportVerifierTest#httpEvidenceIncludesS0S7` | unit | 🟢 green |
 | REQ-077 | S0 | `ScenarioRunnerTest#s0NoInjection` | unit | 🟢 green |
 | REQ-078 | S0·S7 기본 제외 | `RunPlannerTest#defaultsExcludeS0S7`, `RunPlannerTest#rootConfigReproducesBaselineScope` | unit | 🟢 green |
-| REQ-079 | 반복 집계 | `AttemptAggregationTest#redWins`, `#majority`, `#tieOrder`, `#representativeAttempt`, `CellStoreTest#gapStoreJsonUnchanged`, `ScenarioRunnerTest#abortStopsRemainingAttempts` | unit | 🟢 green |
+| REQ-079 | 반복 집계 | `AttemptAggregationTest#redWins`, `#majority`, `#tieOrder`, `#representativeAttempt`, `CellStoreTest#gapStoreJsonUnchanged`, `ScenarioRunnerTest#abortStopsRemainingAttempts`, `#inactiveVerifyCleanExceptionKeepsOneAttempt` | unit | 🟢 green |
 | REQ-080 | flaky·boundary | `AttemptAggregationTest#flaky`, `#boundaryThresholds` | unit | 🟢 green |
 | REQ-081 | 저널 키·불변식 | `ScenarioRunnerTest#repeatWritesOneRowPerAttempt`, `ReportVerifierTest#journalMatchesFullCellKeyAndAttempts`, `JournalTest#summaryCountsReportRowsOnly` | unit | 🟢 green |
 | REQ-082 | 변형 빌드·라벨 | `ImageBuilderTest#variantBuildRelabels`, 로컬 `docker inspect` 증거 — 로컬 `buildImages` 후 `docker inspect`: `chaos-petclinic-cm4sb/cbjvm:local` 에 `chaos.base.id`·revision 라벨(ledger Task 9) | unit+integration | 🟢 green |
