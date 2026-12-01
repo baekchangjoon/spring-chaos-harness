@@ -249,6 +249,13 @@ class HarnessConfigTest {
     }
 
     @Test
+    @DisplayName("defaults.probeTimeoutSeconds 는 생략하면 15(기존 고정값), 쓰면 그 값이다")
+    void probeTimeoutDefault() throws IOException {
+        assertThat(load(VALID).defaults().probeTimeoutSeconds()).isEqualTo(15);
+        assertThat(load("defaults: { probeTimeoutSeconds: 7 }\n" + VALID).defaults().probeTimeoutSeconds()).isEqualTo(7);
+    }
+
+    @Test
     @DisplayName("REQ-020: payloadTemplate 의 ${chaos.uuid} 는 렌더링마다 새 값")
     void payloadTemplateUuid() throws IOException {
         HarnessConfig cfg = load(VALID.replace("    db: { kind", KAFKA_CHAIN_BLOCK + "    db: { kind"));

@@ -400,6 +400,22 @@ class ScenarioRunnerTest {
                 .isEqualTo(Verdict.NS);
     }
 
+    @Test
+    @DisplayName("설정 defaults.probeTimeoutSeconds 가 판정 프로브(S0·S1·S1b·S3·S6·S7) 타임아웃으로 쓰이고, S2(40초)·baseline(10초)은 그대로다")
+    void probeTimeoutFromConfig() {
+        List<Integer> timeouts = new java.util.ArrayList<>();
+        FakeEnv env = new FakeEnv(new FakeInjector()) {
+            @Override
+            public HttpProbe.Result probe(String path, int sec) {
+                timeouts.add(sec);
+                return super.probe(path, sec);
+            }
+        };
+        ScenarioRunner.run(unit("t", ScenarioId.S0, ScenarioId.S1, ScenarioId.S1b, ScenarioId.S2, ScenarioId.S3,
+                ScenarioId.S6, ScenarioId.S7), env, CTX, false, 7);
+        assertThat(timeouts).containsExactly(10, 7, 7, 7, 40, 7, 7, 7);
+    }
+
     // ------------------------------------------------------------ 2단계 반복(REQ-079~081, 071)
 
     static RunUnit repeated(ScenarioId s, int n) {

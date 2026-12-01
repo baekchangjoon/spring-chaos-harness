@@ -67,7 +67,7 @@ public final class ScenarioClassSupport {
     /** SPI 단위의 기본 실행(ScenarioRunner). 기록한 셀 수를 돌려준다(계획된 시나리오 수와 같아야 한다). */
     public static int runSpi(RunUnit unit) {
         return execute(unit, (stack, env) -> ScenarioRunner.run(unit, env, RunContext.current(),
-                config().report().isCompare()));
+                config().report().isCompare(), config().defaults().probeTimeoutSeconds()));
     }
 
     /** 기록된 셀에 없는 계획 시나리오를 INVALID(reason) 셀로 채운다(계획 순서 유지). */

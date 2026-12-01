@@ -32,6 +32,8 @@ public final class ScenarioRunner {
 
     static final String UNVERIFIED_MARK = " (주입 미검증)";
     static final String RESTORE_FAILED_MARK = " restore-failed";
+    /** 판정 프로브 기본 타임아웃(초). 설정 defaults.probeTimeoutSeconds 의 기본값과 같다. */
+    public static final int DEFAULT_PROBE_SECONDS = com.chaos.config.HarnessConfig.Defaults.DEFAULT_PROBE_TIMEOUT;
 
     private ScenarioRunner() {
     }
@@ -43,7 +45,12 @@ public final class ScenarioRunner {
 
     /** @param attemptsAlways 비교 저장소 실행이면 true — 반복 1 셀도 attempts 1개를 남긴다(매트릭스 값의 출처). */
     public static List<Cell> run(RunUnit unit, ScenarioEnv env, RunContext ctx, boolean attemptsAlways) {
-        return new Run(unit, env, ctx, attemptsAlways).run();
+        return run(unit, env, ctx, attemptsAlways, DEFAULT_PROBE_SECONDS);
+    }
+
+    /** @param probeSeconds 판정 프로브 타임아웃(설정 defaults.probeTimeoutSeconds) */
+    public static List<Cell> run(RunUnit unit, ScenarioEnv env, RunContext ctx, boolean attemptsAlways, int probeSeconds) {
+        return new Run(unit, env, ctx, attemptsAlways, probeSeconds).run();
     }
 
     /** 리포트 실행의 주입 1건을 저널에 남긴다(1단계 형식, 시도 1·도메인·배선 미기록). */
@@ -75,6 +82,7 @@ public final class ScenarioRunner {
         final ScenarioEnv env;
         final RunContext ctx;
         final boolean attemptsAlways;
+        final int probeSec;
         final String stim;
         final Dependency dep;
         final List<Cell> cells = new ArrayList<>();
@@ -88,11 +96,12 @@ public final class ScenarioRunner {
         HttpProbe.PoolResult lastPool;
         Boolean lastRecovered;
 
-        Run(RunUnit unit, ScenarioEnv env, RunContext ctx, boolean attemptsAlways) {
+        Run(RunUnit unit, ScenarioEnv env, RunContext ctx, boolean attemptsAlways, int probeSec) {
             this.unit = unit;
             this.env = env;
             this.ctx = ctx;
             this.attemptsAlways = attemptsAlways;
+            this.probeSec = probeSec;
             this.stim = unit.target().stimulus();
             this.dep = unit.domain().viaSpi() ? unit.domain().dependency() : null;
         }
@@ -109,7 +118,7 @@ public final class ScenarioRunner {
                     runS6();
                 } else if (s == ScenarioId.S0) {
                     measured(s, () -> {
-                        lastProbe = env.probe(stim, 15);
+                        lastProbe = env.probe(stim, probeSec);
                         addJudged(s, ScenarioJudge.s0(lastProbe), "");
                     });
                 } else {
@@ -128,7 +137,7 @@ public final class ScenarioRunner {
             HttpProbe.Result r = null;
             String err = null;
             try (AutoCloseable lock = env.holdTableLock(table)) {
-                r = env.probe(stim, 15);
+                r = env.probe(stim, probeSec);
             } catch (Exception e) {
                 // 락 해제 실패가 측정한 verdict 를 덮어쓰지 않게 한다(기준선 코드와 같은 의도)
                 if (r == null) {
@@ -246,10 +255,10 @@ public final class ScenarioRunner {
             boolean restored = true;
             long r0;
             switch (s) {
-                case S1, S1b -> j = ScenarioJudge.s1(lastProbe = env.probe(stim, 15), baseline);
-                case S7 -> j = ScenarioJudge.s7(lastProbe = env.probe(stim, 15), baseline);
+                case S1, S1b -> j = ScenarioJudge.s1(lastProbe = env.probe(stim, probeSec), baseline);
+                case S7 -> j = ScenarioJudge.s7(lastProbe = env.probe(stim, probeSec), baseline);
                 case S2 -> j = ScenarioJudge.s2(lastProbe = env.probe(stim, 40), baseline);
-                case S3 -> j = ScenarioJudge.s3(lastProbe = env.probe(stim, 15), baseline);
+                case S3 -> j = ScenarioJudge.s3(lastProbe = env.probe(stim, probeSec), baseline);
                 case S4 -> j = ScenarioJudge.s4(lastPool = env.concurrent(stim, 15, 30));
                 case S5 -> {
                     env.probe(stim, 10); // degraded 상태 통과

@@ -13,7 +13,9 @@ public record HarnessConfig(int version, StackConfig stack, Defaults defaults, L
         public static final String DEFAULT_TOXIPROXY = "ghcr.io/shopify/toxiproxy:2.11.0";
     }
 
+    /** probeTimeoutSeconds: SPI 판정 프로브(S0·S1·S1b·S3·S6·S7) 타임아웃. 기본값은 기존 고정값 15초와 같다. */
     public record Defaults(int probeTimeoutSeconds) {
+        public static final int DEFAULT_PROBE_TIMEOUT = 15;
     }
 
     public TargetConfig target(String name) {
