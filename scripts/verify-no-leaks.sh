@@ -5,6 +5,9 @@
 #   --allow-empty : run-ids.txt 가 없어도 통과(스택을 띄우지 않은 빌드). 기본은 실패 — 공허한 통과를 막는다
 #   --tc-image    : 전용 러너(CI)에서 Pumba tc 보조 이미지(tools.lock pumba.tcImage, TOOLS_LOCK 로 재정의) 컨테이너가 0 인지
 #                   추가 확인(Pumba 가 라벨 없이 띄우므로 라벨 검사로 잡히지 않는다, REQ-099). 호스트 전역이라 로컬에서는 쓰지 않는다
+#   --stress-image: Pumba stress 보조 컨테이너가 0 인지 추가 확인(REQ-153). test-run 라벨을 붙일 수 없어 Pumba 가 붙이는
+#                   com.gaiaadm.pumba.kind=stress 라벨과 stress 이미지(tools.lock pumba.stressImage, TOOLS_LOCK 로 재정의)
+#                   조상으로 찾는다. 호스트 전역 검사다 — 같은 호스트에서 다른 Pumba stress 를 돌리는 중이면 쓰지 않는다
 set -euo pipefail
 
 HARNESS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -54,6 +57,23 @@ if [[ " $* " == *" --tc-image "* ]]; then
     n=$(docker ps -aq --filter "ancestor=$tcid" | wc -l | tr -d ' ')
     if [[ "$n" != "0" ]]; then
       echo "LEAK  container × $n  (ancestor=$tc)" >&2
+      leaks=1
+    fi
+  fi
+fi
+
+if [[ " $* " == *" --stress-image "* ]]; then
+  n=$(docker ps -aq --filter label=com.gaiaadm.pumba.kind=stress | wc -l | tr -d ' ')
+  if [[ "$n" != "0" ]]; then
+    echo "LEAK  container × $n  (label=com.gaiaadm.pumba.kind=stress)" >&2
+    leaks=1
+  fi
+  lockf="${TOOLS_LOCK:-$HARNESS_DIR/scripts/tools.lock}"
+  si="$(grep '^pumba.stressImage=' "$lockf" | head -1 | cut -d= -f2- || true)"
+  if [[ -n "$si" ]] && siid="$(docker image inspect -f '{{.Id}}' "$si" 2>/dev/null)"; then
+    n=$(docker ps -aq --filter "ancestor=$siid" | wc -l | tr -d ' ')
+    if [[ "$n" != "0" ]]; then
+      echo "LEAK  container × $n  (ancestor=$si)" >&2
       leaks=1
     fi
   fi

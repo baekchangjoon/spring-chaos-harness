@@ -25,6 +25,9 @@ public final class HelperSweeper {
      * @param stackId           chaos.stack 라벨 값
      * @param stackContainerIds 이 스택 컨테이너의 전체 ID(이 netns 에 붙은 tc 보조 컨테이너를 찾는다)
      * @param tcImage           Pumba tc 보조 이미지(태그·다이제스트 무시하고 저장소 이름으로 비교). null 이면 생략
+     *
+     * <p>Pumba stress 보조 컨테이너는 test-run 라벨을 붙일 수 없다. Pumba 가 붙이는 두 라벨
+     * (com.gaiaadm.pumba.kind=stress, com.gaiaadm.pumba.target=&lt;대상 ID&gt;)로 대상이 이 스택 컨테이너인 것만 지운다(REQ-153).
      */
     public static void sweep(String stackId, Collection<String> stackContainerIds, String tcImage) {
         DockerClient c = DockerClientFactory.instance().client();
@@ -34,8 +37,21 @@ public final class HelperSweeper {
         if (tcImage != null && !stackContainerIds.isEmpty()) {
             ids.addAll(tcHelpers(c, stackContainerIds, tcImage));
         }
+        for (String target : stackContainerIds) {
+            ids.addAll(stressHelpers(c, target));
+        }
         removeAll(ids, x -> remove(c, x));
     }
+
+    /** Pumba stress 보조 컨테이너(대상 = targetId). Pumba 1.6.0 이 붙이는 라벨이다(3단계 Task 1 확인 기록). */
+    private static List<String> stressHelpers(DockerClient c, String targetId) {
+        return c.listContainersCmd().withShowAll(true)
+                .withLabelFilter(java.util.Map.of(STRESS_KIND_LABEL, "stress", STRESS_TARGET_LABEL, targetId)).exec()
+                .stream().map(Container::getId).toList();
+    }
+
+    static final String STRESS_KIND_LABEL = "com.gaiaadm.pumba.kind";
+    static final String STRESS_TARGET_LABEL = "com.gaiaadm.pumba.target";
 
     private static List<String> tcHelpers(DockerClient c, Collection<String> stackContainerIds, String tcImage) {
         List<String> ids = new ArrayList<>();
