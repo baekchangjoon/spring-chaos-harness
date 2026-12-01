@@ -28,7 +28,7 @@ class JournalTest {
         }
         String md = JournalSummary.render("toxiproxy",
                 new InjectorMeta(InjectionPoint.NETWORK_PROXY, List.of(), List.of(), List.of()), es, "r");
-        assertThat(md).contains("| LATENCY | 10 | 50 | 100 | 5 | 10 | 2 | 0 |")
+        assertThat(md).contains("| LATENCY | 10 | 50 | 100 | 5 | 10 | 2 | 0 | 0 |")
                 .contains("주입 지점: `NETWORK_PROXY`").contains("대표 사유: boom (2건)");
     }
 
@@ -53,5 +53,21 @@ class JournalTest {
                 new InjectorMeta(com.chaos.injector.InjectionPoint.NETWORK_PROXY, java.util.List.of(), java.util.List.of(),
                         java.util.List.of()), java.util.List.of(rep), "r");
         org.assertj.core.api.Assertions.assertThat(md).isEqualTo(withoutPrep);
+    }
+
+    @Test
+    @DisplayName("REQ-042: 요약은 INVALID 로 끝난 주입(verifyActive 없음·INACTIVE) 건수를 따로 센다")
+    void summaryCountsInvalidRows() {
+        var judged = e(FaultKind.LATENCY, 1, 1, null, "report");
+        var injectFailed = new Journal.JournalEntry("r", "sha", "toxiproxy", "petclinic", "S2", FaultKind.LATENCY, 1, 0,
+                null, null, "inject boom", "report");
+        var inactive = new Journal.JournalEntry("r", "sha", "toxiproxy", "petclinic", "S2", FaultKind.LATENCY, 1, 0,
+                Verification.INACTIVE, Verification.INACTIVE, "verifyActive=INACTIVE", "report");
+        var restoreFailed = new Journal.JournalEntry("r", "sha", "toxiproxy", "petclinic", "S2", FaultKind.LATENCY, 1, 1,
+                Verification.ACTIVE, Verification.ACTIVE, "restore failed", "report");
+        String md = JournalSummary.render("toxiproxy", null, List.of(judged, injectFailed, inactive, restoreFailed), "r");
+        assertThat(md).contains("| 실패 | INVALID | 원복 미확인 |")
+                .contains("| LATENCY | 4 | 1 | 1 | 0 | 1 | 3 | 2 | 0 |")
+                .contains("INVALID 합계: 2");
     }
 }

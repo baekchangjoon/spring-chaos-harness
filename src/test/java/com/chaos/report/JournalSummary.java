@@ -32,8 +32,8 @@ public final class JournalSummary {
             sb.append("- 추가 컨테이너: ").append(list(meta.sidecars())).append('\n');
             sb.append("- 서비스 env 기여: ").append(list(meta.env())).append("\n\n");
         }
-        sb.append("| FaultKind | 건수 | 주입 p50(ms) | 주입 p95(ms) | 복구 p50(ms) | 복구 p95(ms) | 실패 | 원복 미확인 |\n");
-        sb.append("|---|---|---|---|---|---|---|---|\n");
+        sb.append("| FaultKind | 건수 | 주입 p50(ms) | 주입 p95(ms) | 복구 p50(ms) | 복구 p95(ms) | 실패 | INVALID | 원복 미확인 |\n");
+        sb.append("|---|---|---|---|---|---|---|---|---|\n");
         Map<FaultKind, List<Journal.JournalEntry>> byKind = new EnumMap<>(FaultKind.class);
         es.forEach(e -> byKind.computeIfAbsent(e.kind(), k -> new ArrayList<>()).add(e));
         byKind.forEach((k, l) -> sb.append("| ").append(k)
@@ -43,16 +43,26 @@ public final class JournalSummary {
                 .append(" | ").append(pct(l, Journal.JournalEntry::recoverMs, 0.50))
                 .append(" | ").append(pct(l, Journal.JournalEntry::recoverMs, 0.95))
                 .append(" | ").append(l.stream().filter(e -> e.error() != null).count())
+                .append(" | ").append(l.stream().filter(JournalSummary::invalid).count())
                 .append(" | ").append(l.stream().filter(e -> e.verifyClean() == Verification.UNVERIFIED).count())
                 .append(" |\n"));
         long failures = es.stream().filter(e -> e.error() != null).count();
         sb.append("\n실패 합계: ").append(failures).append('\n');
+        sb.append("INVALID 합계: ").append(es.stream().filter(JournalSummary::invalid).count()).append('\n');
         es.stream().filter(e -> e.error() != null)
                 .collect(Collectors.groupingBy(Journal.JournalEntry::error, LinkedHashMap::new, Collectors.counting()))
                 .entrySet().stream().max(Map.Entry.comparingByValue())
                 .ifPresent(top -> sb.append("대표 사유: ").append(top.getKey()).append(" (").append(top.getValue())
                         .append("건)\n"));
         return sb.toString();
+    }
+
+    /**
+     * 셀이 INVALID 로 끝난 주입: 주입이 확인되지 않았다(verifyActive 없음 = 주입·확인 중 예외, 또는 INACTIVE).
+     * 원복 실패(restore failed)는 측정 셀을 유지하므로 여기에 들지 않는다.
+     */
+    static boolean invalid(Journal.JournalEntry e) {
+        return e.verifyActive() == null || e.verifyActive() == Verification.INACTIVE;
     }
 
     private static String list(List<String> l) {

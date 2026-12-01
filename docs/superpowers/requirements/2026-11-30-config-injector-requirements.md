@@ -496,7 +496,7 @@
 | REQ-039 | 저장소 왕복·숨김 | `GapReportTest#roundTripAndHiddenCount` | unit | 🟢 green |
 | REQ-040 | 기준선 이관 | `BaselineMigrationTest#migrates74CellsWith12Red` | unit | 🟢 green |
 | REQ-041 | 변화 분류 | `GapReportTest#changeClassification` | unit | 🟢 green |
-| REQ-042 | 저널 원자료·요약 | CI `git diff --exit-code docs/` 단계, `ReportVerifierTest#journalSummaryGenerated`, `JournalTest#summaryAggregates` | E2E+unit | 🟢 green |
+| REQ-042 | 저널 원자료·요약 | CI `git diff --exit-code docs/` 단계, `ReportVerifierTest#journalSummaryGenerated`, `JournalTest#summaryAggregates`, `JournalTest#summaryCountsInvalidRows` | E2E+unit | 🟢 green |
 | REQ-043 | 최신 이미지 재실행 | 실행 결과물(`docs/resilience-gap-report.md` runId·변화 절) | E2E | 🟢 green |
 | REQ-044 | buildImages 단일 근거·부분 실패 | `scripts/verify-build-contracts.sh`(build-images 단계) | E2E | 🟢 green |
 | REQ-045 | 이미지 라벨 | `ImageFreshnessTest#builtImageHasLabels` | E2E | 🟢 green |
