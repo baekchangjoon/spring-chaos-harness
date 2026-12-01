@@ -78,8 +78,8 @@ class ToolsLockTest {
     @DisplayName("REQ-133: 자원 도구의 이미지·jar 가 tools.lock 에 고정되고(stress-ng·pumba stress 이미지는 별개 키) 스크립트는 lock 키로만 참조한다")
     void phase3PinsAndScriptReferences() throws IOException {
         Map<String, String> lock = ToolsLock.load(ROOT);
-        PHASE3.forEach((k, v) -> assertThat(lock.get(k)).as(k).isEqualTo(v));
-        assertThat(lock.get("stressng.image")).isNotEqualTo(lock.get("pumba.stressImage"));
+        PHASE3.forEach((k, v) -> assertThat(lock).as(k).containsEntry(k, v));
+        assertThat(lock).doesNotContainEntry("stressng.image", lock.get("pumba.stressImage"));
         // 파일별 최소 lock 참조(파일 → 반드시 읽어야 하는 키). tainted 변형 Dockerfile 4개는 taintedVariantPins 가 본다.
         Map<String, List<String>> refs = Map.of(
                 "scripts/fetch-tools.sh", List.of("stressng.image", "pumba.stressImage", "chaosblade.version"),

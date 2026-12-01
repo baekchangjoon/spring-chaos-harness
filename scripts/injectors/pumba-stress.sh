@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Pumba stress 자원 어댑터(3단계 설계 5.5·5.6). Pumba 를 -d 로 띄우면 대상 컨테이너 cgroup 을 부모로 하는 stress-ng 보조
-# 컨테이너(tools.lock pumba.stressImage)가 생기고, 부하가 대상의 docker stats 에 합산된다(Task 1 확인). 보조 컨테이너에는
+# Pumba stress 자원 어댑터(3단계 설계 5.5·5.6). Pumba 를 -d 로 띄우면 stress-ng 보조 컨테이너(tools.lock pumba.stressImage)가
+# 생긴다. --inject-cgroup 을 붙여 보조 컨테이너의 cg-inject 가 stress-ng 를 대상 컨테이너 cgroup 안에서 돌리게 한다(같은 cgroup
+# = 자원 회계 공유). 기본 모드(--cgroup-parent 로 대상 아래 자식 cgroup)는 Docker Desktop 에서는 대상 docker stats 에 합산됐지만
+# GitHub runner(cgroup v2·systemd 드라이버, CI run 46677508304)에서는 합산되지 않아 verifyActive 가 INACTIVE 였다. 보조 컨테이너에는
 # test-run 라벨을 붙일 수 없고 Pumba 가 com.gaiaadm.pumba.kind=stress·com.gaiaadm.pumba.target=<대상 ID> 를 붙인다.
 # 원복은 2단계 pumba.sh 와 같이 docker stop -t 20(SIGTERM 에 Pumba 가 보조 컨테이너를 지운다) → rm, 남은 보조 컨테이너는
 # 그 두 라벨로만 찾아 지운다.
@@ -55,7 +57,7 @@ case "$action" in
     sweep_helpers "$tid"
     out="$(docker run -d --name "$pname" --label "test-run=$run" --label "chaos.stack=$stack" --label chaos.helper=true \
       -v /var/run/docker.sock:/var/run/docker.sock "$(lock pumba.image)" \
-      stress --duration 120s --stress-image "$(lock pumba.stressImage)" --stressors "$stressors" "$target" 2>&1)" \
+      stress --duration 120s --inject-cgroup --stress-image "$(lock pumba.stressImage)" --stressors "$stressors" "$target" 2>&1)" \
       || die "pumba-stress: pumba 실행 실패: $out"
     if ! wait_until "$WAIT_ACTIVE" helper_running "$tid"; then
       docker logs "$pname" 2>&1 | tail -5 >&2 || true

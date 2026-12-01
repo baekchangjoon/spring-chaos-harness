@@ -294,9 +294,11 @@ class AdapterScriptTest {
         assertThat(per[3]).contains("/tmp/chaos-stress-ng --vm 1 --vm-bytes " + bytes + " --vm-keep --timeout 120s");
         assertThat(per[4]).contains("blade create cpu fullload --cpu-count 4 --cpu-percent 100");
         assertThat(per[5]).contains("blade create mem load --mode ram --mem-percent 85");
-        assertThat(per[6]).contains("stress --duration 120s --stress-image ")
+        // --inject-cgroup: stress-ng 를 대상 cgroup 안에서 돌려 부하가 대상 docker stats 에 합산되게 한다(CI systemd 드라이버)
+        assertThat(per[6]).contains("stress --duration 120s --inject-cgroup --stress-image ")
                 .contains("--stressors --cpu 4 --cpu-load 100 svc-name");
-        assertThat(per[7]).contains("--stressors --vm 1 --vm-bytes " + bytes + " --vm-keep svc-name");
+        assertThat(per[7]).contains("stress --duration 120s --inject-cgroup --stress-image ")
+                .contains("--stressors --vm 1 --vm-bytes " + bytes + " --vm-keep svc-name");
     }
 
     static String[] recoverArgv(String[] inject) {

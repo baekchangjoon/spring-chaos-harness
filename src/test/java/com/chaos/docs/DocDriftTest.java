@@ -243,9 +243,10 @@ class DocDriftTest {
                 "stress-ng (`stress-ng`)", "Pumba stress (`pumba-stress`)")) {
             assertThat(text).contains("\n## " + tool + "\n");
         }
-        assertThat(text).as("제한을 JVM 기동 뒤에 거는 한계").contains("JVM 기동 뒤");
-        assertThat(text).as("사망 뒤 재기동된 JVM 한계").contains("재기동된 JVM");
-        assertThat(text).as("chaosblade-res mem-percent").contains("--mem-percent").contains("MemTotal");
+        assertThat(text)
+                .as("제한을 JVM 기동 뒤에 거는 한계").contains("JVM 기동 뒤")
+                .as("사망 뒤 재기동된 JVM 한계").contains("재기동된 JVM")
+                .as("chaosblade-res mem-percent").contains("--mem-percent").contains("MemTotal");
     }
 
     @Test
@@ -275,9 +276,10 @@ class DocDriftTest {
     @DisplayName("REQ-150: 선택 가이드가 자원 장애(R1·R2)·짧은 지연(S8)·tainted 앱 내부 도구 결론을 셀 키로 인용한다")
     void selectionGuideCitesPhase3Cells() throws IOException {
         List<String> cited = citedKeys(read("docs/tool-comparison/selection-guide.md"));
-        assertThat(cited).anyMatch(k -> k.endsWith("|SERVICE|petclinic|R1"));
-        assertThat(cited).anyMatch(k -> k.endsWith("|SERVICE|petclinic|R2"));
-        assertThat(cited).anyMatch(k -> k.endsWith("|DB|petclinic|S8"));
+        assertThat(cited)
+                .anyMatch(k -> k.endsWith("|SERVICE|petclinic|R1"))
+                .anyMatch(k -> k.endsWith("|SERVICE|petclinic|R2"))
+                .anyMatch(k -> k.endsWith("|DB|petclinic|S8"));
         for (String t : List.of("community", "analytics")) {
             assertThat(cited).as("tainted " + t).anyMatch(k -> k.startsWith("cm4sb|") && k.contains("|" + t + "|"));
             assertThat(cited).as("tainted " + t).anyMatch(k -> k.startsWith("chaosblade-jvm|") && k.contains("|" + t + "|"));
