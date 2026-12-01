@@ -30,6 +30,7 @@ import java.util.Deque;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -545,5 +546,464 @@ class ScenarioRunnerTest {
             assertThat(c.idealMet()).isTrue();
             assertThat(c.evidence()).startsWith("status=200 (4000ms");
         });
+    }
+
+    // ------------------------------------------------------------ 3단계 자원 시도(REQ-118~124)
+
+    static final ServiceState ALIVE = new ServiceState("t0", 0, true, false);
+
+    static RunUnit resUnit(Map<ScenarioId, Integer> repeat, ScenarioId... s) {
+        return new RunUnit(target(null), "res", Wiring.NA, Domain.SERVICE, List.of(s), repeat);
+    }
+
+    /** 자원 시도용 가짜 env: 호출 순서를 events 에 남기고, 지정한 이벤트 직후 컨테이너 상태를 바꾼다. */
+    static class ResEnv implements ScenarioEnv {
+        final List<String> events = new java.util.ArrayList<>();
+        final ResInjector injector = new ResInjector(this);
+        ServiceState state = ALIVE;
+        String killOn; // 이 이벤트 직후 컨테이너가 멈춘다(stateOn 이 있으면 그 상태로 바뀐다)
+        ServiceState stateOn;
+        int killOnProbe = -1; // n 번째 probe 직후 컨테이너가 멈춘다(1부터, 1 = 단위 baseline)
+        String throwOn; // 이 이벤트에서 예외(상태 변경 뒤)
+        int throwOnProbe = -1;
+        Deque<Optional<Load>> loads = new ArrayDeque<>();
+        Optional<Load> load = Optional.of(new Load(98.0, 701));
+        long probeMs = 100;
+        Deque<Boolean> restoreResults = new ArrayDeque<>();
+        final List<Boolean> interruptedDuring = new java.util.ArrayList<>();
+        int probes;
+        boolean discarded;
+
+        void event(String e) {
+            events.add(e);
+            if (e.equals(killOn)) {
+                state = stateOn != null ? stateOn : new ServiceState(state.startedAt(), state.restartCount(), false, false);
+            }
+            if (e.equals(throwOn)) {
+                throw new IllegalStateException(e + " boom");
+            }
+        }
+
+        @Override
+        public HttpProbe.Result probe(String path, int sec) {
+            probes++;
+            events.add("probe");
+            if (probes == killOnProbe) {
+                state = new ServiceState(state.startedAt(), state.restartCount(), false, false);
+            }
+            if (probes == throwOnProbe) {
+                throw new IllegalStateException("probe boom");
+            }
+            return new HttpProbe.Result(200, probes <= 2 ? 20 : probeMs, false, null, 17);
+        }
+
+        @Override
+        public boolean awaitBaseline(String path, int status, int sec) {
+            events.add("await:" + sec);
+            return true;
+        }
+
+        @Override
+        public HttpProbe.PoolResult concurrent(String path, int n, int sec) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public AutoCloseable holdTableLock(String table) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public FaultInjector injector() {
+            return injector;
+        }
+
+        @Override
+        public String imageId() {
+            return "img-id";
+        }
+
+        @Override
+        public String sourceRev() {
+            return "rev";
+        }
+
+        @Override
+        public void discard() {
+            discarded = true;
+        }
+
+        @Override
+        public void applyLimit(ResourceLimit l) {
+            event("applyLimit:" + l);
+        }
+
+        @Override
+        public boolean restoreLimit(ResourceLimit l) {
+            interruptedDuring.add(Thread.currentThread().isInterrupted());
+            event("restoreLimit:" + l);
+            if (!state.running()) {
+                // 멈춘 컨테이너는 start 한다 — 재기동이라 StartedAt 이 바뀐다
+                state = new ServiceState("t-restart", state.restartCount(), true, state.oomKilled());
+            }
+            return restoreResults.isEmpty() || restoreResults.poll();
+        }
+
+        @Override
+        public ServiceState serviceState() {
+            event("state");
+            return state;
+        }
+
+        @Override
+        public Optional<Load> observeLoad() {
+            event("observe");
+            return loads.isEmpty() ? load : loads.poll();
+        }
+    }
+
+    /** SERVICE 대상 자원 종류만 지원하는 가짜 주입기. */
+    static class ResInjector implements FaultInjector {
+        final ResEnv env;
+        final List<FaultSpec> specs = new java.util.ArrayList<>();
+        Verification active = Verification.ACTIVE;
+        Verification clean = Verification.INACTIVE;
+        boolean interruptOnVerify;
+
+        ResInjector(ResEnv env) {
+            this.env = env;
+        }
+
+        @Override
+        public String name() {
+            return "res";
+        }
+
+        @Override
+        public InjectionPoint injectionPoint() {
+            return InjectionPoint.CONTAINER_RUNTIME;
+        }
+
+        @Override
+        public Set<FaultKind> supported(Dependency dep) {
+            return dep == Dependency.SERVICE ? EnumSet.of(FaultKind.CPU_SATURATE, FaultKind.MEM_PRESSURE)
+                    : EnumSet.noneOf(FaultKind.class);
+        }
+
+        @Override
+        public FaultHandle inject(FaultSpec spec) {
+            specs.add(spec);
+            env.event("inject");
+            return new FaultHandle() {
+                @Override
+                public Verification verifyActive() {
+                    env.event("verifyActive");
+                    if (interruptOnVerify) {
+                        // CommandInjector 처럼 인터럽트 표식을 다시 세우고 예외를 낸다
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException("인터럽트됨");
+                    }
+                    return active;
+                }
+
+                @Override
+                public void close() {
+                    env.interruptedDuring.add(Thread.currentThread().isInterrupted());
+                    env.event("recover");
+                }
+            };
+        }
+
+        @Override
+        public Verification verifyClean(Dependency dep) {
+            env.event("verifyClean");
+            return clean;
+        }
+    }
+
+    static List<Cell> runRes(RunUnit u, ResEnv env) {
+        return ScenarioRunner.run(u, env, CTX, true, 15);
+    }
+
+    static Cell single(RunUnit u, ResEnv env) {
+        List<Cell> cells = runRes(u, env);
+        assertThat(cells).hasSize(1);
+        return cells.get(0);
+    }
+
+    @Test
+    @DisplayName("REQ-120: 정상 자원 시도의 순서는 설계 5.3 과 같다(상태→제한→무부하→inject→사망→verify→사망→프로브→사망·관측→recover→verifyClean→원복→최종 사망→대기 30초)")
+    void resourceAttemptOrder() {
+        ResEnv env = new ResEnv();
+        Cell c = single(resUnit(Map.of(), ScenarioId.R1), env);
+        assertThat(c.verdict()).isEqualTo(Verdict.PASS);
+        assertThat(env.events).containsExactly("probe", "state", "applyLimit:CPU_1CORE", "probe", "inject", "state",
+                "verifyActive", "state", "probe", "state", "observe", "recover", "verifyClean",
+                "restoreLimit:CPU_1CORE", "state", "await:30");
+
+        ResEnv mem = new ResEnv();
+        mem.loads.add(Optional.of(new Load(1.0, 491)));
+        assertThat(single(resUnit(Map.of(), ScenarioId.R2), mem).verdict()).isEqualTo(Verdict.PASS);
+        assertThat(mem.events).containsExactly("probe", "state", "applyLimit:MEM_1024", "probe", "observe", "inject",
+                "state", "verifyActive", "state", "probe", "state", "observe", "recover", "verifyClean",
+                "restoreLimit:MEM_1024", "state", "await:30");
+    }
+
+    @Test
+    @DisplayName("REQ-120: inject 예외(생존)여도 원복 확인과 제한 원복이 실행되고 시도는 INVALID(주입 실패)")
+    void resourceFinallyOnInjectException() {
+        ResEnv env = new ResEnv();
+        env.throwOn = "inject";
+        Cell c = single(resUnit(Map.of(), ScenarioId.R1), env);
+        assertThat(c.verdict()).isEqualTo(Verdict.INVALID);
+        assertThat(c.evidence()).contains("주입 실패").contains("inject boom");
+        // 핸들이 없으므로 recover 는 주입기(CommandInjector)의 best-effort 원복이 맡는다
+        assertThat(env.events).doesNotContain("verifyActive", "recover")
+                .containsSubsequence("inject", "verifyClean", "restoreLimit:CPU_1CORE");
+    }
+
+    @Test
+    @DisplayName("REQ-120: 판정 프로브 예외여도 recover·verifyClean·제한 원복이 실행된다")
+    void resourceFinallyOnProbeException() {
+        ResEnv env = new ResEnv();
+        env.throwOnProbe = 3;
+        Cell c = single(resUnit(Map.of(), ScenarioId.R1), env);
+        assertThat(c.verdict()).isEqualTo(Verdict.INVALID);
+        assertThat(c.evidence()).contains("probe boom");
+        assertThat(env.events).containsSubsequence("verifyActive", "recover", "verifyClean", "restoreLimit:CPU_1CORE");
+    }
+
+    @Test
+    @DisplayName("REQ-120: 인터럽트되면 표식을 잠시 지우고 recover·제한 원복을 실행한 뒤 표식을 다시 세운다")
+    void resourceFinallyOnInterrupt() {
+        ResEnv env = new ResEnv();
+        env.injector.interruptOnVerify = true;
+        try {
+            Cell c = runRes(resUnit(Map.of(), ScenarioId.R1, ScenarioId.R2), env).get(0);
+            assertThat(c.verdict()).isEqualTo(Verdict.INVALID);
+            assertThat(env.events).containsSubsequence("verifyActive", "recover", "restoreLimit:CPU_1CORE");
+            assertThat(env.interruptedDuring).as("recover·restoreLimit 시점의 인터럽트 표식").containsOnly(false)
+                    .hasSize(2);
+            assertThat(Thread.currentThread().isInterrupted()).as("원복 뒤 다시 세운다").isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    @DisplayName("REQ-120: 시도 2에서 제한 원복이 실패하면 REQ-079 경로 — attempts 2, 스택 폐기, 남은 시나리오 INVALID(선행 원복 실패)")
+    void restoreLimitFailureFollowsReq079() {
+        ResEnv env = new ResEnv();
+        env.restoreResults.add(true);
+        env.restoreResults.add(false);
+        List<Cell> cells = runRes(resUnit(Map.of(ScenarioId.R1, 3), ScenarioId.R1, ScenarioId.R2), env);
+        assertThat(cells.get(0).attempts()).hasSize(2);
+        assertThat(cells.get(1).verdict()).isEqualTo(Verdict.INVALID);
+        assertThat(cells.get(1).evidence()).isEqualTo("INVALID(선행 원복 실패)");
+        assertThat(env.discarded).isTrue();
+    }
+
+    @Test
+    @DisplayName("REQ-121: inject 직후 사망이면 verifyActive 없이 RED(컨테이너 사망(inject))이고 재기동 뒤 120초 대기한다")
+    void deathAfterInjectIsRed() {
+        ResEnv env = new ResEnv();
+        env.killOn = "inject";
+        Cell c = single(resUnit(Map.of(), ScenarioId.R2), env);
+        assertThat(c.verdict()).isEqualTo(Verdict.RED);
+        assertThat(c.minMet()).isFalse();
+        assertThat(c.evidence()).isEqualTo("컨테이너 사망(inject)");
+        assertThat(env.events).doesNotContain("verifyActive").contains("await:120");
+    }
+
+    @Test
+    @DisplayName("REQ-121: 프로브 뒤(최종 검사)에만 사망이 보여도 응답 판정(PASS)보다 우선해 RED")
+    void deathBeforeVerdictOverridesPass() {
+        ResEnv env = new ResEnv();
+        env.killOn = "observe";
+        Cell c = single(resUnit(Map.of(), ScenarioId.R1), env);
+        assertThat(c.verdict()).isEqualTo(Verdict.RED);
+        assertThat(c.evidence()).isEqualTo("컨테이너 사망(final)");
+    }
+
+    @Test
+    @DisplayName("REQ-121: Running 이 true 여도 StartedAt 또는 RestartCount 가 바뀌면 사망이다")
+    void startedAtChangeIsDeath() {
+        ResEnv env = new ResEnv();
+        env.killOn = "verifyActive";
+        env.stateOn = new ServiceState("t9", 0, true, false);
+        Cell c = single(resUnit(Map.of(), ScenarioId.R1), env);
+        assertThat(c.verdict()).isEqualTo(Verdict.RED);
+        assertThat(c.evidence()).isEqualTo("컨테이너 사망(verify)");
+
+        ResEnv restarted = new ResEnv();
+        restarted.killOn = "verifyActive";
+        restarted.stateOn = new ServiceState("t0", 1, true, false);
+        assertThat(single(resUnit(Map.of(), ScenarioId.R1), restarted).verdict()).isEqualTo(Verdict.RED);
+    }
+
+    @Test
+    @DisplayName("REQ-121: OOMKilled 표식만 바뀌고 PID 1 이 살아 있으면 사망이 아니다")
+    void oomFlagAloneIsNotDeath() {
+        ResEnv env = new ResEnv();
+        env.killOn = "verifyActive";
+        env.stateOn = new ServiceState("t0", 0, true, true);
+        env.loads.add(Optional.of(new Load(1.0, 491)));
+        assertThat(single(resUnit(Map.of(), ScenarioId.R2), env).verdict()).isEqualTo(Verdict.PASS);
+    }
+
+    @Test
+    @DisplayName("REQ-121: inject 가 예외로 끝나도 사망이면 RED")
+    void injectExceptionWithDeathIsRed() {
+        ResEnv env = new ResEnv();
+        env.killOn = "inject";
+        env.throwOn = "inject";
+        Cell c = single(resUnit(Map.of(), ScenarioId.R2), env);
+        assertThat(c.verdict()).isEqualTo(Verdict.RED);
+        assertThat(c.evidence()).isEqualTo("컨테이너 사망(inject)");
+    }
+
+    @Test
+    @DisplayName("REQ-121: inject 가 예외로 끝나고 컨테이너가 살아 있으면 INVALID(주입 실패)")
+    void injectExceptionAliveIsInvalid() {
+        ResEnv env = new ResEnv();
+        env.throwOn = "inject";
+        Cell c = single(resUnit(Map.of(), ScenarioId.R2), env);
+        assertThat(c.verdict()).isEqualTo(Verdict.INVALID);
+        assertThat(c.evidence()).startsWith("INVALID(주입 실패");
+    }
+
+    @Test
+    @DisplayName("REQ-122: 사망 시도의 저널 행은 died=true, verifyActive UNVERIFIED(미실행), verifyClean 은 재기동 뒤 실제 값")
+    void deathJournalRow() {
+        List<Journal.JournalEntry> rows = new java.util.ArrayList<>();
+        RunContext ctx = RunContext.of("20261201-000000-0000", "sha", rows::add);
+        ResEnv env = new ResEnv();
+        env.killOn = "inject";
+        ScenarioRunner.run(resUnit(Map.of(), ScenarioId.R2), env, ctx, true, 15);
+        assertThat(rows).singleElement().satisfies(r -> {
+            assertThat(r.died()).isTrue();
+            assertThat(r.verifyActive()).isEqualTo(Verification.UNVERIFIED);
+            assertThat(r.verifyClean()).isEqualTo(Verification.INACTIVE);
+            assertThat(r.domain()).isEqualTo("SERVICE");
+            assertThat(r.wiring()).isEqualTo("n/a");
+            assertThat(r.kind()).isEqualTo(FaultKind.MEM_PRESSURE);
+        });
+        assertThat(env.events.indexOf("verifyClean")).as("재기동(제한 원복) 뒤 verifyClean")
+                .isGreaterThan(env.events.indexOf("restoreLimit:MEM_1024"));
+
+        rows.clear();
+        ScenarioRunner.run(resUnit(Map.of(), ScenarioId.R1), new ResEnv(), ctx, true, 15);
+        assertThat(rows).singleElement().satisfies(r -> {
+            assertThat(r.died()).isNull();
+            assertThat(r.verifyActive()).isEqualTo(Verification.ACTIVE);
+        });
+    }
+
+    @Test
+    @DisplayName("REQ-123: 생존 & 프로브 직후 관측이 임계 미만(CPU < 80%, 메모리 < activeMb)이거나 관측 없음이면 INVALID(부하 소실)")
+    void loadLossIsInvalid() {
+        ResEnv cpu = new ResEnv();
+        cpu.load = Optional.of(new Load(10.0, 500));
+        Cell c = single(resUnit(Map.of(), ScenarioId.R1), cpu);
+        assertThat(c.verdict()).isEqualTo(Verdict.INVALID);
+        assertThat(c.evidence()).contains("부하 소실");
+
+        ResEnv mem = new ResEnv();
+        mem.loads.add(Optional.of(new Load(1.0, 491)));
+        mem.loads.add(Optional.of(new Load(1.0, 682))); // activeMb 683 미만
+        assertThat(single(resUnit(Map.of(), ScenarioId.R2), mem).evidence()).contains("부하 소실");
+
+        ResEnv none = new ResEnv();
+        none.load = Optional.empty();
+        assertThat(single(resUnit(Map.of(), ScenarioId.R1), none).evidence()).contains("부하 소실");
+    }
+
+    @Test
+    @DisplayName("REQ-124: 프로브를 실행한 시도의 증거에 관측 부하(부하 CPU n% / 메모리 m/1024MB)가 붙고, 사망 시도는 컨테이너 사망(<단계>)")
+    void resourceEvidenceCarriesLoad() {
+        Cell r1 = single(resUnit(Map.of(), ScenarioId.R1), new ResEnv());
+        assertThat(r1.evidence()).startsWith("status=200 (100ms").endsWith(", 부하 CPU 98%");
+
+        ResEnv mem = new ResEnv();
+        mem.loads.add(Optional.of(new Load(1.0, 491)));
+        mem.loads.add(Optional.of(new Load(1.0, 701)));
+        assertThat(single(resUnit(Map.of(), ScenarioId.R2), mem).evidence()).startsWith("status=200")
+                .endsWith(", 메모리 701/1024MB");
+
+        ResEnv dead = new ResEnv();
+        dead.killOnProbe = 3;
+        Cell d = single(resUnit(Map.of(), ScenarioId.R1), dead);
+        assertThat(d.evidence()).isEqualTo("컨테이너 사망(probe)");
+        assertThat(d.attempts().get(0).status()).isEqualTo("200");
+    }
+
+    @Test
+    @DisplayName("REQ-118: R1 은 시도마다 cpuSaturate(4) 를 주입하고 응답 & 1,000ms 미만이면 이상")
+    void r1JudgedWithFourWorkers() {
+        ResEnv fast = new ResEnv();
+        Cell c = single(resUnit(Map.of(), ScenarioId.R1), fast);
+        assertThat(fast.injector.specs).containsExactly(FaultSpec.cpuSaturate(4));
+        assertThat(c.minMet()).isTrue();
+        assertThat(c.idealMet()).isTrue();
+
+        ResEnv slow = new ResEnv();
+        slow.probeMs = 1500;
+        Cell s = single(resUnit(Map.of(), ScenarioId.R1), slow);
+        assertThat(s.verdict()).isEqualTo(Verdict.PASS);
+        assertThat(s.idealMet()).isFalse();
+    }
+
+    @Test
+    @DisplayName("REQ-119: R2 는 U0 로 점유량을 계산해 memPressure(bytes, 85, activeMb, cleanMb) 를 주입하고, U0 769 면 INVALID(제한 하 여유 부족) + 제한 원복")
+    void r2InsufficientHeadroomInvalid() {
+        ResEnv ok = new ResEnv();
+        ok.loads.add(Optional.of(new Load(1.0, 491)));
+        single(resUnit(Map.of(), ScenarioId.R2), ok);
+        assertThat(ok.injector.specs).containsExactly(FaultSpec.memPressure(335544320L, 85, 683, 587));
+
+        ResEnv tight = new ResEnv();
+        tight.loads.add(Optional.of(new Load(1.0, 769)));
+        Cell c = single(resUnit(Map.of(), ScenarioId.R2), tight);
+        assertThat(c.verdict()).isEqualTo(Verdict.INVALID);
+        assertThat(c.evidence()).contains("제한 하 여유 부족");
+        assertThat(tight.injector.specs).isEmpty();
+        assertThat(tight.events).contains("restoreLimit:MEM_1024");
+    }
+
+    @Test
+    @DisplayName("REQ-119: 무부하 사용량(U0) 관측이 3회 연속 비면 INVALID(관측 불가)이고 주입하지 않는다")
+    void u0UnobservableIsInvalid() {
+        ResEnv env = new ResEnv();
+        env.load = Optional.empty();
+        Cell c = single(resUnit(Map.of(), ScenarioId.R2), env);
+        assertThat(c.verdict()).isEqualTo(Verdict.INVALID);
+        assertThat(c.evidence()).contains("관측 불가");
+        assertThat(env.events.stream().filter("observe"::equals).count()).isEqualTo(3);
+        assertThat(env.injector.specs).isEmpty();
+        assertThat(env.events).contains("restoreLimit:MEM_1024");
+    }
+
+    @Test
+    @DisplayName("REQ-107: SERVICE 단위는 주입기에 Dependency.SERVICE 대상 FaultSpec 을 넘기고 supported(SERVICE) 로 N/S 를 판단한다")
+    void serviceUnitUsesServiceTarget() {
+        ResEnv env = new ResEnv();
+        single(resUnit(Map.of(), ScenarioId.R1), env);
+        assertThat(env.injector.specs).allMatch(s -> s.dependency() == Dependency.SERVICE);
+        ResEnv ns = new ResEnv() {
+            final ResInjector none = new ResInjector(this) {
+                @Override
+                public Set<FaultKind> supported(Dependency dep) {
+                    return dep == Dependency.SERVICE ? EnumSet.of(FaultKind.MEM_PRESSURE) : EnumSet.allOf(FaultKind.class);
+                }
+            };
+
+            @Override
+            public FaultInjector injector() {
+                return none;
+            }
+        };
+        Cell c = single(resUnit(Map.of(), ScenarioId.R1), ns);
+        assertThat(c.verdict()).isEqualTo(Verdict.NS);
+        assertThat(ns.events).doesNotContain("applyLimit:CPU_1CORE");
     }
 }
