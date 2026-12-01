@@ -14,13 +14,18 @@ public final class Substitution {
     /** argv 에서 허용하는 ${chaos.*} 변수. */
     public static final List<String> ARGV_VARS = List.of(
             "dep.container", "dep.host", "dep.port", "service.container", "service.port", "fault.ms", "fault.kbps",
-            "run.id", "stack.id");
+            "fault.workers", "fault.bytes", "fault.pct", "fault.activeMb", "fault.cleanMb", "run.id", "stack.id",
+            "db.kind");
 
     /** 서비스 변수(서비스가 있는 스택에서만 값이 있다). */
     public static final List<String> SERVICE_VARS = List.of("service.container", "service.port");
 
-    /** 의존성 범위 변수(stack 범위 훅에서는 쓸 수 없다). */
-    public static final List<String> DEP_VARS = List.of("dep.container", "dep.host", "dep.port", "fault.ms", "fault.kbps");
+    /**
+     * 장애·의존성 범위 변수(stack 범위 훅에서는 쓸 수 없다). fault.* 는 장애 argv 에서만 값이 있다.
+     * db.kind 는 스택 범위라 여기에 없다(3단계 설계 5.1).
+     */
+    public static final List<String> DEP_VARS = List.of("dep.container", "dep.host", "dep.port", "fault.ms", "fault.kbps",
+            "fault.workers", "fault.bytes", "fault.pct", "fault.activeMb", "fault.cleanMb");
 
     /** service.env 전용 변수. */
     public static final List<String> ENV_VARS = List.of("target.profile");

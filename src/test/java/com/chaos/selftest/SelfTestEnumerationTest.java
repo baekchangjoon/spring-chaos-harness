@@ -83,4 +83,45 @@ class SelfTestEnumerationTest {
         expected.forEach((name, want) -> assertThat(SelfTestEnumeration.expectsLiveHelper(
                 (com.chaos.config.CommandInjectorConfig) cfg.injectors().get(name))).as(name).isEqualTo(want));
     }
+
+    @Test
+    @DisplayName("REQ-134: selfTest: resource 주입기는 resourceInjectors 에만, service 주입기는 serviceInjectors 에만 열거된다")
+    void resourceAndServiceSplit() throws Exception {
+        String yaml = """
+                version: 1
+                targets:
+                  - name: petclinic
+                    image: chaos-petclinic:local
+                    port: 8080
+                    profile: mysql
+                    health: /actuator/health
+                    baseline: /owners
+                    stimulus: /owners
+                    db: { kind: mysql, schema: petclinic }
+                injectors:
+                  toxiproxy: { type: toxiproxy }
+                  svc:
+                    type: command
+                    injectionPoint: IN_PROCESS
+                    unit: u
+                    verifyMode: self-reported
+                    selfTest: service
+                    faults: { LATENCY: { inject: [x, "${chaos.service.container}"], recover: [x] }, DOWN_REFUSE: unsupported, DOWN_BLACKHOLE: unsupported, RESET: unsupported, TIMEOUT: unsupported, BANDWIDTH: unsupported, CPU_SATURATE: unsupported, MEM_PRESSURE: unsupported, CALL_ERROR: unsupported }
+                  res:
+                    type: command
+                    injectionPoint: CONTAINER_RUNTIME
+                    unit: u
+                    verifyMode: independent
+                    selfTest: resource
+                    faults: { CPU_SATURATE: { inject: [x, "${chaos.service.container}", "${chaos.fault.workers}"], recover: [x] }, LATENCY: unsupported, DOWN_REFUSE: unsupported, DOWN_BLACKHOLE: unsupported, RESET: unsupported, TIMEOUT: unsupported, BANDWIDTH: unsupported, MEM_PRESSURE: unsupported, CALL_ERROR: unsupported }
+                runs:
+                  - { targets: [petclinic], injectors: [toxiproxy], domains: [DB] }
+                """;
+        Path f = tmp.resolve("r.yaml");
+        Files.writeString(f, yaml);
+        HarnessConfig cfg = ConfigLoader.load(f, Map.of(), ROOT);
+        assertThat(SelfTestEnumeration.resourceInjectors(cfg)).containsExactly("res");
+        assertThat(SelfTestEnumeration.serviceInjectors(cfg)).containsExactly("svc");
+        assertThat(SelfTestEnumeration.infraInjectors(cfg)).containsExactly("toxiproxy");
+    }
 }

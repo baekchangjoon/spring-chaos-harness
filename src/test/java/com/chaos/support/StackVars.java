@@ -29,6 +29,11 @@ public final class StackVars {
         return v;
     }
 
+    /** {@code ${chaos.db.kind}} 값(스택 범위, 3단계 설계 5.7): mysql | postgres. */
+    public static String dbKind(DbKind kind) {
+        return kind.name().toLowerCase(java.util.Locale.ROOT);
+    }
+
     /** SERVICE 대상 변수: 의존성 변수(dep.*) 없이 서비스·실행·스택 변수만(REQ-108). */
     public static Map<String, String> computeService(String serviceContainerId, Integer servicePort, String runId,
                                                      String stackId) {

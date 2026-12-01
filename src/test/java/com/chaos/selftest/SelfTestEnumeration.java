@@ -27,6 +27,12 @@ public final class SelfTestEnumeration {
                 .map(java.util.Map.Entry::getKey).sorted().toList();
     }
 
+    /** selfTest: resource 주입기(ResourceInjectorSelfTest 만 열거한다, REQ-134). */
+    public static List<String> resourceInjectors(HarnessConfig cfg) {
+        return cfg.injectors().entrySet().stream().filter(e -> mode(e.getValue()) == SelfTestMode.RESOURCE)
+                .map(java.util.Map.Entry::getKey).sorted().toList();
+    }
+
     /**
      * 장애가 걸려 있는 동안 라벨 붙은 보조 컨테이너가 떠 있어야 하는 주입기인가(REQ-073 라벨 검사의 공허한 통과 방지).
      * 의존성 범위 prepare(사이드카)나 상주 Pumba 컨테이너(-d)를 쓰는 경우다. 일회성 --rm 컨테이너만 쓰는 어댑터는 아니다.

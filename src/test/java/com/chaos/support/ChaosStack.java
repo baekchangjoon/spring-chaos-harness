@@ -404,6 +404,15 @@ public class ChaosStack implements AutoCloseable {
                 runId, stackId);
     }
 
+    /** 위 변수에 스택 범위 {@code db.kind}(mysql|postgres)를 더한다(REQ-110). */
+    static Map<String, String> varsFor(Dependency dep, String depContainerId, int depPort, String serviceContainerId,
+                                       Integer servicePort, String runId, String stackId, DbKind dbKind) {
+        Map<String, String> v = new HashMap<>(varsFor(dep, depContainerId, depPort, serviceContainerId, servicePort,
+                runId, stackId));
+        v.put("db.kind", StackVars.dbKind(dbKind));
+        return v;
+    }
+
     public StackContext context() {
         return new StackContext() {
             @Override
@@ -451,7 +460,7 @@ public class ChaosStack implements AutoCloseable {
                 };
                 String depId = dep == Dependency.SERVICE ? null : containerId(StackWiring.alias(dep));
                 return varsFor(dep, depId, depPort, service == null ? null : service.getContainerId(),
-                        service == null ? null : target.port(), RUN_ID, stackId);
+                        service == null ? null : target.port(), RUN_ID, stackId, dbKind);
             }
 
             @Override

@@ -95,6 +95,9 @@ public final class ConfigLoader {
         if (c.verify() != null) {
             l.put("verify", c.verify());
         }
+        if (c.verifyCleanCommand() != null) {
+            l.put("verifyCleanCommand", c.verifyCleanCommand());
+        }
         return l;
     }
 
@@ -269,7 +272,7 @@ public final class ConfigLoader {
                 }
                 SelfTestMode st = n.has("selfTest")
                         ? enumOf(SelfTestMode.class, reqText(n, p, "selfTest"), p + ".selfTest",
-                        Map.of("infra", "INFRA", "service", "SERVICE"))
+                        Map.of("infra", "INFRA", "service", "SERVICE", "resource", "RESOURCE"))
                         : SelfTestMode.INFRA;
                 ServiceContribution svc = null;
                 if (n.has("service")) {
@@ -326,12 +329,20 @@ public final class ConfigLoader {
     }
 
     private FaultCommandConfig faultCommand(JsonNode n, String p) {
-        keys(n, p, "inject", "recover", "verify", "verifyExpect", "verifyCleanExpect", "timeoutSeconds");
+        keys(n, p, "inject", "recover", "verify", "verifyExpect", "verifyCleanExpect", "verifyCleanCommand",
+                "timeoutSeconds");
         List<String> inject = argv(req(n, p, "inject"), p + ".inject");
         List<String> recover = argv(req(n, p, "recover"), p + ".recover");
         List<String> verify = n.has("verify") ? argv(n.get("verify"), p + ".verify") : null;
+        List<String> verifyClean = n.has("verifyCleanCommand")
+                ? argv(n.get("verifyCleanCommand"), p + ".verifyCleanCommand") : null;
+        String cleanExpect = optLit(n, p, "verifyCleanExpect", null);
+        if (verifyClean != null && cleanExpect == null) {
+            // 출력 해석은 verifyCleanExpect 와의 문자 그대로 비교뿐이다(REQ-126) — 기대값 없이는 판정할 수 없다
+            throw err(p + ".verifyCleanExpect", "verifyCleanCommand 를 쓰면 verifyCleanExpect 가 필요하다");
+        }
         return new FaultCommandConfig(inject, recover, verify, optLit(n, p, "verifyExpect", null),
-                optInt(n, p, "timeoutSeconds", 30), optLit(n, p, "verifyCleanExpect", null));
+                optInt(n, p, "timeoutSeconds", 30), cleanExpect, verifyClean);
     }
 
     /** prepare/cleanup 훅. stack 범위는 의존성 변수(dep.*, fault.*)를 쓸 수 없다(REQ-071). */
@@ -506,6 +517,9 @@ public final class ConfigLoader {
             if (r.wiring().containsKey(Domain.INSTANCE)) {
                 throw err(p + ".wiring.INSTANCE", "INSTANCE 에는 배선 개념이 없다");
             }
+            if (r.wiring().containsKey(Domain.SERVICE)) {
+                throw err(p + ".wiring.SERVICE", "SERVICE 는 서비스 자신이라 배선 개념이 없다(스택은 DB 를 direct 로 둔다)");
+            }
             validateRepeat(cfg, r, p);
             validateVariants(cfg, r, p);
         }
@@ -552,7 +566,7 @@ public final class ConfigLoader {
 
     /** selfTest: service 주입기의 self-test 대상이 있고 필요한 변형을 선언했는지(REQ-068, REQ-086). */
     private void validateSelfTestTarget(HarnessConfig cfg, String name, InjectorConfig ic) {
-        if (!(ic instanceof CommandInjectorConfig c) || c.selfTest() != SelfTestMode.SERVICE) {
+        if (!(ic instanceof CommandInjectorConfig c) || c.selfTest() == SelfTestMode.INFRA) {
             return;
         }
         String p = "injectors." + name + ".selfTestTarget";
