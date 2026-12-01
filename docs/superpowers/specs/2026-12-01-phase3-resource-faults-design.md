@@ -1,6 +1,6 @@
 # 3단계 설계: 자원 장애 도구 비교와 비교 범위 확장
 
-- 상태: rev 3 (2026-12-01). rev 1 → rev 2: 3-벤더 리뷰(Claude Fable 5.2, GPT 5.6 Sol, GLM-5) 반영. rev 2 → rev 3: 바뀐 부분 재리뷰(Fable)와 추가 spike(§11) 반영. 처리 내역은 §10.
+- 상태: rev 3 (2026-12-01). rev 1 → rev 2: 3-벤더 리뷰(Claude Fable 5.2, GPT 5.6 Sol, GLM-5) 반영. rev 2 → rev 3: 바뀐 부분 재리뷰(Fable)와 추가 spike(§11) 반영. rev 3.1: 요구사항명세 리뷰에서 역전파된 계약(§10.2). 처리 내역은 §10.
 - 선행 문서: `2026-11-30-tool-comparison-design.md`(2단계, rev 3), `2026-11-30-config-and-injector-spi-design.md`(1단계)
 - spike 기록: `docs/tool-comparison/spike-2026-12-01.md`
 - 대상 코드 결함은 고치지 않는다(1·2단계와 같다).
@@ -108,10 +108,11 @@ R1·R2 시도 1회의 순서. 반복 3회는 이 순서를 시도마다 처음�
 8. 판정 프로브 → 관측 부하 1회 → 판정. 프로브 직후에도 사망 검사를 해 R2 minMet에 반영한다. 프로브 직후 관측 부하가 활성 임계값(R1 80%, R2 `activeMb`) 미만이면 그 시도는 INVALID("부하 소실")다. 컨테이너는 살아 있는데 부하 프로세스만 OOM-kill되면, 부하 없는 응답이 PASS로 남기 때문이다(반목표 1). 부하 소실이 반복되면 시나리오 강도(0.6 계수)를 낮추는 조정 대상으로 결정 기록에 남긴다.
 9. recover. 컨테이너가 멈춰 있으면 어댑터는 exit 0으로 끝낸다(§5.5 공통 규칙).
 10. 컨테이너가 살아 있으면 verifyClean(제한을 유지한 상태). 분모(제한)가 바뀌기 전에 확인하기 위해서다. 사망한 시도는 11의 재기동 뒤에 verifyClean(`expect-clean`)을 실제로 실행해 그 값을 기록한다.
-11. 제한 원복: `restoreCpu()` / `restoreMemory()`(완화값 2GiB, 컨테이너가 멈춰 있으면 start). **9~11은 `finally`로 묶여** 주입 실패, verify 예외, 프로브 예외, 인터럽트에서도 실행된다. 제한 원복이 실패하면 기존 "선행 원복 실패" 경로로 스택을 버리고 남은 시도를 INVALID로 채운다.
+11. 제한 원복: `restoreCpu()` / `restoreMemory()`(완화값 2GiB, 컨테이너가 멈춰 있으면 start). **9~11은 `finally`로 묶여** 주입 실패, verify 예외, 프로브 예외, 인터럽트에서도 실행된다. 제한 원복이 실패하면 기존 "선행 원복 실패" 경로(2단계 REQ-079)를 그대로 따른다: 시도는 중단 시점까지 기록하고, 스택을 버리고, 단위의 남은 시나리오는 INVALID다. finally 안의 recover·제한 원복 전에는 스레드 인터럽트 표식을 잠시 지우고(`Thread.interrupted()`), 끝난 뒤 다시 세운다. CommandInjector가 인터럽트를 다시 세워 두면 recover의 `Process.waitFor`가 즉시 실패하기 때문이다.
+11-1. 최종 사망 검사: 판정을 기록하기 직전에 사망 검사를 한 번 더 한다. inject 뒤 어느 시점이든 사망이 관측되면 응답 기반 판정보다 우선해 RED다(사망 검사 > 부하 소실 검사 > 응답 판정).
 12. 기준선 복귀 대기: 사망하지 않았으면 30초, 사망 후 재기동이면 120초(I4와 같은 상한).
 
-- journal 계약(사망 경로): 사망한 시도도 시도당 journal 1행을 남긴다. 행에 `died: true`(NON_NULL 직렬화)를 싣는다. verifyActive를 실행하지 못했으면 값은 `UNVERIFIED`다. verifyClean은 재기동 뒤 실제 값이다. `ReportVerifier.journalViolations`는 `died: true`인 행에 한해 verifyActive `UNVERIFIED`를 허용한다. verifyClean은 다른 행과 같이 INACTIVE여야 한다. 이 규칙 변경과 회귀 테스트는 §5.10에 둔다.
+- journal 계약(사망 경로): 사망한 시도도 시도당 journal 1행을 남긴다. 행에 `died: true`(NON_NULL 직렬화)를 싣는다. verifyActive를 실행하지 못했으면 값은 `UNVERIFIED`다. verifyClean은 재기동 뒤 실제 값이다. `ReportVerifier`는 verifyActive를 검사하지 않으므로(현재 코드) 이 값을 위해 바꿀 것은 없다. verifyClean은 다른 행과 같이 INACTIVE여야 하고, 행 수는 판정 시도 수와 같아야 한다(기존 검사).
 - 메모리 원복값이 "제한 없음"이 아니라 2GiB 완화값인 이유: Docker API에서 `memory=0`은 "변경 없음"이다(1단계 `restoreMemory()` 주석). 그래서 SERVICE 단위는 **전용 스택**을 쓰고 끝나면 버린다. 완화값이 다른 도메인 셀로 새지 않는다(RunUnit은 대상·주입기·도메인마다 스택을 띄운다).
 - `ScenarioEnv`에 추가하는 메서드: `applyLimit(ResourceLimit)`, `restoreLimit(ResourceLimit)`, `serviceState()`(StartedAt, RestartCount, running, OOMKilled), `observeLoad()`(CPU %, 메모리 MB). `ScenarioRunnerTest`의 가짜 env로 위 순서·예외 경로·사망 경로를 단위 테스트한다.
 
@@ -122,7 +123,7 @@ R1·R2 시도 1회의 순서. 반복 3회는 이 순서를 시도마다 처음�
   - `mode = expect-clean`: 임계값 미만이 3회 연속이면 `clean`. 25초 안에 못 보면 `active`.
   - 출력 어휘는 2단계 `lib.sh` 규약(`active | clean`)을 따른다. 컨테이너가 없거나 멈췄으면 `clean`을 출력한다(사망 처리는 §5.3의 하니스가 따로 한다).
   - 임계값: CPU는 제한 대비 %(R1은 80), 메모리는 MB(R2는 `${chaos.fault.activeMb}`/`${chaos.fault.cleanMb}`). 메모리 임계값을 U0 기준 증가분으로 두는 이유: JVM 평시 점유가 이미 높으면 절대 %로는 아무것도 안 한 도구도 `active`가 되고, 원복 뒤에도 `clean`이 되지 않는다.
-- verify와 verifyClean이 다른 명령이어야 하므로 `FaultCommandConfig`에 선택 필드 `verifyClean`(argv)을 추가한다. 없으면 지금처럼 `verify`를 쓴다. 기존 설정은 그대로 로드된다.
+- verify와 verifyClean이 다른 명령이어야 하므로 `FaultCommandConfig`에 선택 필드 `verifyCleanCommand`(argv)를 추가한다. 기존 `verifyCleanExpect`(기대 출력 문자열)와 이름이 겹치지 않게 했다. 없으면 지금처럼 `verify`를 쓴다. 출력 해석은 기존 verifyClean 경로와 같다: stdout이 `verifyCleanExpect`와 같으면 INACTIVE, `verifyExpect`와 같으면 ACTIVE, 그 밖의 출력이나 non-zero 종료는 예외다. 기존 설정은 그대로 로드된다.
 - `verifyMode`는 기존 값 `independent`를 쓴다. 2단계 정의로 "도구 밖에서 관측"이 곧 independent다. 새 열거값을 만들지 않는다.
 - 추가 spike(§11)에서 `docker stats --no-stream <컨테이너>` 1회는 0.02초였다. 종료 조건을 횟수가 아니라 벽시계 기한(25초)으로 두므로 호출 지연과 무관하게 25초 + 1회 안에 끝난다. 장애 종류당 하나인 `timeoutSeconds`(inject·recover·verify 공통)는 60초로 둔다.
 - 부하 유지 시간 하한은 verify(최대 25초) + 판정 프로브(15초) + 관측·여유 = **60초**다. 시간 제한이 있는 도구(pumba `--duration`, stress-ng `--timeout`)는 120초로 준다. recover가 조기에 끝낸다.
@@ -192,7 +193,7 @@ Pumba `stress`는 대상 컨테이너의 cgroup을 부모로 하는 stress-ng �
 
 - SERVICE 단위를 소비하는 `@ChaosScenario` 테스트 클래스 `ServiceResourceScenarioTest`를 추가한다. DB·Kafka·Redis·INSTANCE 클래스와 같은 방식이다. 없으면 계획된 R1·R2 셀이 만들어지지 않아 `verifyReport` ①이 실패한다. `@ChaosScenario` 클래스는 `chaosReport`에서만 돌므로 `build.gradle` 게이트 기대 목록(`test` 태스크 결과 대상) 대상이 아니다. 게이트 목록에는 새 단위 테스트 클래스만 넣는다.
 - self-test 열거: `SelfTestMode`에 `RESOURCE`(`selfTest: resource`)를 추가한다. `ServiceInjectorSelfTest`는 `service` 모드만, 새 `ResourceInjectorSelfTest`는 `resource` 모드만 열거한다. CPU·메모리 종류를 의존성 스펙과 "비-2xx 증상" 단언으로 검사하는 일을 막기 위해서다. 무동작·확정 OOM 가짜 주입기는 테스트 전용 설정 `src/test/resources/resource-selftest.yaml`에 두고, 테스트가 그 파일을 직접 로드한다. 새 self-test 3개는 `ServiceSelfTest` 태그라 `serviceSelfTest` 태스크와 `compare.yml` self-test 단계에서 돈다.
-- `ReportVerifier.journalViolations`: `died: true` 행에 한해 verifyActive `UNVERIFIED`를 허용한다(§5.3 journal 계약). 사망 행의 verifyClean이 INACTIVE가 아니면 위반이라는 회귀 테스트를 함께 둔다.
+- `ReportVerifier`: (1) 지원 집합을 셀의 도메인 대상으로 계산한다(SERVICE 셀은 `supported(SERVICE)`, 지금은 `supported(DB)` 하나). (2) 판정 증거 검사(`HTTP_EVIDENCE`)에 S8·R1·R2를 추가한다. (3) 사망 행(`died: true`)도 verifyClean INACTIVE와 행 수 검사를 그대로 받는다는 회귀 테스트를 둔다.
 - `ComparisonRenderer`는 셀에서 도메인을 읽어 섹션을 만든다(하드코딩 없음, 코드로 확인). SERVICE 섹션은 별도 작업 없이 생긴다. 표 1 "설정" 열만 추가한다(§5.7).
 - `ReportVerifier` 비교 검사 ①~⑤는 새 시나리오에도 같이 적용된다.
 - 문서 갱신: `docs/tool-comparison/{matrix(생성), usage-notes, selection-guide, decisions, README}.md`. 결정은 D-31부터 번호를 이어 쓴다.
@@ -223,7 +224,7 @@ Pumba `stress`는 대상 컨테이너의 cgroup을 부모로 하는 stress-ng �
 
 단위·통합 테스트로 확인하는 항목:
 - `Dependency.SERVICE`·`Domain.SERVICE`·`ScenarioId` 확장, `RunPlanner`(도구 4종 × R1 셀 키가 서로 다름, 단위 wiring NA = journal wiring, `skipped` 불변)
-- `ConfigLoader`: `wiring.SERVICE` 거부, `verifyClean` argv, `selfTest: resource`, 새 치환 변수
+- `ConfigLoader`: `wiring.SERVICE` 거부, `verifyCleanCommand` argv, `selfTest: resource`, 새 치환 변수
 - `ToxiproxyInjector` 명시 지원 집합
 - `ScenarioRunner` 자원 시도 순서와 예외·사망 경로(가짜 env): inject 예외 + 사망 → RED, inject 예외 + 생존 → INVALID, 프로브 후 부하 소실 → INVALID, 사망 행 journal 계약
 - `ReportVerifier`: `died` 행의 verifyActive UNVERIFIED 허용, verifyClean 위반 검출
@@ -272,7 +273,7 @@ Pumba `stress`는 대상 컨테이너의 cgroup을 부모로 하는 stress-ng �
 | R2 OOM이 verify/recover에서 INVALID·중단으로 흘러 성공 기준과 충돌(Fable I2, GPT) | 반영: §5.3 사망 검사·finally·멈춘 컨테이너 recover exit 0·120초 대기, §6 E2E 행 |
 | 메모리 바이트·임계값이 JVM 평시 점유를 무시(Fable I3, GPT) | 반영: U0 기준 bytes/activeMb/cleanMb, 64MB 하한 |
 | FaultKind 추가 시 기존 설정 5개 로드 실패, 치환 변수 화이트리스트 누락(Fable I4, GPT) | 반영: D-10 선례대로 `unsupported` 선언 추가, 변수 범위 명세 |
-| `observed` verifyMode 미존재, verify/verifyClean 단일 argv, 출력 어휘(Fable I5, GPT, GLM) | 반영: `independent` 사용, `verifyClean` argv 추가, 모드 인자, 어휘 `active/clean` |
+| `observed` verifyMode 미존재, verify/verifyClean 단일 argv, 출력 어휘(Fable I5, GPT, GLM) | 반영: `independent` 사용, `verifyCleanCommand` argv 추가, 모드 인자, 어휘 `active/clean` |
 | 제한 적용·원복 위치와 예외 경로 불명, `limitCpu` 없음(Fable I6, GPT) | 반영: §5.3 번호 순서, finally, `throttleCpu(100)`, ScenarioEnv 메서드 |
 | Toxiproxy가 새 FaultKind를 자동 지원으로 광고(Fable I7, GPT) | 반영: 명시 지원 집합, inject default 예외 |
 | Domain 추가로 루트 리포트 skipped 변경, wiring 미정의(Fable I8, GPT) | 반영: skipped 제외, wiring `n/a`, 바이트 불변 단언 |
@@ -324,4 +325,12 @@ petclinic 서비스 컨테이너, macOS arm64.
 | 768MB, stress-ng `--vm-bytes 400M --vm-keep` | 사용량 609MB, 응답 정상, `running=true`인데 `OOMKilled=true`(stressor만 OOM-kill) |
 | 768MB, 쉘 `head -c 300M /dev/zero \| tail \| sleep` | 컨테이너 사망(491 + 300 > 768) |
 | `docker stats --no-stream` 1회 | 0.02초 |
+
+### 10.2 요구사항명세 리뷰에서 역전파한 계약(rev 3.1)
+
+- 제한 원복 실패는 2단계 REQ-079 경로를 그대로 따른다(남은 시도를 채우지 않는다).
+- finally의 recover 전 인터럽트 표식 처리.
+- 판정 기록 직전 최종 사망 검사와 우선순위(사망 > 부하 소실 > 응답).
+- `ReportVerifier`는 verifyActive를 검사하지 않으므로 사망 행 허용 규칙이 필요 없다. 대신 지원 집합을 도메인 대상별로 계산하고, 증거 검사에 S8·R1·R2를 넣는다.
+- verifyClean 명령 필드 이름 `verifyCleanCommand`와 출력 해석 규칙.
 

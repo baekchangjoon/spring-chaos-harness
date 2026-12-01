@@ -1,0 +1,439 @@
+# 3단계(자원 장애 도구 비교와 비교 범위 확장) 요구사항명세
+
+> 출처(design spec): docs/superpowers/specs/2026-12-01-phase3-resource-faults-design.md (rev 3.1)
+> 완료 정의(DoD): 커버리지 대상 요구사항이 모두 ≥1개의 통과 수용 테스트(또는 아래 표기 규약의 실행 기록)를 가짐. 예외: REQ-140(CI 라벨 run)은 PR을 연 뒤 충족하고 병합 전에 green이어야 한다.
+> REQ-ID는 REQ-107부터 이어 쓴다(REQ-065~106은 2단계 명세). rev 2: 3-벤더 리뷰 반영(맨 끝 처리 표).
+
+## 표기 규약
+
+- 단위·통합·Docker 테스트는 `@DisplayName("REQ-xxx: …")`로 REQ-ID를 참조한다.
+- "실행 기록" REQ의 증거는 매트릭스 수용 테스트 칸에 적는다. 로컬이면 runId + `verifyReport: OK` 출력 + `verify-no-leaks.sh` 결과(`누수 0`), CI면 run URL이다.
+- 메모리 단위 MB는 MiB(1,048,576바이트)다. 계산 결과는 MiB 단위로 반올림(half-up)하고, `bytes` 파라미터는 반올림한 MiB × 1,048,576이다.
+- "N/S 셀"은 주입기가 그 장애 종류를 지원하지 않는 셀이다. 반복 수(attempts) 요구는 N/S 셀에 적용하지 않는다(2단계 REQ-075와 같다).
+
+## 요구사항 목록
+
+### A. 장애 대상·도메인·장애 종류
+
+### REQ-107 — SERVICE 대상이 SPI 시그니처를 바꾸지 않고 주입기에 전달된다
+- 유형: Functional / 우선순위: Must
+- 수용기준:
+  - Given SERVICE 단위, When ScenarioRunner가 주입기를 부름, Then `FaultSpec.dependency() == Dependency.SERVICE`이고 지원 여부는 `supported(SERVICE)`로 판단한다.
+  - Given `StackWiring.alias(SERVICE)` 또는 `proxyPort(SERVICE)`, Then IllegalArgumentException.
+  - Given `Domain.SERVICE`, Then `viaSpi() == true`, `dependency() == Dependency.SERVICE`, `ScenarioId.defaults(SERVICE)`는 빈 목록, 모든 대상에서 `TargetConfig.hasDomain(SERVICE) == true`.
+- 검증 레벨: Unit
+
+### REQ-108 — SERVICE 대상의 치환 변수는 dep.* 없이 service·run·stack 변수만 준다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given SERVICE 대상, When `ChaosStack.vars(SERVICE)`, Then `chaos.service.container`·`chaos.service.port`·`chaos.run.id`·`chaos.stack.id`가 있고 `chaos.dep.*` 키는 없다.
+- 검증 레벨: Unit
+
+### REQ-109 — CPU_SATURATE·MEM_PRESSURE 장애 종류와 팩토리가 params를 싣는다
+- 유형: Functional / 우선순위: Must
+- 수용기준:
+  - Given `FaultSpec.cpuSaturate(4)`, Then kind = CPU_SATURATE, dependency = SERVICE, params = {workers: 4}.
+  - Given `FaultSpec.memPressure(335544320, 85, 683, 587)`, Then params = {bytes: 335544320, pct: 85, activeMb: 683, cleanMb: 587}.
+- 검증 레벨: Unit
+
+### REQ-110 — 새 치환 변수의 범위가 지켜진다
+- 유형: Functional / 우선순위: Must
+- 수용기준:
+  - Given 장애 argv에 `${chaos.fault.workers|bytes|pct|activeMb|cleanMb}`, When 로드·치환, Then 로드 성공이고 FaultSpec params 값으로 치환된다.
+  - Given stack 범위 훅 argv에 `${chaos.fault.bytes}`, Then ConfigException.
+  - Given 장애 argv 또는 훅 argv에 `${chaos.db.kind}`, Then 대상 DbKind가 `mysql` 또는 `postgres`로 치환된다.
+- 검증 레벨: Unit
+
+### REQ-111 — Toxiproxy는 자원 장애 종류를 지원한다고 광고하지 않는다
+- 유형: Functional / 우선순위: Must
+- 설명: 지원 집합이 "CALL_ERROR를 뺀 전부"에서 명시 집합으로 바뀐다(동작 변경).
+- 수용기준:
+  - Given `ToxiproxyInjector.supported(any)`와 `InjectorInfo`의 toxiproxy 집합, Then 정확히 {DOWN_REFUSE, DOWN_BLACKHOLE, LATENCY, RESET, TIMEOUT, BANDWIDTH}다.
+  - Given toxiproxy에 CPU_SATURATE 주입, Then `UnsupportedFaultException`.
+- 검증 레벨: Unit
+
+### REQ-112 — 기존 설정 5개가 새 종류를 선언하고 계획을 유지한다
+- 유형: Functional / 우선순위: Must
+- 수용기준:
+  - Given `chaos-harness.yaml`, `config/ci-public.yaml`, `config/compare-petclinic.yaml`, `config/compare-authuser-local.yaml`, `src/test/resources/service-selftest-netem.yaml`, When `ConfigLoader.load`(각각), Then 모두 로드된다.
+  - Then 루트의 계획 키는 `report-fixtures/baseline-keys.txt`와 같다. ci-public·authuser·netem selftest의 계획 키는 3단계 이전 스냅샷(새 고정 파일)과 같다. compare-petclinic의 계획 키는 2단계 스냅샷을 모두 포함하는 상위집합이다.
+  - Given 새 FaultKind를 선언하지 않은 command 주입기, Then ConfigException.
+- 검증 레벨: Unit
+
+### REQ-113 — `wiring.SERVICE` 설정은 거부된다
+- 유형: Functional / 우선순위: Should
+- 수용기준: Given runs의 wiring에 SERVICE 키, When 로드, Then ConfigException.
+- 검증 레벨: Unit
+
+### B. 계획·셀 키·기존 리포트 보존
+
+### REQ-114 — SERVICE 단위는 wiring NA이고 셀 키는 주입기별로 구분된다
+- 유형: Functional / 우선순위: Must
+- 수용기준:
+  - Given 주입기 4종 × R1, When `RunPlanner.plan()`, Then 단위 wiring = NA이고 셀 키 `<injector>|n/a|SERVICE|<target>|R1` 4개가 서로 다르다.
+  - Given SERVICE 시도의 journal 행, Then `dependency = "SERVICE"`, `wiring = "n/a"`이고 `ReportVerifier.rowsFor`가 그 셀과 매칭한다.
+- 검증 레벨: Unit
+
+### REQ-115 — 1단계 루트·ci-public 계획의 skipped와 루트 리포트 측정식이 유지된다
+- 유형: Non-functional / 우선순위: Must
+- 수용기준:
+  - Given 루트·ci-public 설정, When `RunPlanner.skipped()`, Then 3단계 이전 값과 정확히 같다(루트 = 빈 목록, ci-public = 기존 목록). "SERVICE 대상 0건"이 없다.
+  - Given 루트 설정, When `chaosReport` → `verifyReport`, Then 81셀, INVALID 0, `verifyReport: OK`, `meta.json.skipped` 동일. 직전 runId 대비 판정 변화가 있으면 `docs/reports/notes.md`에 기록한다(2단계 REQ-101과 같은 측정식).
+- 검증 레벨: Unit + E2E(실행 기록)
+
+### REQ-116 — SERVICE 단위의 스택은 DB를 direct로 배선한다
+- 유형: Functional / 우선순위: Should
+- 수용기준: Given SERVICE 단위, When `ScenarioClassSupport.execute`, Then 스택 wiring 맵이 `{DB: DIRECT}`다.
+- 검증 레벨: Unit
+
+### C. 시나리오와 판정
+
+### REQ-117 — S8(300ms 지연)의 정의와 판정
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given S8, Then 아래가 모두 성립한다.
+  - 라벨 `S8 latency+300ms`, FaultSpec = `latency(DB, 300)`, 프로브 15초.
+  - minMet = 응답, idealMet = 응답 & HTTP 상태 < 500.
+  - 경계 표식 기준 = 13.5초(15초의 90%).
+  - `ScenarioId.defaults(DB)`에 없다.
+- 검증 레벨: Unit
+
+### REQ-118 — R1(CPU 포화)의 정의와 판정
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given R1, Then 아래가 모두 성립한다.
+  - 라벨 `R1 cpu-saturate`, 시도마다 `throttleCpu(100)` → `cpuSaturate(4)` → 프로브 15초.
+  - minMet = 응답, idealMet = 응답 & 응답 시간 < 1,000ms.
+  - 경계 표식 기준 13.5초, 기본 집합에 없다.
+- 검증 레벨: Unit
+
+### REQ-119 — R2(메모리 압박)의 정의, 점유량 계산과 판정
+- 유형: Functional / 우선순위: Must
+- 수용기준:
+  - Given R2, Then 라벨 `R2 mem-pressure`, 제한 1024MB, 프로브 15초, minMet = 응답 & 사망 없음, idealMet = 응답 & 응답 시간 < 1,000ms, 기본 집합에 없다.
+  - Given U0 = 491, Then bytes = 320MB, activeMb = 683, cleanMb = 587.
+  - Given U0 = 768, Then bytes = 154MB, activeMb = 860, cleanMb = 814.
+  - Given U0 = 769(여유 255 < 256), Then 시도는 INVALID("제한 하 여유 부족")이고 제한 원복이 실행된다.
+- 검증 레벨: Unit
+
+### REQ-120 — 자원 시도의 순서와 finally 원복
+- 유형: Functional / 우선순위: Must
+- 수용기준:
+  - Given 정상 시도, Then 순서가 상태 기록 → 제한 → 무부하 측정 → inject → 사망 검사 → verifyActive → 사망 검사 → 프로브 → 사망 검사·관측 → recover → verifyClean(제한 유지) → 제한 원복 → 최종 사망 검사 → 기준선 대기(30초)다.
+  - Given inject 예외, verifyActive 예외, 프로브 예외, 인터럽트 중 하나, Then recover와 제한 원복이 실행되고 인터럽트 표식은 원복 후 다시 세워진다.
+  - Given 제한 원복 실패, Then 2단계 REQ-079 경로를 따른다: 그 시점까지의 시도만 기록하고, 스택을 버리고, 단위의 남은 시나리오는 INVALID(선행 원복 실패)다.
+- 검증 레벨: Unit(가짜 env) + Docker E2E
+
+### REQ-121 — 컨테이너 사망은 다른 판정보다 우선하는 RED다
+- 유형: Functional / 우선순위: Must
+- 수용기준:
+  - 사망 판정 기준: `Running = false`이거나 `StartedAt`·`RestartCount`가 시도 시작값과 다르다. `State.OOMKilled` 단독으로는 사망이 아니다.
+  - Given inject 뒤 어느 사망 검사(최종 검사 포함)에서든 사망, Then 그 시도는 RED(증거 "컨테이너 사망")다. 응답 판정·부하 소실 판정보다 우선한다.
+  - Given inject 예외 & 사망, Then RED. Given inject 예외 & 생존, Then INVALID(주입 실패).
+  - Given 사망 시도, Then 재기동 뒤 120초 안에 기준선 복귀를 기다리고, 다음 시도가 이어진다.
+- 검증 레벨: Unit(가짜 env)
+
+### REQ-122 — 사망 시도의 journal 행이 검증 규칙을 만족한다
+- 유형: Functional / 우선순위: Must
+- 수용기준:
+  - Given 사망 시도, Then journal 1행에 `died: true`가 있고, verifyActive는 실행했으면 그 값, 아니면 UNVERIFIED다. verifyClean은 재기동 뒤 실제로 실행한 값이다.
+  - Given 사망 행의 verifyClean = INACTIVE이고 행 수 = 판정 시도 수, Then `ReportVerifier` journal 위반 0.
+  - Given 사망 행의 verifyClean ≠ INACTIVE, Then 위반.
+- 검증 레벨: Unit
+
+### REQ-123 — 생존 상태에서 프로브 직후 부하가 사라졌으면 INVALID다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given 컨테이너 생존이고 verifyActive 통과 후 프로브 직후 관측이 CPU < 80%(R1) 또는 메모리 < activeMb(R2), Then 그 시도는 INVALID("부하 소실")다.
+- 검증 레벨: Unit(가짜 env)
+
+### REQ-124 — 자원·S8 판정 증거의 형식이 검증된다
+- 유형: Functional / 우선순위: Should
+- 수용기준:
+  - Given R1/R2 판정, Then 증거에 `부하 CPU <n>%` 또는 `메모리 <m>/<limit>MB`가 붙는다. 셀 스키마는 그대로다.
+  - Given S8·R1·R2 셀의 증거가 비어 있거나 형식이 틀림, Then `ReportVerifier` 증거 검사(`HTTP_EVIDENCE`) 위반.
+- 검증 레벨: Unit
+
+### REQ-152 — ReportVerifier는 지원 집합을 셀의 도메인 대상으로 계산한다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given DB는 지원하지 않고 SERVICE는 지원하는 주입기, When SERVICE 셀(PASS/RED)과 DB 셀(N/S)을 검증, Then 위반 0. 지금처럼 `supported(DB)` 하나로 계산하면 위반이 나는 픽스처로 회귀를 막는다.
+- 검증 레벨: Unit
+
+### D. 자원 장애 확인(verify)
+
+### REQ-125 — observe-load.sh는 모드별로 active/clean을 판정한다
+- 유형: Functional / 우선순위: Must
+- 수용기준:
+  - Given `expect-active`, 임계값 이상 2회 연속, Then `active`. 25초 안에 못 보면 `clean`.
+  - Given `expect-clean`, 임계값 미만 3회 연속, Then `clean`. 25초 안에 못 보면 `active`.
+  - Given 컨테이너 없음·정지, Then `clean`.
+  - cpu 임계값은 제한 대비 %, mem 임계값은 MB다.
+- 검증 레벨: Unit(가짜 docker 셸)
+
+### REQ-126 — verifyCleanCommand argv와 출력 해석
+- 유형: Functional / 우선순위: Must
+- 수용기준:
+  - Given `verifyCleanCommand` 있음, When `CommandInjector.verifyClean`, Then 그 argv를 실행한다.
+  - Given 없음, Then 기존처럼 `verify` argv를 쓴다.
+  - 출력 해석: stdout = `verifyCleanExpect`이면 INACTIVE, = `verifyExpect`이면 ACTIVE, 그 밖의 출력이나 non-zero 종료는 예외다.
+- 검증 레벨: Unit
+
+### E. 도구 어댑터
+
+### REQ-127 — SERVICE 주입기 × 종류별 기대 결과를 실제 스택에서 확인한다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given petclinic 서비스 스택(제한 적용), When 각 조합을 self-test, Then 아래 기대 결과가 나오고 테스트 뒤 보조 컨테이너를 포함한 누수 0이다.
+
+| 주입기 | CPU_SATURATE | MEM_PRESSURE |
+|---|---|---|
+| shell-stress | active → HTTP 상태 < 500 → recover → clean | 같다 |
+| stress-ng | 같다 | 같다 |
+| chaosblade-res | 같다 | 사망 또는 active 중 하나가 관측되고, 제한 원복 뒤 컨테이너 running이며 clean(spike에서 OOM 관측) |
+| pumba-stress | §5.6 확인 결과 CI에서 지원이면 위와 같다. 미지원이면 `unsupported`(N/S)이고 self-test 대상이 아니다 | 같다 |
+
+- 검증 레벨: Docker E2E (`ResourceInjectorSelfTest#injectorKindOnServiceStack`)
+
+### REQ-128 — 부하를 만들지 않는 주입기는 INVALID가 된다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given inject exit 0인 무동작 SERVICE 주입기(`src/test/resources/resource-selftest.yaml`), When R1 시도 1회, Then INVALID(verifyActive=INACTIVE).
+- 검증 레벨: Docker E2E
+
+### REQ-129 — 실패·사망 경로 뒤에도 자원 제한과 컨테이너 상태가 원복된다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given 주입 실패(non-zero), verify 예외, 사망(PID 1 종료) 경로 각각, When 시도 종료, Then CPU 쿼터 −1, 메모리 2GiB(완화값), 컨테이너 running이다.
+- 검증 레벨: Docker E2E (`ResourceLimitRestoreSelfTest#limitsRestoredOnFailurePaths`)
+
+### REQ-130 — 컨테이너를 죽이는 R2 실행도 완결된다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given inject가 PID 1을 종료시키는 가짜 주입기(`docker kill`, 사망 경로 검증용) × R2 × 3회, `resource-selftest.yaml`로 만든 전용 임시 run 디렉터리, When 실행 후 `ReportVerifier.verify(runDir, cfg)`, Then 아래가 모두 성립한다.
+  - attempts 3개가 모두 RED다.
+  - INVALID 0이다.
+  - 위반 목록이 비어 있다.
+- 검증 레벨: Docker E2E (`ResourceLimitRestoreSelfTest#deathAttemptsAreRedAndRunVerifies`)
+
+### REQ-131 — 어댑터 공통 규약
+- 유형: Functional / 우선순위: Must
+- 수용기준:
+  - Given 대상 컨테이너 없음·정지, When 각 SERVICE 어댑터 `recover`, Then exit 0이고 상태 파일이 지워진다.
+  - Given recover를 두 번, Then 두 번 모두 exit 0이다.
+  - Given 도구 명령 실패, Then non-zero이고 stderr에 진단 메시지가 있다.
+- 검증 레벨: Unit(`AdapterScriptTest`, 가짜 docker 셸)
+
+### REQ-132 — 어댑터는 파라미터를 도구 인자로 조립한다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given workers=4, bytes=N, pct=85, Then 아래 인자가 조립된다.
+  - shell-stress: 루프 4개.
+  - chaosblade-res: `blade create cpu fullload --cpu-count 4 --cpu-percent 100`, `blade create mem load --mode ram --mem-percent 85`.
+  - stress-ng: `--cpu 4 --cpu-load 100 --timeout 120s`, `--vm 1 --vm-bytes N --vm-keep --timeout 120s`.
+  - pumba-stress: `--duration 120s`와 `--stressors` 인자.
+  - SERVICE 주입기 설정: `verifyMode: independent`, 장애 종류별 `timeoutSeconds: 60`.
+- 검증 레벨: Unit(`AdapterScriptTest`, `HarnessConfigTest`)
+
+### REQ-133 — 자원 도구의 바이너리·이미지가 tools.lock에 고정된다
+- 유형: Non-functional / 우선순위: Must
+- 수용기준: Given `ToolsLockTest`, Then 아래 값이 tools.lock과 Dockerfile·스크립트에서 일치하고, 새 Dockerfile 4개와 새 어댑터 스크립트가 파일별 최소 개수 표에 있다.
+  - stress-ng 이미지, pumba stress 이미지(별개 키)
+  - temurin 8/23 JDK
+  - CM4SB 2.7.2/3.2.2
+  - spring-instrument 5.3.31/6.2.1
+- 검증 레벨: Unit
+
+### REQ-134 — self-test 열거가 모드별로 분리된다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given `selfTest: resource` 주입기, Then `ResourceInjectorSelfTest`만 열거하고 `ServiceInjectorSelfTest`는 열거하지 않는다. `selfTest: service`는 반대다. 새 self-test 3개는 `ServiceSelfTest` 태그다.
+- 검증 레벨: Unit(`SelfTestEnumerationTest`)
+
+### REQ-135 — Pumba stress 확인 결과가 결정 기록에 남는다
+- 유형: Functional / 우선순위: Should
+- 수용기준: Given `docs/tool-comparison/decisions.md`, Then 설계 §5.6의 확인 항목 5개 × (로컬, CI) 결과 표와 설정 결정(지원 / N/S / 로컬 제외)이 있다. `DocDriftTest`가 그 표의 5개 행 존재를 단언한다.
+- 검증 레벨: Unit(`DocDriftTest`)
+
+### REQ-153 — 라벨 없는 Pumba stress 보조 컨테이너도 정리·검출된다
+- 유형: Functional / 우선순위: Should
+- 설명: §5.6에서 보조 컨테이너에 라벨을 붙일 수 없다고 확인된 경우에만 구현한다. 라벨을 붙일 수 있으면 기존 라벨 검사로 충족되며, 그 사실을 decisions.md에 남기고 이 REQ는 🔵(불필요)로 둔다.
+- 수용기준: Given 라벨 없는 stress 보조 컨테이너가 남음, When `HelperSweeper` 정리와 `verify-no-leaks.sh --stress-image`, Then 정리되고, 정리 전에는 검출(non-zero)된다.
+- 검증 레벨: Docker E2E(`HelperSweepSelfTest`) + 계약 스크립트
+
+### F. tainted 대상
+
+### REQ-136 — chaosblade-jvm.sh는 db.kind로 JDBC 대상 클래스를 고른다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given `mysql`, Then `com.mysql.cj.jdbc.ClientPreparedStatement`. Given `postgres`, Then `org.postgresql.jdbc.PgPreparedStatement`. Given 다른 값, Then non-zero + 진단. `compare-petclinic.yaml`의 chaosblade-jvm argv가 `${chaos.db.kind}`를 넘긴다.
+- 검증 레벨: Unit(`AdapterScriptTest`, `HarnessConfigTest`)
+
+### REQ-137 — tainted 변형 4개에서 앱 내부 도구가 self-test를 통과한다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given `config/compare-community.yaml`·`compare-analytics.yaml`, When 각각 `buildImages` → `serviceSelfTest`, Then cm4sb·chaosblade-jvm이 각 대상에서 PASSED, 누수 0.
+- 검증 레벨: Docker E2E(실행 기록, 로컬)
+
+### REQ-138 — 비교 매트릭스 표 1은 (설정, 주입기)마다 버전·unit을 표시한다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given cm4sb가 petclinic(4.0.0)·community(2.7.2)·analytics(3.2.2) 설정에 있음, When 렌더링, Then 표 1에 "설정" 열과 세 행이 각자의 버전·unit으로 나온다.
+- 검증 레벨: Unit(`ComparisonRendererTest`)
+
+### REQ-146 — 비교 설정의 구성이 설계와 같다
+- 유형: Functional / 우선순위: Must
+- 수용기준:
+  - Given `compare-petclinic.yaml`, When `RunPlanner.plan()`, Then 아래 셀이 반복 3으로 계획된다.
+    - S8 × 지연 주입기 6종(toxiproxy, netem, pumba, chaosblade-net, chaosblade-jvm, cm4sb)
+    - R1·R2 × SERVICE 주입기 4종(N/S 포함)
+  - Given `compare-community.yaml`·`compare-analytics.yaml`, Then 아래가 성립한다.
+    - 대상은 각 1개이고, 주입기는 toxiproxy·cm4sb·chaosblade-jvm이다.
+    - 시나리오 {S0, S2, S4, S7, S8}를 반복 3으로 계획한다.
+    - `cellStore`는 `docs/reports/compare-cells.json`이다.
+    - cm4sb·chaosblade-jvm의 `selfTestTarget`은 그 대상이다.
+- 검증 레벨: Unit(`RunPlannerTest`)
+
+### G. 비교 실행
+
+### REQ-139 — petclinic 비교 실행(S8·R1·R2 포함)이 완결된다
+- 유형: Functional / 우선순위: Must
+- 수용기준:
+  - Given `config/compare-petclinic.yaml`, When `buildImages` → `serviceSelfTest` → `compareReport`, Then 아래가 모두 성립한다.
+    - N/S가 아닌 계획 셀 전부 attempts 3이다.
+    - INVALID 0이다.
+    - `verifyReport: OK`이고 누수 0이다.
+  - 처리 규칙: 어떤 (주입기, 종류)가 3회 모두 INVALID면 원인을 확인한다. 도구 한계면 그 종류를 `unsupported`로 내리고 decisions.md에 기록한 뒤 다시 실행한다. 하니스 결함이면 고친다.
+- 검증 레벨: E2E(실행 기록, 로컬)
+
+### REQ-140 — CI 비교 job이 S8·R1·R2를 포함해 green이다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given PR 라벨 `run-compare`, When `compare.yml`, Then self-test·비교 실행·누수 검증 단계가 green이고 180분 안에 끝난다.
+- 검증 레벨: E2E(CI 실행 기록)
+
+### REQ-141 — tainted 비교 실행이 완결된다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given `compare-community.yaml`·`compare-analytics.yaml`, When 각각 `compareReport`, Then 아래가 모두 성립한다. 처리 규칙은 REQ-139와 같다.
+  - N/S가 아닌 셀 attempts 3
+  - INVALID 0
+  - `verifyReport: OK`
+  - 누수 0
+- 검증 레벨: E2E(실행 기록, 로컬)
+
+### REQ-142 — auth-user 비교 실행이 완결된다(2단계 REQ-103 종결)
+- 유형: Functional / 우선순위: Should
+- 수용기준: Given `compare-authuser-local.yaml`, When `compareReport`, Then N/S가 아닌 셀 attempts 3, INVALID 0, `verifyReport: OK`, 누수 0. 결과가 매트릭스에 반영되고 2단계 매트릭스의 REQ-103 행이 🟢로 갱신된다.
+- 검증 레벨: E2E(실행 기록, 로컬)
+
+### REQ-143 — SERVICE 단위가 셀로 실행된다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given SERVICE 단위가 계획된 설정, When `chaosReport`, Then `ServiceResourceScenarioTest`가 단위를 소비해 계획된 R1/R2 셀이 모두 생긴다(`verifyReport` ① 위반 0).
+- 검증 레벨: E2E(REQ-139 실행 기록에 포함)
+
+### H. 문서·CI·게이트
+
+### REQ-144 — matrix.md에 SERVICE 섹션과 S8 행이 있다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given 커밋된 `docs/tool-comparison/matrix.md`, Then `matrixMatchesRender`가 통과하고 SERVICE 도메인 섹션 제목과 S8 행이 있다.
+- 검증 레벨: Unit(`DocDriftTest`)
+
+### REQ-148 — usage-notes.md에 새 도구 4개 항목이 있다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given `docs/tool-comparison/usage-notes.md`, Then 필수 절 검사 대상 도구가 8개에서 12개(shell-stress, chaosblade-res, stress-ng, pumba-stress 추가)로 늘고 각 도구 절이 있다. 제한을 JVM 기동 뒤에 거는 한계 문장이 있다.
+- 검증 레벨: Unit(`DocDriftTest`)
+
+### REQ-149 — decisions.md에 D-31 이후 결정이 있다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given `docs/tool-comparison/decisions.md`, Then D-31~D-38 헤더가 있다.
+- 검증 레벨: Unit(`DocDriftTest`)
+
+### REQ-150 — selection-guide.md가 3단계 결론을 셀 키로 인용한다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given `docs/tool-comparison/selection-guide.md`, Then 자원 장애(R1·R2), 짧은 지연(S8), tainted 앱 내부 도구 결론이 있다. 인용한 셀 키가 비교 저장소에 실재한다. 셀 키 정규식이 `R` 접두사를 받는다.
+- 검증 레벨: Unit(`DocDriftTest`)
+
+### REQ-151 — docs/tool-comparison/README.md에 로컬 전용 실행 절차가 있다
+- 유형: Functional / 우선순위: Must
+- 수용기준: Given `docs/tool-comparison/README.md`, Then `compare-community.yaml`, `compare-analytics.yaml`, `compare-authuser-local.yaml` 실행 명령(`buildImages` → `serviceSelfTest` → `compareReport`)과 갱신 절차가 있다.
+- 검증 레벨: Unit(`DocDriftTest`)
+
+### REQ-145 — compare.yml self-test 단계 이름이 계약으로 고정된다
+- 유형: Functional / 우선순위: Should
+- 수용기준: Given `compare.yml`, Then self-test 단계 이름이 정확히 "서비스 스택 self-test"이고, `WorkflowContractTest`에 이 이름을 단언하는 검사가 추가되어 통과한다.
+- 검증 레벨: Unit
+
+### REQ-147 — 새 단위 테스트 클래스가 게이트 기대 목록에 있다
+- 유형: Non-functional / 우선순위: Must
+- 수용기준: Given `build.gradle`의 `gateExpectedClasses`, Then 3단계에서 새로 만든 `test` 태스크 대상 클래스(예: `ObserveLoadScriptTest`, `ResourceBudgetTest`)가 모두 있고 `verifyGateCoverage: OK`다. `@ChaosScenario`·`ServiceSelfTest` 태그 클래스는 대상이 아니다.
+- 검증 레벨: Unit(게이트)
+
+## 추적 매트릭스
+
+| REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
+|---|---|---|---|---|
+| REQ-107 | SERVICE 대상 SPI 보존 | `FaultSpecTest`, `StackWiringTest`, `HarnessConfigTest` | Unit | 🔴 planned |
+| REQ-108 | SERVICE 치환 변수 | `ChaosStackEnvTest` | Unit | 🔴 planned |
+| REQ-109 | 자원 FaultKind·팩토리 | `FaultSpecTest` | Unit | 🔴 planned |
+| REQ-110 | 새 치환 변수 범위 | `HarnessConfigTest`, `CommandInjectorTest` | Unit | 🔴 planned |
+| REQ-111 | Toxiproxy 명시 지원 집합 | `ToxiproxyInjectorTest`, `InjectorInfoTest` | Unit | 🔴 planned |
+| REQ-112 | 기존 설정 로드·계획 유지 | `HarnessConfigTest`, `RunPlannerTest` | Unit | 🔴 planned |
+| REQ-113 | wiring.SERVICE 거부 | `HarnessConfigTest` | Unit | 🔴 planned |
+| REQ-114 | SERVICE 단위·셀 키·journal 매칭 | `RunPlannerTest`, `ReportVerifierTest` | Unit | 🔴 planned |
+| REQ-115 | skipped·루트 리포트 유지 | `RunPlannerTest` + 루트 `chaosReport`/`verifyReport` 실행 기록 | Unit+E2E | 🔴 planned |
+| REQ-116 | SERVICE direct 배선 | `ScenarioClassSupportTest` | Unit | 🔴 planned |
+| REQ-117 | S8 정의·판정 | `ScenarioJudgeTest`, `ScenarioIdTest` | Unit | 🔴 planned |
+| REQ-118 | R1 정의·판정 | `ScenarioRunnerTest` | Unit | 🔴 planned |
+| REQ-119 | R2 정의·점유량 | `ResourceBudgetTest`, `ScenarioRunnerTest` | Unit | 🔴 planned |
+| REQ-120 | 자원 시도 순서·finally | `ScenarioRunnerTest`, `ResourceLimitRestoreSelfTest` | Unit+E2E | 🔴 planned |
+| REQ-121 | 사망 = RED 우선 | `ScenarioRunnerTest` | Unit | 🔴 planned |
+| REQ-122 | 사망 journal 행 | `ScenarioRunnerTest`, `ReportVerifierTest` | Unit | 🔴 planned |
+| REQ-123 | 부하 소실 INVALID | `ScenarioRunnerTest` | Unit | 🔴 planned |
+| REQ-124 | 증거 형식 | `ScenarioRunnerTest`, `ReportVerifierTest` | Unit | 🔴 planned |
+| REQ-152 | 도메인별 지원 집합 검증 | `ReportVerifierTest` | Unit | 🔴 planned |
+| REQ-125 | observe-load 모드 | `ObserveLoadScriptTest` | Unit | 🔴 planned |
+| REQ-126 | verifyCleanCommand | `CommandInjectorTest`, `HarnessConfigTest` | Unit | 🔴 planned |
+| REQ-127 | 주입기 × 종류 기대 결과 | `ResourceInjectorSelfTest#injectorKindOnServiceStack` | Docker E2E | 🔴 planned |
+| REQ-128 | 무동작 주입기 INVALID | `ResourceInjectorSelfTest#noOpInjectorIsInvalid` | Docker E2E | 🔴 planned |
+| REQ-129 | 실패 경로 제한 원복 | `ResourceLimitRestoreSelfTest#limitsRestoredOnFailurePaths` | Docker E2E | 🔴 planned |
+| REQ-130 | 사망 실행 완결 | `ResourceLimitRestoreSelfTest#deathAttemptsAreRedAndRunVerifies` | Docker E2E | 🔴 planned |
+| REQ-131 | 어댑터 공통 규약 | `AdapterScriptTest` | Unit | 🔴 planned |
+| REQ-132 | 어댑터 인자 조립 | `AdapterScriptTest`, `HarnessConfigTest` | Unit | 🔴 planned |
+| REQ-133 | tools.lock 고정 | `ToolsLockTest` | Unit | 🔴 planned |
+| REQ-134 | self-test 모드 분리 | `SelfTestEnumerationTest` | Unit | 🔴 planned |
+| REQ-135 | Pumba 확인 기록 | `DocDriftTest` | Unit | 🔴 planned |
+| REQ-153 | 라벨 없는 stress 보조 정리 | `HelperSweepSelfTest`, 계약 스크립트 | Docker E2E | 🔴 planned (조건부) |
+| REQ-136 | db.kind 클래스 선택 | `AdapterScriptTest`, `HarnessConfigTest` | Unit | 🔴 planned |
+| REQ-137 | tainted self-test | `serviceSelfTest` × 2 실행 기록 | Docker E2E | 🔴 planned |
+| REQ-138 | 표 1 설정 열 | `ComparisonRendererTest` | Unit | 🔴 planned |
+| REQ-146 | 비교 설정 구성 | `RunPlannerTest` | Unit | 🔴 planned |
+| REQ-139 | petclinic 비교 실행 | `compareReport` 실행 기록 | E2E | 🔴 planned |
+| REQ-140 | CI 비교 job | `compare.yml` run URL | E2E | 🔴 planned |
+| REQ-141 | tainted 비교 실행 | `compareReport` × 2 실행 기록 | E2E | 🔴 planned |
+| REQ-142 | auth-user 비교 실행 | `compareReport` 실행 기록 | E2E | 🔴 planned |
+| REQ-143 | SERVICE 셀 실행 | REQ-139 실행 기록(`verifyReport` ①) | E2E | 🔴 planned |
+| REQ-144 | matrix SERVICE·S8 | `DocDriftTest#matrixMatchesRender` + 섹션 단언 | Unit | 🔴 planned |
+| REQ-148 | usage-notes 12개 도구 | `DocDriftTest` | Unit | 🔴 planned |
+| REQ-149 | decisions D-31~38 | `DocDriftTest` | Unit | 🔴 planned |
+| REQ-150 | selection-guide 결론·셀 키 | `DocDriftTest` | Unit | 🔴 planned |
+| REQ-151 | README 로컬 절차 | `DocDriftTest` | Unit | 🔴 planned |
+| REQ-145 | compare.yml 단계 이름 | `WorkflowContractTest` | Unit | 🔴 planned |
+| REQ-147 | 게이트 기대 목록 | `verifyGateCoverage` | Unit | 🔴 planned |
+
+Coverage: 0/47 green (0%) — target 100% (대상: Must 40 + 미연기 Should 7). Could 0, Won't 0. REQ-153은 조건부 Should(라벨을 붙일 수 있으면 🔵로 전환해 분모에서 뺀다).
+
+수용 테스트 이름은 계획 단계의 이름이다. 구현에서 실제 클래스·메서드명이 정해지면 이 표를 그 이름으로 바꾼다.
+
+## 리뷰 처리(rev 1 → rev 2)
+
+리뷰어: Claude Fable 5.2(needs_revision), GPT 5.6 Sol(needs_revision), GLM-5(Gemini 슬롯 대체, approved_with_conditions).
+
+| 지적 | 처리 |
+|---|---|
+| chaosblade-res MEM이 spike상 OOM이라 "통과" 요구가 불가능, INVALID 0과 충돌(Fable I1) | 반영: REQ-127 (주입기, 종류) 기대표, REQ-139 처리 규칙 |
+| ReportVerifier는 verifyActive를 검사하지 않음(Fable I2) | 반영: REQ-122에서 그 기준 삭제, 설계 §5.3·§5.10 역전파 |
+| 남은 시도 INVALID 채움이 REQ-079와 반대(Fable I3) | 반영: REQ-120을 REQ-079 경로로, 설계 역전파 |
+| "확정 OOM" 비결정성, 검증 범위 불명(Fable I4) | 반영: REQ-130을 PID 1 종료 가짜 주입기 + 전용 run 디렉터리 `verify`로 |
+| REQ-112 "키 불변"이 compare-petclinic에서 거짓(Fable I5) | 반영: 설정별 기준(동일/상위집합), 미선언 시 ConfigException |
+| 비교 설정 구성 REQ 없음(Fable I6) | 반영: REQ-146 |
+| 고아 계약(게이트 등록, journal 매칭, 인자·멱등, 보조 컨테이너, 변수 범위, 라벨·경계, 30초 대기)(Fable I7) | 반영: REQ-147·153 신설, REQ-107·110·114·117~120·131·132에 편입. §5.6 로컬 전용 설정은 REQ-139 처리 규칙과 decisions 기록(REQ-135)으로 다룬다 |
+| 테스트 이름·DocDriftTest·WorkflowContractTest가 실제 검사와 불일치, REQ-144 비원자적(Fable I8, GPT) | 반영: `AdapterScriptTest`, REQ-144를 144·148~151로 분리, 각 단언 지정, REQ-145 단언 추가 |
+| REQ-115 엄격 동일·verifyReport가 판정 동일성 미검사·ci-public 누락(Fable I9, GPT) | 반영: REQ-101 측정식, skipped 단위 단언에 ci-public 포함 |
+| 실행 기록 증거 규약·누수·REQ-140 순서·REQ-103 갱신(Fable I10) | 반영: 표기 규약, DoD 예외, REQ-141·142 누수, REQ-103 갱신 |
+| 단위·반올림·경계, 사망과 부하 소실 우선순위(Fable I11, GPT) | 반영: MiB·반올림 규약, REQ-119 수치 예 3개, REQ-121 우선순위 |
+| N/S 셀에 attempts 3 요구(GPT critical) | 반영: 표기 규약과 REQ-139·141·142 "N/S가 아닌 셀" |
+| finally recover 전 인터럽트 표식(GPT) | 반영: REQ-120, 설계 §5.3 |
+| 최종 사망 검사 시점(GPT) | 반영: REQ-120 순서·REQ-121, 설계 §5.3 11-1 |
+| R2 기본 집합 제외·hasDomain 누락(GPT) | 반영: REQ-119, REQ-107 |
+| ReportVerifier 지원 집합이 DB 하나로 계산됨(GPT) | 반영: REQ-152, 설계 §5.10 |
+| 증거 검사 대상에 S8·R1·R2 없음(GPT) | 반영: REQ-124 |
+| 라벨 없는 stress 보조 컨테이너 누수 검출(GPT) | 반영: REQ-153(조건부) |
+| verifyClean argv 출력 해석, 필드 이름이 verifyCleanExpect와 혼동(GPT, GLM) | 반영: `verifyCleanCommand`, REQ-126 해석 규칙 |
+| "응답 < 500" 모호(GPT) | 반영: "HTTP 상태 < 500" |
+| 클래스·enum·스크립트·tools.lock 키가 아직 없음(GLM critical 2, important 다수) | 거절: 3단계가 만들 대상이다. 요구사항명세는 앞으로의 상태를 기술한다 |
+| Toxiproxy 동작 변경임을 명시(GLM) | 반영: REQ-111 설명 |
