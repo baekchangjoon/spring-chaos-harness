@@ -292,7 +292,7 @@ class RunPlannerTest {
     static final List<String> SERVICE_INJECTORS = List.of("shell-stress", "chaosblade-res", "stress-ng", "pumba-stress");
 
     @Test
-    @DisplayName("REQ-146: compare-petclinic 은 S8 × 지연 주입기 6종, R1·R2 × SERVICE 주입기 4종을 반복 3으로 계획하고 SERVICE 단위는 R1 → R2 순서다")
+    @DisplayName("REQ-146: compare-petclinic 은 S8 × 지연 주입기 6종, R1·R2 × SERVICE 주입기 4종(R2 의 chaosblade-res 는 N/S)을 반복 3으로 계획하고 SERVICE 단위는 R1 → R2 순서다")
     void comparePetclinicPhase3Cells() {
         HarnessConfig cfg = compare("compare-petclinic.yaml");
         List<RunUnit> units = RunPlanner.plan(cfg);
@@ -316,6 +316,16 @@ class RunPlannerTest {
         Set<String> svcCells = RunPlanner.cells(cfg).stream().filter(c -> c.domain() == Domain.SERVICE)
                 .map(PlannedCell::key).collect(Collectors.toSet());
         assertThat(svcCells).hasSize(8);
+        // 측정 대상(N/S 아님): R1 은 4종, R2 는 3종 — chaosblade-res mem load 는 --mem-percent 가 호스트 전체 사용률 목표라
+        // 1024MiB 제한 안에서 바이트 목표를 맞출 수 없어 MEM_PRESSURE 를 N/S 로 선언한다(decisions.md "ChaosBlade mem-percent")
+        Set<String> ns = new HashSet<>();
+        for (PlannedCell pc : RunPlanner.cells(cfg)) {
+            if (pc.domain() == Domain.SERVICE && !com.chaos.injector.Injectors.create(pc.injector(), cfg)
+                    .supported(com.chaos.support.Dependency.SERVICE).contains(pc.scenario().requiredFault().orElseThrow())) {
+                ns.add(pc.injector() + "|" + pc.scenario().id());
+            }
+        }
+        assertThat(ns).containsExactly("chaosblade-res|R2");
         for (String inj : SERVICE_INJECTORS) {
             var c = (com.chaos.config.CommandInjectorConfig) cfg.injectors().get(inj);
             assertThat(c.selfTest()).as(inj).isEqualTo(com.chaos.config.SelfTestMode.RESOURCE);
