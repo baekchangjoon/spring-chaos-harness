@@ -597,9 +597,11 @@ class HarnessConfigTest {
     @Test
     @DisplayName("REQ-112: verifyCleanCommand argv 도 infra 주입기 서비스 변수 검사 대상이다")
     void verifyCleanCommandInfraServiceVarRejected() throws IOException {
-        String infra = DOCKER_PAUSE.replace("        verifyExpect: \"true\"\n",
-                "        verifyExpect: \"true\"\n        verifyCleanCommand: [x, \"${chaos.service.container}\"]\n"
-                        + "        verifyCleanExpect: \"false\"\n");
+        String infra = DOCKER_PAUSE.replace("        verifyExpect: \"true\"\n", """
+                        verifyExpect: "true"
+                        verifyCleanCommand: [x, "${chaos.service.container}"]
+                        verifyCleanExpect: "false"
+                """);
         assertThat(infra).contains("verifyCleanCommand");
         assertThat(fail(withInjector(infra)).yamlPath())
                 .isEqualTo("injectors.docker-pause.faults.DOWN_BLACKHOLE.verifyCleanCommand[1]");
