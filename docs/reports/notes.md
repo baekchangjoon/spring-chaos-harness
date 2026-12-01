@@ -32,4 +32,5 @@
 - **재실행 이유**: CI run 46677508304에서 pumba-stress 기본 모드의 부하가 GitHub 러너(cgroup v2, systemd 드라이버)의 대상 `docker stats`에 잡히지 않아, 어댑터를 `pumba stress --inject-cgroup`으로 바꿨다(decisions D-39). pumba-stress R1·R2 셀이 바뀐 어댑터에서 나오도록 petclinic 비교 전체를 다시 돌렸다. 셀 70개(PASS 28 / RED 17 / N/S 25), INVALID 시도 0, 누수 0.
 - **pumba-stress R1·R2**: 판정은 둘 다 PASS(3회)로 같다. R1 CPU 98~99% → 98~103%, 응답 81~160ms → 113~189ms. R2 메모리 822~823 → 816~817/1024MB, 응답 20~23ms → 18~26ms. 주입 소요는 1873~1896ms로 같고, 첫 시도만 3476ms였다. 다른 자원 도구 셀의 판정도 모두 같다.
 - **verdict 변화**: 직전 실행(run `20261201-212202-0b44`) 대비 바뀐 셀은 `netem|direct|DB|petclinic|S3` 하나다. `status=500, 2965ms`(pass) → `무한 hang(>timeout, 무응답)`(red). 직전 절에서 이 셀이 반대 방향(red → pass)으로 바뀐 것을 기록했고, 이번에 그 이전 값으로 돌아왔다. 저널상 주입 확인 ACTIVE, 원복 확인 INACTIVE다. 같은 규칙의 S1은 두 실행 모두 red다.
+- **셀의 `harnessSha`**: 이 실행의 셀은 `848b775`를 가리킨다. 실행은 어댑터 수정(`8eb1c73`)을 커밋하기 전 작업 트리에서 돌렸고, 스크립트 수정 시각(00:34:43)이 실행 시작(00:40:01)보다 앞선다. 따라서 pumba-stress R1·R2 셀은 `--inject-cgroup` 어댑터의 결과다.
 - **원인 판단**: 조사하지 않았다. netem 어댑터와 S3 정의는 이번 변경과 관계없다(바뀐 것은 pumba-stress 스크립트뿐이다). 이 셀은 n=1이고 실행마다 판정이 갈리므로, 앞 절과 같이 타이밍에 따라 갈리는 셀로 보고(추측) 도구 비교 근거로 쓰지 않는다.
