@@ -63,4 +63,16 @@ class RunContextTest {
         assertThat(CellStore.load(root.resolve("docs/reports/compare-cells.json")).cells()).hasSize(1);
         assertThat(root.resolve("docs/reports/compare-journals")).doesNotExist();
     }
+
+    @Test
+    @DisplayName("REQ-065: 주입기 메타(injectors.json)에 unit·verifyMode 가 기록되고 렌더러가 그대로 읽는다")
+    void injectorMetaRecordsUnitAndVerifyMode() throws Exception {
+        RunContext ctx = RunContext.of("20261130-010103-cccc", "sha", Journal.NOOP, root.resolve("build/chaos"));
+        ctx.recordInjectorMeta("cm4sb", new InjectorMeta(com.chaos.injector.InjectionPoint.CONTAINER_RUNTIME,
+                java.util.List.of(), java.util.List.of(), java.util.List.of(), "Spring @Repository 메서드 호출", "self-reported"));
+        Map<String, InjectorMeta> read = CellStore.MAPPER.readValue(ctx.dir().resolve("injectors.json").toFile(),
+                new com.fasterxml.jackson.core.type.TypeReference<Map<String, InjectorMeta>>() { });
+        assertThat(read.get("cm4sb").unit()).isEqualTo("Spring @Repository 메서드 호출");
+        assertThat(read.get("cm4sb").verifyMode()).isEqualTo("self-reported");
+    }
 }
