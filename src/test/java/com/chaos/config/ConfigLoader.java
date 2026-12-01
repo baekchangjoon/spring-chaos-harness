@@ -120,7 +120,7 @@ public final class ConfigLoader {
         if (rootNode.has("stack")) {
             JsonNode s = obj(rootNode.get("stack"), "stack");
             keys(s, "stack", "toxiproxyImage");
-            stack = new HarnessConfig.StackConfig(optText(s, "stack", "toxiproxyImage", HarnessConfig.StackConfig.DEFAULT_TOXIPROXY));
+            stack = new HarnessConfig.StackConfig(optLit(s, "stack", "toxiproxyImage", HarnessConfig.StackConfig.DEFAULT_TOXIPROXY));
         }
         HarnessConfig.Defaults defaults = new HarnessConfig.Defaults(15);
         if (rootNode.has("defaults")) {
@@ -153,7 +153,7 @@ public final class ConfigLoader {
         if (rootNode.has("report")) {
             JsonNode r = obj(rootNode.get("report"), "report");
             keys(r, "report", "cellStore", "gapReport", "keepJournals");
-            report = new ReportConfig(optText(r, "report", "cellStore", ReportConfig.GAP_STORE),
+            report = new ReportConfig(optLit(r, "report", "cellStore", ReportConfig.GAP_STORE),
                     optBool(r, "report", "gapReport", true), optBool(r, "report", "keepJournals", false));
         }
 
@@ -170,7 +170,7 @@ public final class ConfigLoader {
         keys(db, p + ".db", "kind", "schema", "lockTable");
         DbConfig dbc = new DbConfig(
                 enumOf(DbKind.class, reqText(db, p + ".db", "kind"), p + ".db.kind", Map.of("mysql", "MYSQL", "postgres", "POSTGRES")),
-                reqText(db, p + ".db", "schema"), optText(db, p + ".db", "lockTable", null));
+                reqLit(db, p + ".db", "schema"), optLit(db, p + ".db", "lockTable", null));
 
         Map<String, String> envMap = new LinkedHashMap<>();
         if (n.has("env")) {
@@ -189,8 +189,8 @@ public final class ConfigLoader {
             if (d.has("redis") && !d.get("redis").isNull()) {
                 JsonNode r = obj(d.get("redis"), p + ".dependencies.redis");
                 keys(r, p + ".dependencies.redis", "hostEnv", "portEnv");
-                redis = new RedisConfig(reqText(r, p + ".dependencies.redis", "hostEnv"),
-                        reqText(r, p + ".dependencies.redis", "portEnv"));
+                redis = new RedisConfig(reqLit(r, p + ".dependencies.redis", "hostEnv"),
+                        reqLit(r, p + ".dependencies.redis", "portEnv"));
             }
             deps = new Dependencies(optBool(d, p + ".dependencies", "kafka", false), redis);
         }
@@ -206,7 +206,7 @@ public final class ConfigLoader {
                     throw err(kp + ".payloadTemplate", "payloadTemplate 에서 허용되지 않은 변수 ${" + t + "}");
                 }
             }
-            kc = new KafkaChainConfig(reqText(k, kp, "topic"), tpl, reqText(k, kp, "resultPath"), reqText(k, kp, "jsonPath"));
+            kc = new KafkaChainConfig(reqLit(k, kp, "topic"), tpl, reqLit(k, kp, "resultPath"), reqLit(k, kp, "jsonPath"));
         }
 
         SourceConfig src = null;
@@ -217,8 +217,8 @@ public final class ConfigLoader {
             String dir = envSubst(reqText(s, sp, "dir"), sp + ".dir");
             Path dp = Path.of(dir);
             src = new SourceConfig(dp.isAbsolute() ? dp.normalize() : root.resolve(dp).normalize(),
-                    optText(s, sp, "ref", null), optText(s, sp, "build", null),
-                    optText(s, sp, "jarBuild", null), optText(s, sp, "artifact", null));
+                    optLit(s, sp, "ref", null), optLit(s, sp, "build", null),
+                    optLit(s, sp, "jarBuild", null), optLit(s, sp, "artifact", null));
             if (src.build() != null && !src.build().equals("docker-build") && !src.usesHarnessDockerfile()) {
                 throw err(sp + ".build", "docker-build 또는 dockerfile:<경로> 여야 한다: " + src.build());
             }
@@ -236,13 +236,13 @@ public final class ConfigLoader {
                 String vp = p + ".variants." + e.getKey();
                 JsonNode v = obj(e.getValue(), vp);
                 keys(v, vp, "dockerfile");
-                variants.put(e.getKey(), new VariantConfig(reqText(v, vp, "dockerfile")));
+                variants.put(e.getKey(), new VariantConfig(reqLit(v, vp, "dockerfile")));
             }
         }
 
-        return new TargetConfig(reqText(n, p, "name"), reqText(n, p, "image"), reqInt(n, p, "port"),
-                reqText(n, p, "profile"), reqText(n, p, "health"), reqText(n, p, "baseline"),
-                reqText(n, p, "stimulus"), dbc, Map.copyOf(envMap), deps, kc, src, vis, Map.copyOf(variants));
+        return new TargetConfig(reqLit(n, p, "name"), reqLit(n, p, "image"), reqInt(n, p, "port"),
+                reqLit(n, p, "profile"), reqLit(n, p, "health"), reqLit(n, p, "baseline"),
+                reqLit(n, p, "stimulus"), dbc, Map.copyOf(envMap), deps, kc, src, vis, Map.copyOf(variants));
     }
 
     private InjectorConfig injector(JsonNode n, String p) {
@@ -257,7 +257,7 @@ public final class ConfigLoader {
                         "hookTimeoutSeconds", "service", "prepare", "cleanup", "tool", "toolVersion");
                 InjectionPoint point = enumOf(InjectionPoint.class, reqText(n, p, "injectionPoint"),
                         p + ".injectionPoint", Map.of());
-                String unit = reqText(n, p, "unit");
+                String unit = reqLit(n, p, "unit");
                 String vmRaw = reqText(n, p, "verifyMode");
                 VerifyMode vm = VerifyMode.fromYaml(vmRaw);
                 if (vm == null) {
@@ -288,7 +288,7 @@ public final class ConfigLoader {
                             senv.put(e.getKey(), v);
                         }
                     }
-                    svc = new ServiceContribution(optText(sn, sp, "imageVariant", null), Map.copyOf(senv));
+                    svc = new ServiceContribution(optLit(sn, sp, "imageVariant", null), Map.copyOf(senv));
                 }
                 HookConfig prepare = n.has("prepare") ? hook(n.get("prepare"), p + ".prepare") : null;
                 HookConfig cleanup = n.has("cleanup") ? hook(n.get("cleanup"), p + ".cleanup") : null;
@@ -313,9 +313,9 @@ public final class ConfigLoader {
                     }
                 }
                 return new CommandInjectorConfig(Map.copyOf(faults), point, unit, vm, st,
-                        optText(n, p, "selfTestTarget", null),
+                        optLit(n, p, "selfTestTarget", null),
                         optInt(n, p, "hookTimeoutSeconds", CommandInjectorConfig.DEFAULT_HOOK_TIMEOUT), svc, prepare, cleanup,
-                        optText(n, p, "tool", null), optText(n, p, "toolVersion", null));
+                        optLit(n, p, "tool", null), optLit(n, p, "toolVersion", null));
             }
             default -> throw err(p + ".type", "toxiproxy 또는 command 여야 한다: " + type);
         }
@@ -326,8 +326,8 @@ public final class ConfigLoader {
         List<String> inject = argv(req(n, p, "inject"), p + ".inject");
         List<String> recover = argv(req(n, p, "recover"), p + ".recover");
         List<String> verify = n.has("verify") ? argv(n.get("verify"), p + ".verify") : null;
-        return new FaultCommandConfig(inject, recover, verify, optText(n, p, "verifyExpect", null),
-                optInt(n, p, "timeoutSeconds", 30), optText(n, p, "verifyCleanExpect", null));
+        return new FaultCommandConfig(inject, recover, verify, optLit(n, p, "verifyExpect", null),
+                optInt(n, p, "timeoutSeconds", 30), optLit(n, p, "verifyCleanExpect", null));
     }
 
     /** prepare/cleanup 훅. stack 범위는 의존성 변수(dep.*, fault.*)를 쓸 수 없다(REQ-071). */
@@ -649,6 +649,19 @@ public final class ConfigLoader {
 
     private String optText(JsonNode n, String p, String k, String def) {
         return n.has(k) ? reqText(n, p, k) : def;
+    }
+
+    /** 치환을 허용하지 않는 필드의 필수 문자열(REQ-020): ${…} 는 로드 오류, $${ 는 이스케이프. */
+    private String reqLit(JsonNode n, String p, String k) {
+        try {
+            return Substitution.literal(reqText(n, p, k));
+        } catch (IllegalArgumentException e) {
+            throw err(join(p, k), e.getMessage());
+        }
+    }
+
+    private String optLit(JsonNode n, String p, String k, String def) {
+        return n.has(k) ? reqLit(n, p, k) : def;
     }
 
     private int reqInt(JsonNode n, String p, String k) {

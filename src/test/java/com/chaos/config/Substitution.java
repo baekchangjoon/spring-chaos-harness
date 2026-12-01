@@ -60,6 +60,13 @@ public final class Substitution {
         return argv.stream().map(a -> apply(a, vars)).toList();
     }
 
+    /** 치환을 허용하지 않는 필드: ${…} 가 있으면 IllegalArgumentException, $${ 는 ${ 로 푼다(설계 5.2 이스케이프는 전 필드). */
+    public static String literal(String s) {
+        return scan(s, body -> {
+            throw new IllegalArgumentException("이 필드는 치환을 허용하지 않는다: ${" + body + "} (문자 그대로 쓰려면 $${)");
+        });
+    }
+
     /** ${env:NAME[:-default]} 를 env 로 바꾼다. 값도 기본값도 없으면 IllegalArgumentException. */
     public static String env(String s, Map<String, String> env) {
         return scan(s, body -> {
