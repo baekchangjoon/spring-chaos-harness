@@ -34,12 +34,14 @@ class HelperSweeperTest {
     @DisplayName("REQ-073: 진행 중 제거가 아닌 다른 409 는 묻지 않는다(나머지를 지운 뒤 던진다)")
     void otherConflictStillFails() {
         List<String> removed = new ArrayList<>();
-        assertThatThrownBy(() -> HelperSweeper.removeAll(List.of("a", "b"), id -> {
+        List<String> ids = List.of("a", "b");
+        java.util.function.Consumer<String> remover = id -> {
             if (id.equals("a")) {
                 throw new ConflictException("You cannot remove a running container");
             }
             removed.add(id);
-        })).isInstanceOf(ConflictException.class);
+        };
+        assertThatThrownBy(() -> HelperSweeper.removeAll(ids, remover)).isInstanceOf(ConflictException.class);
         assertThat(removed).containsExactly("b");
     }
 }
