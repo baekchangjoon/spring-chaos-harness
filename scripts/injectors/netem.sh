@@ -25,7 +25,8 @@ state() { # latency/reject/drop 존재를 "L R D" 형태로(1/0)
 
 status_of() { # $1=kind → active|clean|mismatch
   local s l r d
-  s="$(state)"; l="${s%% *}"; r="$(echo "$s" | cut -d' ' -f2)"; d="${s##* }"
+  s="$(state)" || die "netem: 상태 조회 실패: $s"
+  l="${s%% *}"; r="$(echo "$s" | cut -d' ' -f2)"; d="${s##* }"
   if [ "$l$r$d" = "000" ]; then echo clean; return; fi
   case "$1" in
     latency) [ "$l$r$d" = "100" ] && echo active || echo mismatch ;;

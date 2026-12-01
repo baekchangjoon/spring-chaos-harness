@@ -188,4 +188,42 @@ class AdapterScriptTest {
         assertThat(run(env, "scripts/injectors/chaosblade-net.sh", "cleanup", "db", "3306", "run", "stk").exit())
                 .isZero();
     }
+
+    /** stderr 만 따로 모은다(진단 메시지가 stderr 로 나가는지 본다). */
+    Out runStderr(Map<String, String> env, String... argv) throws Exception {
+        List<String> cmd = new ArrayList<>(List.of(argv));
+        cmd.set(0, ROOT.resolve(cmd.get(0)).toString());
+        ProcessBuilder pb = new ProcessBuilder(cmd).redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        pb.environment().putAll(env);
+        long t0 = System.nanoTime();
+        Process p = pb.start();
+        String err = new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+        boolean done = p.waitFor(60, TimeUnit.SECONDS);
+        if (!done) {
+            p.destroyForcibly();
+        }
+        return new Out(done ? p.exitValue() : -1, err, (System.nanoTime() - t0) / 1_000_000);
+    }
+
+    @Test
+    @DisplayName("리뷰 minor: 도구 명령이 실패하면 set -e 로 조용히 끝나지 않고 진단(도구 출력 포함)을 stderr 에 남기며 실패한다")
+    void toolFailurePrintsDiagnostic() throws Exception {
+        // blade 는 실패 JSON 을 stdout 에 내고 non-zero 로 끝난다 — $(...) 안에 갇혀 사라지면 안 된다
+        Map<String, String> env = fakeDocker("""
+                case "$1" in
+                  inspect) echo cid ;;
+                  exec) echo '{"code":604,"success":false,"error":"blade-boom"}'; exit 1 ;;
+                  *) exit 0 ;;
+                esac
+                """);
+        List<String[]> cases = List.of(
+                new String[] {"scripts/injectors/chaosblade-jvm.sh", "latency", "svc", "3000"},
+                new String[] {"scripts/injectors/chaosblade-jvm.sh", "prepare", "svc"},
+                new String[] {"scripts/injectors/chaosblade-net.sh", "latency", "db", "3306", "run", "stk", "3000"});
+        for (String[] argv : cases) {
+            Out o = runStderr(env, argv);
+            assertThat(o.exit()).as(String.join(" ", argv)).isNotZero();
+            assertThat(o.out()).as(String.join(" ", argv)).contains("실패").contains("blade-boom");
+        }
+    }
 }

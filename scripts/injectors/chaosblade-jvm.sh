@@ -18,7 +18,7 @@ blade() { docker exec -e JAVA_HOME=/opt/java/openjdk "$svc" /opt/chaosblade/blad
 
 create() {
   local out uid
-  out="$(blade create jvm "$@" $TARGET)"
+  out="$(blade create jvm "$@" $TARGET)" || die "chaosblade create 실패: $out"
   echo "$out" | grep -q '"success":true' || die "chaosblade create 실패: $out"
   uid="$(echo "$out" | sed -n 's/.*"result":"\([^"]*\)".*/\1/p')"
   docker exec "$svc" sh -c "echo $uid >> /tmp/cb-uids"
@@ -26,7 +26,7 @@ create() {
 
 case "$action" in
   prepare)
-    out="$(blade prepare jvm --pid 1)"
+    out="$(blade prepare jvm --pid 1)" || die "blade prepare jvm 실패: $out"
     echo "$out" | grep -q '"success":true' || die "blade prepare jvm 실패: $out" ;;
   latency)
     [ -n "$arg" ] || usage "$U"
