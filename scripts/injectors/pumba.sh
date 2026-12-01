@@ -21,7 +21,7 @@ qdisc() {
 
 status_of() {
   local q
-  q="$(qdisc)"
+  q="$(qdisc)" || die "pumba: qdisc 조회 실패: $q"
   if ! echo "$q" | grep -q netem; then echo clean; return; fi
   case "$1" in
     latency) echo "$q" | grep -q "delay" && ! echo "$q" | grep -q "loss" && echo active || echo mismatch ;;
@@ -43,7 +43,7 @@ stop_pumba() {
 start() { # $1=kind, 나머지=pumba netem 하위 명령
   local kind="$1"; shift
   local target
-  target="$(docker inspect -f '{{.Name}}' "$dep" | sed 's#^/##')"  # Pumba 는 이름(또는 re2:)으로 대상을 찾는다
+  target="$(docker inspect -f '{{.Name}}' "$dep" | sed 's#^/##')" || die "pumba: 대상 $dep 이름 조회 실패"  # Pumba 는 이름(또는 re2:)으로 대상을 찾는다
   stop_pumba
   docker run -d --name "$pname" --label "test-run=$run" --label "chaos.stack=$stack" --label chaos.helper=true \
     -v /var/run/docker.sock:/var/run/docker.sock "$(lock pumba.image)" \

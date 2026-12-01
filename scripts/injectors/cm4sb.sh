@@ -28,8 +28,8 @@ OFF='"killApplicationActive":false,"memoryActive":false,"cpuActive":false'
 
 status_of() { # $1=kind $2=ms
   local st as
-  st="$(call GET /actuator/chaosmonkey/status)"
-  as="$(call GET /actuator/chaosmonkey/assaults)"
+  st="$(call GET /actuator/chaosmonkey/status)" || die "cm4sb: chaosmonkey/status 조회 실패"
+  as="$(call GET /actuator/chaosmonkey/assaults)" || die "cm4sb: chaosmonkey/assaults 조회 실패"
   python3 -c '
 import json, sys
 st, a, kind, ms = json.loads(sys.argv[1]), json.loads(sys.argv[2]), sys.argv[3], sys.argv[4]

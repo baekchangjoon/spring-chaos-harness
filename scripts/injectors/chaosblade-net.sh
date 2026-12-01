@@ -20,7 +20,7 @@ sx() { docker exec "$side" sh -c "$1"; }
 
 create() { # blade create ... → UID 를 사이드카에 기록
   local out uid
-  out="$(sx "$IFACE; /opt/cb/blade create $1")"
+  out="$(sx "$IFACE; /opt/cb/blade create $1")" || die "chaosblade create 실패: $out"
   echo "$out" | grep -q '"success":true' || die "chaosblade create 실패: $out"
   uid="$(echo "$out" | sed -n 's/.*"result":"\([^"]*\)".*/\1/p')"
   sx "echo $uid >> /opt/cb/uids"
@@ -28,7 +28,7 @@ create() { # blade create ... → UID 를 사이드카에 기록
 
 status_of() {
   local s
-  s="$(sx "$IFACE; l=0; d=0; tc qdisc show dev \$IF | grep -q netem && l=1; iptables -S INPUT | grep -q -- '--dport $port -j DROP' && d=1; echo \$l\$d")"
+  s="$(sx "$IFACE; l=0; d=0; tc qdisc show dev \$IF | grep -q netem && l=1; iptables -S INPUT | grep -q -- '--dport $port -j DROP' && d=1; echo \$l\$d")" || die "chaosblade-net: 사이드카 상태 조회 실패: $s"
   case "$s" in
     00) echo clean ;;
     10) [ "$1" = latency ] && echo active || echo mismatch ;;
@@ -39,7 +39,8 @@ status_of() {
 
 case "$action" in
   prepare)
-    arch="$(server_arch)"; ver="$(lock chaosblade.version)"
+    arch="$(server_arch)" || die "chaosblade-net: Docker 서버 아키텍처 조회 실패"
+    ver="$(lock chaosblade.version)" || die "chaosblade-net: tools.lock 에 chaosblade.version 이 없다"
     src="$LIB_ROOT/build/tools/chaosblade-${ver}-linux_${arch}"
     [ -x "$src/blade" ] || die "ChaosBlade 가 없다: $src (./gradlew fetchTools 를 먼저 실행한다)"
     if exists "$side"; then docker rm -f "$side" >/dev/null; fi
