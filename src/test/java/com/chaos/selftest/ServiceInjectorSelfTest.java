@@ -90,8 +90,16 @@ class ServiceInjectorSelfTest {
             stackId = stack.stackId();
             String base = stack.baseUri();
             String path = target.stimulus();
-            HttpProbe.Result baseline = HttpProbe.probe(base, path, 15);
-            assertThat(baseline.isHttpStatus()).as("baseline " + baseline).isTrue();
+            // 기동 직후 첫 요청은 JIT·풀 준비로 느리다(CI 실측) — 3번 찔러 가장 빠른 응답을 기준으로 삼는다
+            HttpProbe.Result warmest = null;
+            for (int i = 0; i < 3; i++) {
+                HttpProbe.Result r = HttpProbe.probe(base, path, 15);
+                assertThat(r.isHttpStatus()).as("baseline " + r).isTrue();
+                if (warmest == null || r.ms() < warmest.ms()) {
+                    warmest = r;
+                }
+            }
+            HttpProbe.Result baseline = warmest;
 
             // REQ-068: 변형 이미지로 떴는가
             if (c.service() != null && c.service().imageVariant() != null) {
