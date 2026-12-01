@@ -2,7 +2,7 @@
 
 > 근거는 [matrix.md](matrix.md)의 셀(키 `injector|wiring|domain|service|scenarioId`)과 [spike 기록](spike-2026-11-30.md)입니다.
 > 대상은 spring-petclinic(Spring Boot 4.0, HikariCP, MySQL)과 비공개 서비스 3개입니다: community(Boot 2.7, MySQL), analytics(Boot 3.4, PostgreSQL), auth-user(MySQL + Redis). 자원 장애(R1·R2)는 petclinic 에만 걸었습니다. 여기 없는 앱에서 판정이 같다는 보장은 없습니다.
-> 실행: petclinic `20261201-212202-0b44`, community `20261201-215924-6891`, analytics `20261201-220532-fb86`, auth-user `20261201-132143-a08a`. 모두 macOS arm64 Docker Desktop 한 호스트입니다.
+> 실행: petclinic `20261201-212202-0b44`, community `20261201-215924-6891`, analytics `20261201-220532-fb86`, auth-user `20261201-231415-b18b`. 모두 macOS arm64 Docker Desktop 한 호스트입니다.
 > 반복하지 않은 셀(n=1)은 방향만 보여 줍니다. 도구 사이의 우열은 반복한 셀(S1b·S2·S4·S8·R1·R2, 3회)과 장애 의미가 같은 셀끼리만 비교했습니다.
 > 데이터로 확인하지 않은 판단에는 "추측"이라고 적었습니다.
 
@@ -81,14 +81,14 @@
 
 ### 7. 같은 장애 종류라도 의존성(DB, Redis)마다 도구 판정이 다르다
 
-auth-user(MySQL + Redis)에서 같은 도구 4종을 두 의존성에 걸었을 때입니다(run `20261201-132143-a08a`).
+auth-user(MySQL + Redis)에서 같은 도구 4종을 두 의존성에 걸었을 때입니다(run `20261201-231415-b18b`).
 
 | 시나리오 | DB | Redis |
 |---|---|---|
-| S1 연결 거부 | Toxiproxy PASS(503, 9ms), netem RED(15초 무응답) | Toxiproxy RED(15초 무응답), netem PASS(503, 20ms) |
-| S3 리셋 | Toxiproxy PASS(503, 5ms), netem RED(15초 무응답) | Toxiproxy RED(15초 무응답), netem PASS(503, 10ms) |
+| S1 연결 거부 | Toxiproxy PASS(503, 7ms), netem RED(15초 무응답) | Toxiproxy RED(15초 무응답), netem PASS(503, 12ms) |
+| S3 리셋 | Toxiproxy PASS(503, 4ms), netem RED(15초 무응답) | Toxiproxy RED(15초 무응답), netem PASS(503, 10ms) |
 | S1b 블랙홀 | 4종 모두 RED(3회) | 4종 모두 RED(3회) |
-| S2 지연 3초 | Toxiproxy 3011~3015ms, 패킷 도구 3종 6006~6019ms | 4종 모두 3006~3023ms |
+| S2 지연 3초 | Toxiproxy 3017~3025ms, 패킷 도구 3종 6012~6033ms | 4종 모두 3006~3027ms |
 
 - 근거: `toxiproxy|proxied|DB|auth-user|S1`, `netem|direct|DB|auth-user|S1`, `toxiproxy|proxied|REDIS|auth-user|S1`, `netem|direct|REDIS|auth-user|S1`, `toxiproxy|proxied|DB|auth-user|S2`, `pumba|direct|DB|auth-user|S2`, `netem|direct|DB|auth-user|S1b`, `netem|direct|REDIS|auth-user|S1b`.
 - 연결 거부·리셋에서 Toxiproxy 와 netem 의 판정이 DB 와 Redis 에서 정반대로 나왔습니다. 두 도구는 거부를 만드는 방식이 다릅니다(Toxiproxy 는 프록시를 끔, netem 은 의존성 포트에 TCP reset 응답). 어느 방식에서 앱의 어느 클라이언트(JDBC 드라이버, Redis 클라이언트)가 빨리 실패하는지가 갈린 것으로 보입니다. 원인은 확인하지 않았습니다(추측). n=1 셀입니다.

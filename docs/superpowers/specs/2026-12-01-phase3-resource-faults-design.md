@@ -1,6 +1,6 @@
 # 3단계 설계: 자원 장애 도구 비교와 비교 범위 확장
 
-- 상태: rev 3 (2026-12-01). rev 1 → rev 2: 3-벤더 리뷰(Claude Fable 5.2, GPT 5.6 Sol, GLM-5) 반영. rev 2 → rev 3: 바뀐 부분 재리뷰(Fable)와 추가 spike(§11) 반영. rev 3.1·3.2: 요구사항명세 리뷰에서 역전파된 계약(§10.2, §10.3). rev 3.3: 구현 중 역전파(§10.4). rev 3.4: 문서 태스크에서 정정(§10.5). 처리 내역은 §10.
+- 상태: rev 3.5 (2026-12-01). rev 1 → rev 2: 3-벤더 리뷰(Claude Fable 5.2, GPT 5.6 Sol, GLM-5) 반영. rev 2 → rev 3: 바뀐 부분 재리뷰(Fable)와 추가 spike(§11) 반영. rev 3.1·3.2: 요구사항명세 리뷰에서 역전파된 계약(§10.2, §10.3). rev 3.3: 구현 중 역전파(§10.4). rev 3.4: 문서 태스크에서 정정(§10.5). rev 3.5: 구현 리뷰 반영(§10.6). 처리 내역은 §10.
 - 선행 문서: `2026-11-30-tool-comparison-design.md`(2단계, rev 3), `2026-11-30-config-and-injector-spi-design.md`(1단계)
 - spike 기록: `docs/tool-comparison/spike-2026-12-01.md`
 - 대상 코드 결함은 고치지 않는다(1·2단계와 같다).
@@ -21,7 +21,7 @@
 
 목표
 - G1. 서비스 컨테이너 자체를 장애 대상으로 하는 SPI 도메인 `SERVICE`와 자원 시나리오 R1(CPU 포화)·R2(메모리 압박)를 추가한다.
-- G2. R1·R2를 도구 4종으로 같은 판정식에 돌린다: 쉘 기준 도구(`shell-stress`), ChaosBlade cpu/mem(`chaosblade-res`), stress-ng(`stress-ng`), Pumba stress(`pumba-stress`).
+- G2. R1·R2를 같은 판정식으로 도구별로 돌린다. R1은 4종: 쉘 기준 도구(`shell-stress`), ChaosBlade cpu(`chaosblade-res`), stress-ng(`stress-ng`), Pumba stress(`pumba-stress`). R2는 chaosblade-res를 뺀 3종이다(ChaosBlade mem은 N/S, rev 3.3 §10.4).
 - G3. DB 300ms 지연 시나리오 S8을 추가하고 2단계 지연 도구 6종으로 돌린다.
 - G4. 앱 내부 도구(CM4SB, ChaosBlade JVM)를 tainted community(Boot 2.7·MySQL)와 analytics(Boot 3.4·PostgreSQL)에 적용해 S0·S2·S4·S7·S8을 비교한다.
 - G5. auth-user Redis 교차 비교를 실행해 매트릭스에 남긴다(REQ-103 종결).
@@ -64,7 +64,7 @@ A를 고른다. A'는 이름 정확성 하나를 위해 SPI 계약 전체를 바
 | `Dependency.SERVICE` | 서비스 컨테이너 자신. 프록시·배선 대상이 아니다. `StackWiring.alias/proxyPort`는 SERVICE에 예외를 던진다. `ChaosStack.vars(SERVICE)`는 `dep.*` 없이 `service.*`, `run.id`, `stack.id`만 준다. `ChaosStack`의 배선 경로는 SERVICE를 건너뛴다 |
 | `Domain.SERVICE` | `viaSpi() == true`, `dependency() == Dependency.SERVICE`. `ScenarioId.defaults(SERVICE)`는 빈 목록이고, `TargetConfig.hasDomain(SERVICE)`는 항상 true다(모든 대상에 서비스가 있다) |
 | `FaultKind.CPU_SATURATE` | params `workers`(부하 워커 수). 워커당 부하율은 100% 고정. R1 활성 임계값 80%는 설정 argv 리터럴이다 |
-| `FaultKind.MEM_PRESSURE` | params `bytes`(추가로 점유할 바이트), `pct`(ChaosBlade용: 제한 대비 목표 %), `activeMb`·`cleanMb`(관측 임계값, §5.4) |
+| `FaultKind.MEM_PRESSURE` | params `bytes`(추가로 점유할 바이트), `pct`(대상 호스트 MemTotal 대비 사용률 목표 %. 지금 지원하는 주입기 중 이 값을 쓰는 것은 없다, rev 3.3), `activeMb`·`cleanMb`(관측 임계값, §5.4) |
 | `FaultSpec` | 정적 팩토리 `cpuSaturate(int workers)`, `memPressure(long bytes, int pct, long activeMb, long cleanMb)` 추가. argv 치환 변수 `fault.*`의 출처가 `params`뿐이므로(CommandInjector) 네 값을 모두 params에 싣는다. 레코드 구성은 그대로다 |
 | journal | SERVICE 대상 행의 `domain` 필드 값은 `"SERVICE"`다 |
 
@@ -134,7 +134,7 @@ R1·R2 시도 1회의 순서. 반복 3회는 이 순서를 시도마다 처음�
 | 주입기 | CPU_SATURATE | MEM_PRESSURE | 원복 |
 |---|---|---|---|
 | `shell-stress`(기준) | `docker exec -d`로 `sh -c 'while :; do :; done'`을 워커 수만큼 | `docker exec -d`로 `sh -c 'head -c <bytes> /dev/zero \| tail \| sleep 3600'`. tail이 개행 없는 입력 전체를 버퍼에 쥔 채 sleep에 쓰려다 막혀 점유가 유지된다 | 실행 시 PID 파일(`/tmp/chaos-shell-stress.pids`)에 기록하고 kill |
-| `chaosblade-res` | `blade create cpu fullload --cpu-count <workers> --cpu-percent 100` | `blade create mem load --mode ram --mem-percent <pct>` | `blade destroy <uid>`(uid 파일). spike: `--target/--action` 형식의 destroy는 1.8.2에서 실패 |
+| `chaosblade-res` | `blade create cpu fullload --cpu-count <workers> --cpu-percent 100` | N/S(rev 3.3). 스크립트에는 `blade create mem load --mode ram --mem-percent <pct>` 경로가 남아 있지만 비교 설정은 `unsupported`로 선언한다 | `blade destroy <uid>`(uid 파일). spike: `--target/--action` 형식의 destroy는 1.8.2에서 실패 |
 | `stress-ng` | `stress-ng --cpu <workers> --cpu-load 100 --timeout 120s` | `stress-ng --vm 1 --vm-bytes <bytes> --vm-keep --timeout 120s` | PID 파일로 kill |
 | `pumba-stress` | `pumba stress --duration 120s --stressors "--cpu <workers> --cpu-load 100"` | `--stressors "--vm 1 --vm-bytes <bytes> --vm-keep"` | pumba 프로세스 종료 후 stress 보조 컨테이너 제거(§5.6) |
 
@@ -142,7 +142,7 @@ R1·R2 시도 1회의 순서. 반복 3회는 이 순서를 시도마다 처음�
 - 2단계 `lib.sh` 규약을 따른다: `inject`/`recover`/`status` 하위 명령, 두 번 원복해도 안전, 실패는 진단 메시지와 함께 non-zero(fail-closed).
 - 대상 컨테이너가 멈춰 있거나 없으면 `recover`는 상태 파일을 지우고 exit 0이다. 사망한 컨테이너에 `docker exec`를 시도하다 원복 실패로 번지지 않게 하기 위해서다.
 - ChaosBlade와 stress-ng 바이너리는 stack 범위 `prepare` 훅에서 대상 컨테이너에 한 번 `docker cp`로 복사한다(2단계 chaosblade-net 방식). inject의 60초 안에 복사 시간이 들어가지 않게 하기 위해서다. 대상 이미지에 `sh`, `head`, `tail`, `sleep`이 있어야 한다. petclinic(`eclipse-temurin:21-jre`)에서는 확인됐다. tainted 대상에는 R1·R2를 돌리지 않는다.
-- ChaosBlade `mem load`는 퍼센트만 받고, spike에서 기준이 컨테이너 한도가 아니라 호스트 메모리로 보였다(768MB 컨테이너가 수 초 안에 OOMKilled). 이 동작은 고치지 않고 측정 대상으로 둔다. §5.3의 사망 경로가 RED로 기록하고, 사용 특이 사항이 원인을 설명한다.
+- ~~ChaosBlade `mem load`는 퍼센트만 받고, spike에서 기준이 컨테이너 한도가 아니라 호스트 메모리로 보였다(768MB 컨테이너가 수 초 안에 OOMKilled). 이 동작은 고치지 않고 측정 대상으로 둔다.~~ rev 3.3에서 대체됨: 아래 항목대로 N/S다.
 - rev 3.3: 구현 중 측정에서 `--mem-percent`는 호스트 전체 사용률 목표로 확인됐다. 바이트 목표를 맞출 수 없어 chaosblade-res의 MEM_PRESSURE는 `unsupported`(N/S)다. R2 측정 도구는 3종이다(§10.4).
 
 ### 5.6 Pumba stress 확인 항목(첫 구현 태스크)
@@ -196,7 +196,7 @@ Pumba `stress`는 대상 컨테이너의 cgroup을 부모로 하는 stress-ng �
 - SERVICE 단위를 소비하는 `@ChaosScenario` 테스트 클래스 `ServiceResourceScenarioTest`를 추가한다. DB·Kafka·Redis·INSTANCE 클래스와 같은 방식이다. 없으면 계획된 R1·R2 셀이 만들어지지 않아 `verifyReport` ①이 실패한다. `@ChaosScenario` 클래스는 `chaosReport`에서만 돌므로 `build.gradle` 게이트 기대 목록(`test` 태스크 결과 대상) 대상이 아니다. 게이트 목록에는 새 단위 테스트 클래스만 넣는다.
 - self-test 열거: `SelfTestMode`에 `RESOURCE`(`selfTest: resource`)를 추가한다. `ServiceInjectorSelfTest`는 `service` 모드만, 새 `ResourceInjectorSelfTest`는 `resource` 모드만 열거한다. CPU·메모리 종류를 의존성 스펙과 "비-2xx 증상" 단언으로 검사하는 일을 막기 위해서다. 무동작·PID 1 종료(`docker kill`)·실패 가짜 주입기는 테스트 전용 설정 `src/test/resources/resource-selftest.yaml`에 두고, 테스트가 그 파일을 직접 로드한다. 새 Docker self-test 2개(`ResourceInjectorSelfTest`, `ResourceLimitRestoreSelfTest`)는 `ServiceSelfTest` 태그라 `serviceSelfTest` 태스크와 `compare.yml` self-test 단계에서 돈다. 설정에 `selfTest: resource` 주입기가 없으면 설정 주입기를 열거하는 테스트(REQ-127)만 skip한다. 가짜 주입기 테스트(REQ-128~130)는 `resource-selftest.yaml`을 직접 로드하므로 설정과 무관하게 돌고, petclinic 이미지가 필요하다(rev 3.4).
 - `ReportVerifier`: (1) 지원 집합을 셀의 도메인 대상으로 계산한다(SERVICE 셀은 `supported(SERVICE)`, 지금은 `supported(DB)` 하나). (2) 판정 증거 검사(`HTTP_EVIDENCE`)에 S8·R1·R2를 추가하고, 사망 증거 형식 `컨테이너 사망(<단계>)`을 허용한다. (3) 사망 행(`died: true`)도 verifyClean INACTIVE와 행 수 검사를 그대로 받는다는 회귀 테스트를 둔다.
-- `ComparisonRenderer` 표 2는 셀의 도메인을 열로 표시한다(도메인 목록 하드코딩 없음, 코드로 확인). SERVICE 셀(R1·R2)은 별도 작업 없이 행으로 나온다. 렌더러 변경은 표 1 "설정" 열(§5.7)과, 주입기 열 순서 목록에 자원 도구 4종을 §5.5 표 순서(`shell-stress`, `chaosblade-res`, `stress-ng`, `pumba-stress`)로 더한 것이다(rev 3.4). 목록 밖 주입기는 이름순으로 뒤에 붙어 기준 도구가 가운데에 놓였다.
+- `ComparisonRenderer` 표 2는 셀의 도메인을 열로 표시한다(도메인 목록 하드코딩 없음, 코드로 확인). SERVICE 셀(R1·R2)은 별도 작업 없이 행으로 나온다. 렌더러 변경은 표 1 "설정" 열(§5.7)과, 주입기 열 순서 목록에 자원 도구 4종을 §5.5 표 순서(`shell-stress`, `chaosblade-res`, `stress-ng`, `pumba-stress`)로 더한 것이다(rev 3.4). 목록에 넣기 전에는 이름순으로 뒤에 붙어 기준 도구가 가운데에 놓였다.
 - `ReportVerifier` 비교 검사 ①~⑤는 새 시나리오에도 같이 적용된다.
 - 문서 갱신: `docs/tool-comparison/{matrix(생성), usage-notes, selection-guide, decisions, README}.md`. 결정은 D-31부터 번호를 이어 쓴다.
 
@@ -205,8 +205,8 @@ Pumba `stress`는 대상 컨테이너의 cgroup을 부모로 하는 stress-ng �
 - `compare.yml`의 비교 실행 단계는 바꾸지 않는다. petclinic 설정에 S8·R1·R2가 들어가므로 자동으로 포함된다.
 - tainted 저장소는 비공개라 CI에서 체크아웃할 수 없다(REQ-064 시크릿 미등록). 그래서 `compare-community.yaml`·`compare-analytics.yaml`·`compare-authuser-local.yaml` 실행은 로컬 전용이다. README에 명령과 갱신 절차를 적는다.
 - self-test 단계 이름("새 주입기 5종")은 주입기 수가 늘어나므로 "서비스 스택 self-test"로 바꾼다. `WorkflowContractTest`에 이 이름을 단언하는 검사를 새로 넣는다.
-- 두 누수 검증 단계에 `--stress-image`를 더한다(REQ-153 발동, §5.6 3번). CI 러너는 전용이라 호스트 전역 검사가 다른 실행을 잡지 않는다. `WorkflowContractTest`가 함께 단언한다(rev 3.4).
-- 실행 시간 추정: 현재 비교 실행 약 29분(run 46551637596). 추가분은 S8 6도구 × 3회 ≈ 18분, R1·R2 4도구 × 2 × 3회 × 약 1.5분 ≈ 36분, self-test 4종 ≈ 6분이다. 합계 약 90분으로 `timeout-minutes: 180`(D-26) 안이다.
+- 두 누수 검증 단계에 `--stress-image`를 더한다(REQ-153 발동, §5.6 3번). CI 러너는 전용이라 호스트 전역 검사가 다른 실행을 잡지 않는다. `WorkflowContractTest`가 함께 단언한다(rev 3.4). 로컬에서 같은 호스트 전역 검사는 같은 호스트에서 다른 Pumba stress 실험이 돌고 있지 않을 때만 유효하다(rev 3.5).
+- 실행 시간 추정: 현재 비교 실행 약 29분(run 46551637596). 추가분은 S8 6도구 × 3회 ≈ 18분, R1 4도구 + R2 3도구(chaosblade-res MEM은 N/S) = 7셀 × 3회 × 약 1.5분 ≈ 32분, self-test 4종 ≈ 6분이다. 합계 약 85분으로 `timeout-minutes: 180`(D-26) 안이다.
 
 ## 6. 수용(E2E) 테스트
 
@@ -214,7 +214,7 @@ Pumba `stress`는 대상 컨테이너의 cgroup을 부모로 하는 stress-ng �
 
 | 검증 대상 | 테스트 | 레벨 |
 |---|---|---|
-| SERVICE 주입기 × 종류가 요구사항 REQ-127 기대표대로 동작한다(chaosblade-res MEM은 사망 허용, pumba-stress는 §5.6 결과에 따름) | `ResourceInjectorSelfTest`(새 클래스, `ServiceInjectorSelfTest`와 분리) | Docker E2E |
+| SERVICE 주입기 × 종류가 요구사항 REQ-127 기대표대로 동작한다(chaosblade-res MEM은 N/S 확인, pumba-stress는 §5.6 결과에 따름) | `ResourceInjectorSelfTest`(새 클래스, `ServiceInjectorSelfTest`와 분리) | Docker E2E |
 | 부하를 만들지 않는 SERVICE 주입기(inject exit 0, 무동작)는 INVALID(verifyActive=INACTIVE)가 된다 | `ResourceInjectorSelfTest#noOpInjectorIsInvalid` | Docker E2E |
 | 주입 실패·verify 예외·사망 경로 뒤에도 CPU 쿼터 −1, 메모리 완화값, 컨테이너 running이 확인된다 | `ResourceLimitRestoreSelfTest` | Docker E2E |
 | PID 1을 종료시키는 R2 주입도 시도 3개가 RED로 기록되고, INVALID가 없고, 그 실행의 `verifyReport` 위반이 0이다 | `ResourceLimitRestoreSelfTest#deathAttemptsAreRedAndRunVerifies` | Docker E2E |
@@ -223,7 +223,7 @@ Pumba `stress`는 대상 컨테이너의 cgroup을 부모로 하는 stress-ng �
 | tainted 비교 실행이 같은 조건으로 끝난다 | `compareReport -Pchaos.config=config/compare-community.yaml`·`compare-analytics.yaml` | E2E(로컬 실행 기록) |
 | auth-user 비교 실행이 같은 조건으로 끝난다 | `compareReport -Pchaos.config=config/compare-authuser-local.yaml` | E2E(로컬 실행 기록) |
 | 1단계 루트 리포트의 셀 판정과 `skipped` 목록이 바뀌지 않는다 | 루트 `chaosReport` + `verifyReport` + `meta.json`의 `skipped` 비교 단언, public gate | E2E |
-| 누수 0 | `scripts/verify-no-leaks.sh --all-labels --tc-image` (+ 필요 시 `--stress-image`) | 게이트 |
+| 누수 0 | `scripts/verify-no-leaks.sh --all-labels --tc-image --stress-image` | 게이트 |
 
 단위·통합 테스트로 확인하는 항목:
 - `Dependency.SERVICE`·`Domain.SERVICE`·`ScenarioId` 확장, `RunPlanner`(도구 4종 × R1 셀 키가 서로 다름, 단위 wiring NA = journal wiring, `skipped` 불변)
@@ -349,10 +349,21 @@ petclinic 서비스 컨테이너, macOS arm64.
 
 ### 10.4 구현 중 역전파(rev 3.3)
 
-- chaosblade-res MEM_PRESSURE는 N/S. blade 1.8.2 `mem load --mode ram --mem-percent P`는 호스트 전체 사용률이 MemTotal의 P%에 이를 때까지 채운다(컨테이너 한도·절대 바이트 모드 없음). 1단계가 호스트 RAM의 1%이고 다른 사용량에 따라 0 또는 목표의 2배가 되어 1024MiB 제한 안에서 R2 바이트 목표를 맞출 수 없다. 측정표는 `docs/tool-comparison/decisions.md` "3단계 확인 기록: ChaosBlade mem-percent". 요구사항 rev 2.2.
+- chaosblade-res MEM_PRESSURE는 N/S. blade 1.8.2 `mem load --mode ram --mem-percent P`는 P% 할당이 아니라 호스트 MemTotal 기준 사용률 목표다(컨테이너 한도·절대 바이트 모드 없음). blade가 채울 양을 정확히 어떤 식으로 계산하는지는 확인하지 못했다(측정값은 단순식 "MemTotal × P% − 호스트 사용량"으로 재현되지 않는다). 결과는 호스트 사용량에 따라 0부터 한도 초과까지 달라지고 1% 단위(이 호스트에서 약 320MiB)로만 조절된다. 1% 단위가 R2 바이트 목표(약 320MiB)와 크기가 같아 1024MiB 제한 안에서 목표를 맞출 수 없다. inject 시점에 `/proc/meminfo`에서 P를 계산하는 어댑터도 같은 이유(해상도 부족, 안정적이지 않은 호스트 사용량)로 채택하지 않았다. 측정표는 `docs/tool-comparison/decisions.md` "3단계 확인 기록: ChaosBlade mem-percent". 요구사항 rev 2.2.
 
 ### 10.5 문서 태스크에서 정정(rev 3.4)
 
-- 자원 self-test skip 범위: §5.10·§10.3은 두 클래스가 모두 skip한다고 적었다. 구현은 REQ-127(설정 주입기 열거)만 skip하고 REQ-128~130은 `resource-selftest.yaml`로 항상 돈다. 그렇지 않으면 자원 주입기가 없는 설정에서 REQ-128~130이 한 번도 실행되지 않는다. 요구사항 rev 2.3(REQ-134·137)과 같다.
-- 표 2 열 순서: 자원 도구 4종을 렌더러의 열 순서 목록에 더했다(§5.10).
+- 자원 self-test skip 범위: §5.10·§10.3은 두 클래스가 모두 skip한다고 적었다. 구현은 REQ-127(설정 주입기 열거)만 skip하고 REQ-128~130은 `resource-selftest.yaml`로 항상 돈다. 실제 이유: Task 8 시점의 petclinic 비교 설정에는 자원 주입기가 없었다(Task 9에서 더해짐). 두 클래스가 모두 skip했다면 Task 8에서 REQ-128~130을 red/green으로 확인할 방법이 없었다. 요구사항 rev 2.3(REQ-134·137)과 같다. 현재 동작을 유지한다.
+  - 대안 1(이미지가 없으면 Assumption skip): petclinic 이미지가 없는 환경에서 REQ-128~130이 조용히 빠져 게이트가 green으로 보일 수 있어 택하지 않았다.
+  - 대안 2(설정에 petclinic 대상이 있을 때만 실행): tainted 설정의 `serviceSelfTest`에서 자원 러너 경로가 검증되지 않아 택하지 않았다.
+  - 비용: 모든 설정의 `serviceSelfTest`에 REQ-128~130 실행 시간이 더해진다. 로컬 petclinic 실행 기록에서 REQ-128 약 46초 + `ResourceLimitRestoreSelfTest` 약 101초, 합계 약 2.5분이다.
+- 표 1~3의 주입기 순서: 자원 도구 4종을 렌더러의 열 순서 목록에 더했다(§5.10).
 - `compare.yml` 누수 검증에 `--stress-image`를 더했다(§5.11).
+
+### 10.6 구현 리뷰 반영(rev 3.5)
+
+- chaosblade-res MEM_PRESSURE = N/S를 본문 전체에 맞췄다: §2 G2(R1 4종, R2 3종), §5.1 `pct` 설명, §5.5 표 칸과 옛 "측정 대상으로 둔다" 문장(rev 3.3에서 대체됨 표시), §5.11 실행 시간 추정(7셀), §6 첫 행("N/S 확인").
+- §10.5의 skip 범위 근거를 실제 이유(Task 8 시점 petclinic 설정에 자원 주입기 없음)로 고치고 대안 2개와 추가 실행 시간을 적었다. 동작은 그대로다.
+- §5.10 열 순서 문장을 과거형으로, §10.5 "표 2"를 "표 1~3의 주입기 순서"로 고쳤다. §6 누수 행은 `--all-labels --tc-image --stress-image`로 확정했다. §5.11에 로컬 호스트 전역 검사의 유효 조건을 더했다.
+- §10.4의 mem-percent 설명에서 재현되지 않는 식과 "0 또는 목표의 2배" 표현을 뺐다(decisions.md와 같은 문구).
+- 코드 수정(설계 변경 아님, 기존 계약에 맞춤): 최종 검사에서만 사망이 보이면 재기동 뒤 verifyClean을 다시 실행한다(§5.3 10단계, REQ-122). SERVICE 단위는 설정 순서와 무관하게 R1 → R2다(§10.3, REQ-146). JVM 종료 훅 정리도 이 실행 컨테이너가 대상인 Pumba stress 보조 컨테이너를 지운다(REQ-153).

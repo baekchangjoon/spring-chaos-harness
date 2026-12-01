@@ -115,4 +115,16 @@ class ComparisonRendererTest {
         }
         assertThat(table1.lines().filter(l -> l.startsWith("| cm4sb |"))).hasSize(3);
     }
+
+    @Test
+    @DisplayName("REQ-144: 표 2 의 자원 주입기 열은 이름순이 아니라 shell-stress, chaosblade-res, stress-ng, pumba-stress 순서다")
+    void resourceInjectorColumnOrder() {
+        List<Cell> svc = java.util.stream.Stream.of("pumba-stress", "chaosblade-res", "stress-ng", "shell-stress")
+                .map(inj -> new Cell(RUN, inj, Wiring.NA, Domain.SERVICE, "petclinic", ScenarioId.R1,
+                        ScenarioId.R1.label(), Verdict.PASS, true, false, "status=200 (5ms, 1B), 부하 CPU 98%", "i", "r",
+                        "sha", "t", null, null))
+                .toList();
+        String md = ComparisonRenderer.render(svc, Map.of(), INFOS, null, List.of());
+        assertThat(md).contains("| shell-stress (n/a) | chaosblade-res (n/a) | stress-ng (n/a) | pumba-stress (n/a) |");
+    }
 }

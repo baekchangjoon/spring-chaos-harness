@@ -142,7 +142,9 @@ Task 9 self-test에서 chaosblade-res MEM_PRESSURE(`blade create mem load --mode
 |---|---|---|
 | 1 | 약 0MiB | 호스트 사용률이 이미 1%를 넘는다 |
 | 2 | 약 0MiB | 같다 |
-| 5 | 약 +700MiB | 32GB × 5% − 호스트 사용량 |
+| 5 | 약 +700MiB | |
 | 6 | 약 +955MiB | 1024MiB 한도 근처, OOM 직전 |
 
-결론: `--mem-percent`는 "P% 할당"이 아니라 "호스트 전체 사용률을 MemTotal의 P%까지 채움"이다. 1.8.2에는 절대 바이트나 cgroup 한도 기준 모드가 없다. 1단계가 호스트 RAM의 1%(이 호스트에서 약 328MB)이고 결과가 다른 프로세스의 사용량에 따라 달라지므로, R2의 바이트 목표(약 320MiB)를 1024MiB 제한 안에서 맞출 수 없다. 그래서 chaosblade-res는 MEM_PRESSURE를 `unsupported`(N/S)로 선언한다(도구 한계, INVALID 셀이 아니다). CPU_SATURATE(R1)는 지원한다. 설계 rev 3.3 §10.4, 요구사항 rev 2.2.
+결론: `--mem-percent`는 "P% 할당"이 아니라 호스트 MemTotal 기준의 사용률 목표다. 1.8.2에는 절대 바이트나 cgroup 한도 기준 모드가 없다. blade가 목표 사용률과 현재 사용량에서 채울 양을 정확히 어떤 식으로 계산하는지는 확인하지 못했다. 위 측정값은 단순식 "MemTotal × P% − 호스트 사용량"(5%면 약 +290MiB)으로 재현되지 않는다. 확인된 것은 결과가 호스트 사용량에 따라 0부터 한도 초과까지 달라지고 1% 단위로만 조절된다는 점이다. 1% 단위가 호스트 RAM의 1%(이 호스트에서 약 320MiB)여서 R2의 바이트 목표(약 320MiB)와 크기가 같으므로, 1024MiB 제한 안에서 목표를 맞출 수 없다.
+
+검토한 대안: inject 시점에 `/proc/meminfo`에서 P를 계산하는 어댑터는 채택하지 않았다. 1% 단위가 목표와 거의 같은 크기라 목표에 맞출 해상도가 없고, 결과가 실행 중에도 변하는 호스트 사용량에 달려 있어 반복 측정마다 점유량이 달라진다. 그래서 chaosblade-res는 MEM_PRESSURE를 `unsupported`(N/S)로 선언한다(도구 한계, INVALID 셀이 아니다). CPU_SATURATE(R1)는 지원한다. 설계 rev 3.3 §10.4, 요구사항 rev 2.2.
