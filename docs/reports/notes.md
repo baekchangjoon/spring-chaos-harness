@@ -10,3 +10,9 @@
 - **변화**: 직전 루트 실행(run `20261130-161828-885e`, pass 60 / red 14 / N/S 4 / N/A 3) 대비 verdict 가 바뀐 셀은 `toxiproxy|proxied|DB|analytics|S4` 하나다. `응답 13/15, 최대 30000ms`(red) → `응답 15/15, 최대 24102ms`(pass). 합계 pass 61 / red 13 / N/S 4 / N/A 3 / INVALID 0.
 - **원인 판단**: 위 community S4 와 같은 경계 현상이다. 2단계 도구 비교에서 S4 를 3회 반복했을 때도 Toxiproxy·netem·Pumba·ChaosBlade network 의 응답 수가 시도마다 2~10/15 로 흔들렸다(`docs/tool-comparison/matrix.md` 표 2, ⚠). analytics 코드는 바뀌지 않았고 결함이 고쳐진 것이 아니다.
 - **2단계 변경의 영향**: 루트 계획은 81셀 그대로이고(REQ-022), 다른 80셀의 verdict 는 같다. 2단계 코드(설정 필드, 저널 키, 반복 측정, S0·S7)는 루트 실행 판정에 영향을 주지 않았다.
+
+### 2026-12-01 3단계 회귀 재실행(run `20261201-221101-89da`): analytics S4 다시 `red`
+
+- **변화**: 직전 루트 실행(run `20261201-093538-d07c`, pass 61 / red 13 / N/S 4 / N/A 3) 대비 verdict 가 바뀐 셀은 `toxiproxy|proxied|DB|analytics|S4` 하나다. `응답 15/15, 최대 24102ms`(pass) → `응답 13/15, 최대 30000ms`(red). 합계 pass 60 / red 14 / N/S 4 / N/A 3 / INVALID 0으로, 2단계 이전 기준선(run `20261130-161828-885e`)과 같은 분포로 돌아왔다.
+- **원인 판단**: 위 두 절과 같은 S4 경계 현상이다. analytics 코드와 S4 시나리오 정의는 바뀌지 않았다. 30초 프로브 타임아웃 근처에서 응답 수가 13/15와 15/15 사이를 오간다. 결함이 새로 생긴 것이 아니다.
+- **3단계 변경의 영향**: 루트 계획은 81셀 그대로이고 셀 키 집합도 같다. `meta.json.skipped`는 직전과 같이 빈 목록이다. 다른 80셀의 verdict 는 같다. 3단계 코드(SERVICE 도메인, S8·R1·R2, 자원 시도 러너, 리포트 검증 강화)는 루트 실행 판정에 영향을 주지 않았다. 주입기 저널 표(`docs/injector-journal/*.md`)에는 3단계에서 추가한 INVALID 열이 새로 생겼고, 값은 모두 0이다.
