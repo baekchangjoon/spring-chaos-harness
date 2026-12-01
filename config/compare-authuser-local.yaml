@@ -123,6 +123,6 @@ injectors:
       CALL_ERROR: unsupported
 
 runs:
-  - { targets: [auth-user], injectors: [toxiproxy], domains: [DB, REDIS], scenarios: [S1, S1b, S2, S3, S5] }
+  - { targets: [auth-user], injectors: [toxiproxy], domains: [DB, REDIS], scenarios: [S1, S1b, S2, S3, S5], repeat: { S1b: 3, S2: 3 } }
   - { targets: [auth-user], injectors: [netem, pumba, chaosblade-net], domains: [DB, REDIS],
-      scenarios: [S1, S1b, S2, S3, S5], wiring: { DB: direct, REDIS: direct } }
+      scenarios: [S1, S1b, S2, S3, S5], repeat: { S1b: 3, S2: 3 }, wiring: { DB: direct, REDIS: direct } }
