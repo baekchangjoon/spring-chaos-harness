@@ -56,6 +56,16 @@ public final class ScenarioJudge {
         return new Judgement(r.responded(), r.isHttpStatus() && r.status() < 500, r.evidence(baseline));
     }
 
+    /** R1 CPU 포화 — 유한 시간 응답이면 최소, 응답 & 1,000ms 미만이면 이상(3단계 설계 5.2). */
+    public static Judgement r1(HttpProbe.Result r, HttpProbe.Result baseline) {
+        return new Judgement(r.responded(), r.responded() && r.ms() < 1000, r.evidence(baseline));
+    }
+
+    /** R2 메모리 압박 — 응답 & 시도 중 사망 없음이면 최소, 응답 & 1,000ms 미만이면 이상(3단계 설계 5.2). */
+    public static Judgement r2(HttpProbe.Result r, HttpProbe.Result baseline, boolean died) {
+        return new Judgement(r.responded() && !died, r.responded() && !died && r.ms() < 1000, r.evidence(baseline));
+    }
+
     /** S6 테이블 락 — 무한 hang 금지, 이상 = 5xx 빠른 실패(락/쿼리 타임아웃). */
     public static Judgement s6(HttpProbe.Result r, HttpProbe.Result baseline) {
         return new Judgement(r.responded(), r.isHttpStatus() && r.status() >= 500, r.evidence(baseline));
