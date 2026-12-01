@@ -379,7 +379,7 @@
 
 | REQ-ID | 요구사항 | 수용 테스트 | Level | Status |
 |--------|----------|-------------|-------|--------|
-| REQ-065 | 주입 지점·단위·확인 방식 필수 | `HarnessConfigTest#commandInjectorRequiresPointUnitVerifyMode`, `CommandInjectorTest#injectionPointAndVerifyModeFromConfig`, `ToxiproxyInjectorTest#unitAndVerifyMode` | unit | 🟢 green |
+| REQ-065 | 주입 지점·단위·확인 방식 필수 | `HarnessConfigTest#commandInjectorRequiresPointUnitVerifyMode`, `CommandInjectorTest#injectionPointAndVerifyModeFromConfig`, `ToxiproxyInjectorTest#unitAndVerifyMode`, `RunContextTest#injectorMetaRecordsUnitAndVerifyMode` | unit | 🟢 green |
 | REQ-066 | CALL_ERROR 명시 의무 | `HarnessConfigTest#callErrorMustBeDeclared`, `ToxiproxyInjectorTest#callErrorUnsupported` | unit | 🟢 green |
 | REQ-067 | selfTest 규칙·열거 | `HarnessConfigTest#serviceVarsOnlyForServiceSelfTest`, `SelfTestEnumerationTest#infraAndServiceSplit` | unit | 🟢 green |
 | REQ-068 | 변형 이미지 해석·검증 | `VariantImagesTest#resolve`, `HarnessConfigTest#imageVariantMustExist`, `HarnessConfigTest#selfTestTargetMustExist`, `ServiceInjectorSelfTest`(이미지 ID) | unit+integration | 🟢 green |
