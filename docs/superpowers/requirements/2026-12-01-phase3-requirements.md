@@ -390,7 +390,7 @@
 | REQ-152 | 도메인별 지원 집합 검증 | `ReportVerifierTest` | Unit | 🔴 planned |
 | REQ-125 | observe-load 모드 | `ObserveLoadScriptTest` | Unit | 🔴 planned |
 | REQ-126 | verifyCleanCommand | `CommandInjectorTest`, `HarnessConfigTest` | Unit | 🔴 planned |
-| REQ-127 | 주입기 × 종류 기대 결과 | `ResourceInjectorSelfTest#injectorKindOnServiceStack` | Docker E2E | 🔴 planned |
+| REQ-127 | 주입기 × 종류 기대 결과 | `ResourceInjectorSelfTest#injectorKindOnServiceStack` | Docker E2E | 🔴 7/8 green — chaosblade-res MEM_PRESSURE: stressor 만 OOM-kill(컨테이너 생존), verifyActive INACTIVE. 기대표(사망 또는 active)와 불일치, 결정 대기 |
 | REQ-128 | 무동작 주입기 INVALID | `ResourceInjectorSelfTest#noOpInjectorIsInvalid` | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
 | REQ-129 | 실패 경로 제한 원복 | `ResourceLimitRestoreSelfTest#limitsRestoredOnFailurePaths` [failing, verify-error, killer] | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
 | REQ-130 | 사망 실행 완결 | `ResourceLimitRestoreSelfTest#deathAttemptsAreRedAndRunVerifies` | Docker E2E | 🟢 green (Task 8, serviceSelfTest) |
@@ -401,9 +401,9 @@
 | REQ-135 | Pumba 확인 기록 | `DocDriftTest` | Unit | 🔴 planned |
 | REQ-153 | 라벨 없는 stress 보조 정리 | `HelperSweepSelfTest#stressHelperByPumbaLabels`, `verify-build-contracts.sh` 7b(`--stress-image` 양성·음성) | Docker E2E | 🟢 green (Task 8; 라벨 불가 확인으로 발동) |
 | REQ-136 | db.kind 클래스 선택 | `AdapterScriptTest`, `HarnessConfigTest` | Unit | 🔴 planned |
-| REQ-137 | tainted self-test | `serviceSelfTest` × 2 실행 기록 | Docker E2E | 🔴 planned |
-| REQ-138 | 표 1 설정 열 | `ComparisonRendererTest` | Unit | 🔴 planned |
-| REQ-146 | 비교 설정 구성 | `RunPlannerTest` | Unit | 🔴 planned |
+| REQ-137 | tainted self-test | `serviceSelfTest` × 2 실행 기록 | Docker E2E | 🟢 green (Task 9, community·analytics: `ServiceInjectorSelfTest` [cm4sb]·[chaosblade-jvm] PASSED, 누수 0) |
+| REQ-138 | 표 1 설정 열 | `ComparisonRendererTest#table1PerConfigInjectorRows` | Unit | 🟢 green (Task 9) |
+| REQ-146 | 비교 설정 구성 | `RunPlannerTest#comparePetclinicPhase3Cells`, `#compareTaintedConfigs` | Unit | 🟢 green (Task 9) |
 | REQ-139 | petclinic 비교 실행 | `compareReport` 실행 기록 | E2E | 🔴 planned |
 | REQ-140 | CI 비교 job | `compare.yml` run URL | E2E | 🔴 planned |
 | REQ-141 | tainted 비교 실행 | `compareReport` × 2 실행 기록 | E2E | 🔴 planned |

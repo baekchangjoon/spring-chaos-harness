@@ -63,7 +63,7 @@ kill_marked() {
     case "$p" in ''|*[!0-9]*) ;; *) list="$list $p" ;; esac
   done
   [ -n "$list" ] || return 0
-  docker exec "$ctr" sh -c "for p in$list; do if tr '\\000' ' ' < $PROC_ROOT/\$p/cmdline 2>/dev/null | grep -q -- '$marker'; then $KILL_CMD -TERM -- -\$p 2>/dev/null; $KILL_CMD -TERM \$p 2>/dev/null; fi; done; true"
+  docker exec "$ctr" sh -c "for p in$list; do if tr '\\000' ' ' < $PROC_ROOT/\$p/cmdline 2>/dev/null | grep -q -- '$marker'; then $KILL_CMD -TERM -\$p 2>/dev/null; $KILL_CMD -TERM \$p 2>/dev/null; fi; done; true"
 }
 
 # $1=컨테이너, $2=표식, 나머지=PID → 표식이 맞는 살아 있는 PID 가 있으면 0

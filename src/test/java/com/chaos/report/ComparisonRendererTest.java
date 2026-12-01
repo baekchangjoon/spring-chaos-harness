@@ -96,4 +96,23 @@ class ComparisonRendererTest {
         assertThat(dir.resolve("20200101-000000-0000.jsonl")).doesNotExist();
         assertThat(dir.resolve(RUN + ".jsonl")).exists();
     }
+
+    @Test
+    @DisplayName("REQ-138: 같은 이름 cm4sb 가 세 비교 설정에 있으면 표 1 에 \"설정\" 열과 세 행이 각자의 버전·unit 으로 나온다")
+    void table1PerConfigInjectorRows() throws Exception {
+        Path root = Path.of(System.getProperty("user.dir")).toAbsolutePath();
+        List<InjectorInfo> all = RenderComparisonCli.injectorInfos(root);
+        List<InjectorInfo> cm4sb = all.stream().filter(i -> i.name().equals("cm4sb")).toList();
+        assertThat(cm4sb).extracting(InjectorInfo::config).containsExactly("compare-analytics.yaml",
+                "compare-community.yaml", "compare-petclinic.yaml");
+        assertThat(cm4sb).extracting(InjectorInfo::version).containsExactly("3.2.2", "2.7.2", "4.0.0");
+        String md = ComparisonRenderer.render(List.of(), Map.of(), all, null, List.of());
+        String table1 = md.substring(md.indexOf("## 표 1."), md.indexOf("## 표 2."));
+        assertThat(table1).contains("| 주입기 | 설정 | 도구 | 버전 |");
+        for (InjectorInfo i : cm4sb) {
+            assertThat(table1).contains("| cm4sb | " + i.config() + " | " + i.tool() + " | " + i.version() + " | "
+                    + i.point() + " | " + i.unit().replace("|", "\\|") + " |");
+        }
+        assertThat(table1.lines().filter(l -> l.startsWith("| cm4sb |"))).hasSize(3);
+    }
 }

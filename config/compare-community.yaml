@@ -1,0 +1,105 @@
+# 3단계 tainted 비교 설정(설계 5.7, D-38 후보) — community(Boot 2.7.18 / Java 8) × toxiproxy·cm4sb·chaosblade-jvm × S0·S2·S4·S7·S8.
+# 대상마다 설정을 따로 두는 이유: 주입기의 toolVersion·unit 은 주입기 항목마다 하나라 CM4SB 버전·JDBC 클래스 차이가
+# 한 파일에서 뭉친다. 결과는 2단계와 같은 비교 셀 저장소에 쌓인다(셀 키에 대상 이름이 들어가 충돌하지 않는다).
+# 비공개 대상(tainted 소스 필요)이라 로컬 전용이다(설계 5.11).
+# 실행: ./gradlew fetchTools buildImages serviceSelfTest compareReport -Pchaos.config=config/compare-community.yaml
+# 이 파일의 command 주입기는 임의 명령을 실행한다 — 신뢰 경계 안에서만 쓴다(README 참고).
+version: 1
+report: { cellStore: docs/reports/compare-cells.json, gapReport: false, keepJournals: true }
+
+targets:
+  - name: community
+    image: chaos-community:local
+    port: 8085
+    profile: docker
+    health: /actuator/health
+    baseline: /actuator/health
+    stimulus: /internal/posts
+    db: { kind: mysql, schema: community, lockTable: post }
+    dependencies: { kafka: true }
+    source: { dir: ../tainted-spring-community, build: docker-build }
+    visibility: private
+    variants:
+      cm4sb: { dockerfile: docker/community-cm4sb/Dockerfile }
+      cbjvm: { dockerfile: docker/community-cbjvm/Dockerfile }
+
+injectors:
+  toxiproxy: { type: toxiproxy }
+  chaosblade-jvm:
+    type: command
+    injectionPoint: IN_PROCESS
+    unit: "JDBC 메서드 호출(ClientPreparedStatement.executeQuery); CALL_ERROR=SQLTransientConnectionException"
+    verifyMode: self-reported
+    selfTest: service
+    selfTestTarget: community
+    tool: "ChaosBlade JVM"
+    toolVersion: "1.8.2"
+    service: { imageVariant: cbjvm }
+    prepare: { scope: stack, argv: [scripts/injectors/chaosblade-jvm.sh, prepare, "${chaos.service.container}"] }
+    faults:
+      DOWN_REFUSE: unsupported
+      DOWN_BLACKHOLE: unsupported
+      LATENCY:
+        inject: [scripts/injectors/chaosblade-jvm.sh, latency, "${chaos.service.container}", "${chaos.fault.ms}", "${chaos.db.kind}"]
+        recover: [scripts/injectors/chaosblade-jvm.sh, recover, "${chaos.service.container}"]
+        verify: [scripts/injectors/chaosblade-jvm.sh, status, "${chaos.service.container}", latency]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CPU_SATURATE: unsupported
+      MEM_PRESSURE: unsupported
+      CALL_ERROR:
+        inject: [scripts/injectors/chaosblade-jvm.sh, error, "${chaos.service.container}", "${chaos.db.kind}"]
+        recover: [scripts/injectors/chaosblade-jvm.sh, recover, "${chaos.service.container}"]
+        verify: [scripts/injectors/chaosblade-jvm.sh, status, "${chaos.service.container}", error]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+  cm4sb:
+    type: command
+    injectionPoint: IN_PROCESS
+    unit: "Spring @Repository 메서드 호출; CALL_ERROR=DataAccessResourceFailureException"
+    verifyMode: self-reported
+    selfTest: service
+    selfTestTarget: community
+    tool: "Chaos Monkey for Spring Boot"
+    toolVersion: "2.7.2"
+    service:
+      imageVariant: cm4sb
+      env:
+        SPRING_PROFILES_ACTIVE: "${chaos.target.profile},chaos-monkey"
+        CHAOS_MONKEY_ENABLED: "false"
+        MANAGEMENT_ENDPOINT_CHAOSMONKEY_ENABLED: "true"
+        MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,chaosmonkey"
+        CHAOS_MONKEY_WATCHER_REPOSITORY: "true"
+    faults:
+      DOWN_REFUSE: unsupported
+      DOWN_BLACKHOLE: unsupported
+      LATENCY:
+        inject: [scripts/injectors/cm4sb.sh, latency, "${chaos.service.container}", "${chaos.service.port}", "${chaos.fault.ms}"]
+        recover: [scripts/injectors/cm4sb.sh, recover, "${chaos.service.container}", "${chaos.service.port}"]
+        verify: [scripts/injectors/cm4sb.sh, status, "${chaos.service.container}", "${chaos.service.port}", latency, "${chaos.fault.ms}"]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CPU_SATURATE: unsupported
+      MEM_PRESSURE: unsupported
+      CALL_ERROR:
+        inject: [scripts/injectors/cm4sb.sh, error, "${chaos.service.container}", "${chaos.service.port}"]
+        recover: [scripts/injectors/cm4sb.sh, recover, "${chaos.service.container}", "${chaos.service.port}"]
+        verify: [scripts/injectors/cm4sb.sh, status, "${chaos.service.container}", "${chaos.service.port}", error]
+        verifyExpect: active
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+
+runs:
+  - { targets: [community], injectors: [toxiproxy], domains: [DB],
+      scenarios: [S0, S2, S4, S7, S8], repeat: { S2: 3, S4: 3, S7: 3, S8: 3 } }
+  - { targets: [community], injectors: [cm4sb, chaosblade-jvm], domains: [DB],
+      scenarios: [S0, S2, S4, S7, S8], repeat: { S2: 3, S4: 3, S7: 3, S8: 3 }, wiring: { DB: direct } }

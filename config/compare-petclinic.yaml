@@ -1,4 +1,5 @@
-# 2단계 비교 설정(설계 6.9) — petclinic DB × 비교 주입기 7종 × S0·S1·S1b·S2·S3·S4·S5·S7.
+# 비교 설정(2단계 설계 6.9, 3단계 설계 5.2) — petclinic DB × 비교 주입기 7종 × S0·S1·S1b·S2·S3·S4·S5·S7,
+# 3단계 S8(지연 주입기 6종)과 SERVICE R1·R2(자원 주입기 4종).
 # 결과는 비교 셀 저장소(docs/reports/compare-cells.json)에만 쌓이고 gap 리포트·기준선은 건드리지 않는다.
 # 실행: ./gradlew fetchTools buildImages serviceSelfTest compareReport -Pchaos.config=config/compare-petclinic.yaml
 # 이 파일의 command 주입기는 임의 명령을 실행한다 — 신뢰 경계 안에서만 쓴다(README 참고).
@@ -222,8 +223,152 @@ injectors:
         verifyCleanExpect: clean
         timeoutSeconds: 60
 
+  # ---- 3단계 SERVICE 자원 주입기(설계 5.5). 대상은 서비스 컨테이너 자신이고, 확인은 하니스 밖 docker stats(observe-load.sh)다.
+  # 의존성 장애 7종은 unsupported(N/S). R1·R2 runs 에서만 쓰인다.
+  shell-stress:
+    type: command
+    injectionPoint: CONTAINER_RUNTIME
+    unit: "서비스 컨테이너 안 쉘 프로세스(CPU 루프 / head|tail 메모리 점유)"
+    verifyMode: independent
+    selfTest: resource
+    selfTestTarget: petclinic
+    tool: "sh (docker exec)"
+    toolVersion: "Docker Engine"
+    faults:
+      CPU_SATURATE:
+        inject: [scripts/injectors/shell-stress.sh, inject, "${chaos.service.container}", cpu, "${chaos.fault.workers}"]
+        recover: [scripts/injectors/shell-stress.sh, recover, "${chaos.service.container}"]
+        verify: [scripts/injectors/observe-load.sh, cpu, "${chaos.service.container}", expect-active, "80"]
+        verifyExpect: active
+        verifyCleanCommand: [scripts/injectors/observe-load.sh, cpu, "${chaos.service.container}", expect-clean, "80"]
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      MEM_PRESSURE:
+        inject: [scripts/injectors/shell-stress.sh, inject, "${chaos.service.container}", mem, "${chaos.fault.bytes}", "${chaos.fault.pct}"]
+        recover: [scripts/injectors/shell-stress.sh, recover, "${chaos.service.container}"]
+        verify: [scripts/injectors/observe-load.sh, mem, "${chaos.service.container}", expect-active, "${chaos.fault.activeMb}"]
+        verifyExpect: active
+        verifyCleanCommand: [scripts/injectors/observe-load.sh, mem, "${chaos.service.container}", expect-clean, "${chaos.fault.cleanMb}"]
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      DOWN_REFUSE: unsupported
+      DOWN_BLACKHOLE: unsupported
+      LATENCY: unsupported
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
+  chaosblade-res:
+    type: command
+    injectionPoint: CONTAINER_RUNTIME
+    unit: "서비스 컨테이너 안 ChaosBlade 실험(cpu fullload / mem load --mode ram, 퍼센트)"
+    verifyMode: independent
+    selfTest: resource
+    selfTestTarget: petclinic
+    tool: "ChaosBlade cpu/mem"
+    toolVersion: "1.8.2"
+    prepare: { scope: stack, argv: [scripts/injectors/chaosblade-res.sh, prepare, "${chaos.service.container}"] }
+    faults:
+      CPU_SATURATE:
+        inject: [scripts/injectors/chaosblade-res.sh, inject, "${chaos.service.container}", cpu, "${chaos.fault.workers}"]
+        recover: [scripts/injectors/chaosblade-res.sh, recover, "${chaos.service.container}"]
+        verify: [scripts/injectors/observe-load.sh, cpu, "${chaos.service.container}", expect-active, "80"]
+        verifyExpect: active
+        verifyCleanCommand: [scripts/injectors/observe-load.sh, cpu, "${chaos.service.container}", expect-clean, "80"]
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      MEM_PRESSURE:
+        inject: [scripts/injectors/chaosblade-res.sh, inject, "${chaos.service.container}", mem, "${chaos.fault.bytes}", "${chaos.fault.pct}"]
+        recover: [scripts/injectors/chaosblade-res.sh, recover, "${chaos.service.container}"]
+        verify: [scripts/injectors/observe-load.sh, mem, "${chaos.service.container}", expect-active, "${chaos.fault.activeMb}"]
+        verifyExpect: active
+        verifyCleanCommand: [scripts/injectors/observe-load.sh, mem, "${chaos.service.container}", expect-clean, "${chaos.fault.cleanMb}"]
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      DOWN_REFUSE: unsupported
+      DOWN_BLACKHOLE: unsupported
+      LATENCY: unsupported
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
+  stress-ng:
+    type: command
+    injectionPoint: CONTAINER_RUNTIME
+    unit: "서비스 컨테이너 안 stress-ng 프로세스(정적 바이너리 복사)"
+    verifyMode: independent
+    selfTest: resource
+    selfTestTarget: petclinic
+    tool: "stress-ng"
+    toolVersion: "alexeiled/stress-ng (tools.lock 다이제스트)"
+    prepare: { scope: stack, argv: [scripts/injectors/stress-ng.sh, prepare, "${chaos.service.container}"] }
+    faults:
+      CPU_SATURATE:
+        inject: [scripts/injectors/stress-ng.sh, inject, "${chaos.service.container}", cpu, "${chaos.fault.workers}"]
+        recover: [scripts/injectors/stress-ng.sh, recover, "${chaos.service.container}"]
+        verify: [scripts/injectors/observe-load.sh, cpu, "${chaos.service.container}", expect-active, "80"]
+        verifyExpect: active
+        verifyCleanCommand: [scripts/injectors/observe-load.sh, cpu, "${chaos.service.container}", expect-clean, "80"]
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      MEM_PRESSURE:
+        inject: [scripts/injectors/stress-ng.sh, inject, "${chaos.service.container}", mem, "${chaos.fault.bytes}", "${chaos.fault.pct}"]
+        recover: [scripts/injectors/stress-ng.sh, recover, "${chaos.service.container}"]
+        verify: [scripts/injectors/observe-load.sh, mem, "${chaos.service.container}", expect-active, "${chaos.fault.activeMb}"]
+        verifyExpect: active
+        verifyCleanCommand: [scripts/injectors/observe-load.sh, mem, "${chaos.service.container}", expect-clean, "${chaos.fault.cleanMb}"]
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      DOWN_REFUSE: unsupported
+      DOWN_BLACKHOLE: unsupported
+      LATENCY: unsupported
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
+  pumba-stress:
+    type: command
+    injectionPoint: CONTAINER_RUNTIME
+    unit: "서비스 컨테이너 cgroup 을 부모로 하는 stress-ng 보조 컨테이너"
+    verifyMode: independent
+    selfTest: resource
+    selfTestTarget: petclinic
+    tool: "Pumba stress"
+    toolVersion: "1.6.0"
+    faults:
+      CPU_SATURATE:
+        inject: [scripts/injectors/pumba-stress.sh, inject, "${chaos.service.container}", "${chaos.run.id}", "${chaos.stack.id}", cpu, "${chaos.fault.workers}"]
+        recover: [scripts/injectors/pumba-stress.sh, recover, "${chaos.service.container}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/observe-load.sh, cpu, "${chaos.service.container}", expect-active, "80"]
+        verifyExpect: active
+        verifyCleanCommand: [scripts/injectors/observe-load.sh, cpu, "${chaos.service.container}", expect-clean, "80"]
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      MEM_PRESSURE:
+        inject: [scripts/injectors/pumba-stress.sh, inject, "${chaos.service.container}", "${chaos.run.id}", "${chaos.stack.id}", mem, "${chaos.fault.bytes}", "${chaos.fault.pct}"]
+        recover: [scripts/injectors/pumba-stress.sh, recover, "${chaos.service.container}", "${chaos.run.id}", "${chaos.stack.id}"]
+        verify: [scripts/injectors/observe-load.sh, mem, "${chaos.service.container}", expect-active, "${chaos.fault.activeMb}"]
+        verifyExpect: active
+        verifyCleanCommand: [scripts/injectors/observe-load.sh, mem, "${chaos.service.container}", expect-clean, "${chaos.fault.cleanMb}"]
+        verifyCleanExpect: clean
+        timeoutSeconds: 60
+      DOWN_REFUSE: unsupported
+      DOWN_BLACKHOLE: unsupported
+      LATENCY: unsupported
+      RESET: unsupported
+      TIMEOUT: unsupported
+      BANDWIDTH: unsupported
+      CALL_ERROR: unsupported
+
 runs:
   - { targets: [petclinic], injectors: [toxiproxy, docker-pause], domains: [DB],
       scenarios: [S0, S1, S1b, S2, S3, S4, S5, S7], repeat: { S1b: 3, S2: 3, S4: 3 } }
   - { targets: [petclinic], injectors: [netem, pumba, chaosblade-net, chaosblade-jvm, cm4sb], domains: [DB],
       scenarios: [S0, S1, S1b, S2, S3, S4, S5, S7], repeat: { S1b: 3, S2: 3, S4: 3 }, wiring: { DB: direct } }
+  # 3단계(설계 5.2): S8 × 지연 주입기 6종, R1·R2 × SERVICE 주입기 4종. 같은 단위 키의 runs 는 시나리오 합집합으로 병합된다.
+  # SERVICE 단위는 DB direct 전용 스택이고 시나리오 순서는 R1 → R2 로 고정된다(R2 사망 뒤 재기동 JVM 이 R1 을 오염시키지 않게)
+  - { targets: [petclinic], injectors: [toxiproxy], domains: [DB], scenarios: [S8], repeat: { S8: 3 } }
+  - { targets: [petclinic], injectors: [netem, pumba, chaosblade-net, chaosblade-jvm, cm4sb], domains: [DB],
+      scenarios: [S8], repeat: { S8: 3 }, wiring: { DB: direct } }
+  - { targets: [petclinic], injectors: [shell-stress, chaosblade-res, stress-ng, pumba-stress], domains: [SERVICE],
+      scenarios: [R1, R2], repeat: { R1: 3, R2: 3 } }
