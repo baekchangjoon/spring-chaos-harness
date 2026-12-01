@@ -165,7 +165,7 @@ injectors:
       DOWN_REFUSE: unsupported
       DOWN_BLACKHOLE: unsupported
       LATENCY:
-        inject: [scripts/injectors/chaosblade-jvm.sh, latency, "${chaos.service.container}", "${chaos.fault.ms}"]
+        inject: [scripts/injectors/chaosblade-jvm.sh, latency, "${chaos.service.container}", "${chaos.fault.ms}", "${chaos.db.kind}"]
         recover: [scripts/injectors/chaosblade-jvm.sh, recover, "${chaos.service.container}"]
         verify: [scripts/injectors/chaosblade-jvm.sh, status, "${chaos.service.container}", latency]
         verifyExpect: active
@@ -177,7 +177,7 @@ injectors:
       CPU_SATURATE: unsupported
       MEM_PRESSURE: unsupported
       CALL_ERROR:
-        inject: [scripts/injectors/chaosblade-jvm.sh, error, "${chaos.service.container}"]
+        inject: [scripts/injectors/chaosblade-jvm.sh, error, "${chaos.service.container}", "${chaos.db.kind}"]
         recover: [scripts/injectors/chaosblade-jvm.sh, recover, "${chaos.service.container}"]
         verify: [scripts/injectors/chaosblade-jvm.sh, status, "${chaos.service.container}", error]
         verifyExpect: active

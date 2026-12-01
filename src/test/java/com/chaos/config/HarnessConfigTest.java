@@ -640,4 +640,14 @@ class HarnessConfigTest {
         assertThat(c.faults().get(FaultKind.CPU_SATURATE).orElseThrow().timeoutSeconds()).isEqualTo(60);
         assertThat(c.faults().get(FaultKind.MEM_PRESSURE).orElseThrow().timeoutSeconds()).isEqualTo(60);
     }
+
+    @Test
+    @DisplayName("REQ-136: compare-petclinic 의 chaosblade-jvm 장애 argv 는 ${chaos.db.kind} 를 넘긴다")
+    void chaosbladeJvmPassesDbKind() {
+        HarnessConfig cmp = ConfigLoader.load(ROOT.resolve("config/compare-petclinic.yaml"), Map.of(), ROOT);
+        var c = (CommandInjectorConfig) cmp.injectors().get("chaosblade-jvm");
+        for (FaultKind k : List.of(FaultKind.LATENCY, FaultKind.CALL_ERROR)) {
+            assertThat(c.faults().get(k).orElseThrow().inject()).as(k.name()).endsWith("${chaos.db.kind}");
+        }
+    }
 }

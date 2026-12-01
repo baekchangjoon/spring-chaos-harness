@@ -2,17 +2,30 @@
 # ChaosBlade JVM 어댑터(2단계 설계 6.4). 서비스 컨테이너(-cbjvm 변형, /opt/chaosblade)에서 blade 로 attach 한다.
 # 전용 mysql 플러그인은 connector-j 9.5 에서 success 를 돌려주고도 무효였다(spike) — 일반 jvm 액션으로
 # com.mysql.cj.jdbc.ClientPreparedStatement#executeQuery 를 직접 지정한다. 확인 방식은 도구 자기 보고(self-reported).
+# 대상 클래스는 JDBC 드라이버마다 다르다 — db.kind(mysql|postgres)로 고른다(3단계 설계 5.7).
 #   chaosblade-jvm.sh prepare <serviceContainer>
-#   chaosblade-jvm.sh latency <serviceContainer> <ms>
-#   chaosblade-jvm.sh error|recover <serviceContainer>
+#   chaosblade-jvm.sh latency <serviceContainer> <ms> <db.kind>
+#   chaosblade-jvm.sh error <serviceContainer> <db.kind>
+#   chaosblade-jvm.sh recover <serviceContainer>
 #   chaosblade-jvm.sh status <serviceContainer> <latency|error>
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-U="chaosblade-jvm.sh <prepare|latency|error|recover|status> <serviceContainer> [ms|kind]"
+U="chaosblade-jvm.sh <prepare|latency|error|recover|status> <serviceContainer> [ms] [db.kind|kind]"
 [ $# -ge 2 ] || usage "$U"
 action="$1"; svc="$2"; arg="${3:-}"
-TARGET="--classname com.mysql.cj.jdbc.ClientPreparedStatement --methodname executeQuery --pid 1"
+
+# $1=db.kind → blade jvm 대상 지정 인자
+target_for() {
+  local cls
+  case "$1" in
+    mysql) cls=com.mysql.cj.jdbc.ClientPreparedStatement ;;
+    postgres) cls=org.postgresql.jdbc.PgPreparedStatement ;;
+    *) die "chaosblade-jvm: 지원하지 않는 db.kind: $1 (mysql|postgres)" ;;
+  esac
+  echo "--classname $cls --methodname executeQuery --pid 1"
+}
+TARGET=""
 
 blade() { docker exec -e JAVA_HOME=/opt/java/openjdk "$svc" /opt/chaosblade/blade "$@"; }
 
@@ -29,9 +42,12 @@ case "$action" in
     out="$(blade prepare jvm --pid 1)" || die "blade prepare jvm 실패: $out"
     echo "$out" | grep -q '"success":true' || die "blade prepare jvm 실패: $out" ;;
   latency)
-    [ -n "$arg" ] || usage "$U"
+    [ -n "$arg" ] && [ -n "${4:-}" ] || usage "$U"
+    TARGET="$(target_for "$4")" || exit 1
     create delay --time "$arg" ;;
   error)
+    [ -n "$arg" ] || usage "$U"
+    TARGET="$(target_for "$arg")" || exit 1
     create throwCustomException --exception java.sql.SQLTransientConnectionException --exception-message chaos ;;
   recover)
     for u in $(docker exec "$svc" sh -c 'cat /tmp/cb-uids 2>/dev/null || true'); do

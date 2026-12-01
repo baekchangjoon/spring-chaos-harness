@@ -14,3 +14,13 @@ cm4sb.jar.sha256=ff2688a052f0c14a1d1c26bc8803bae173f87f97e7f57f96bed23b2cbd34353
 spring-instrument.jar.sha256=4a93d46d1007e39c9f39365fd6e369382c0013b21009b4b1360d0c01abfc98ac
 spring-boot-restclient.jar.sha256=c8d8cde9fdc1f10fb614509da361ffecb1a84d664f5600affbd60d42ce1be610
 spring-boot-http-client.jar.sha256=416707634ed732cedc295f91935d7adeee1a4d351724fab6913683ae011d1dab
+# 3단계(2026-12-01 spike, docs/tool-comparison/decisions.md "3단계 확인 기록"). stress-ng 바이너리 추출용과 Pumba
+# --stress-image 용은 별개 이미지다(설계 5.6 5번).
+stressng.image=alexeiled/stress-ng:latest@sha256:91f1313a67e3c8c23f3c75855019d01c4a43e2f872b099f720047f03309d8ad4
+pumba.stressImage=ghcr.io/alexei-led/stress-ng:latest@sha256:6f5de54261666970ce98abb2d710b6337c44575cd31c5886c63745323a7c12a2
+temurin.jdk8.image=eclipse-temurin:8-jdk@sha256:7b89c1ffc8dda7ddbff516ab62e9130261f3968b20443a930a3a11043e32f7b4
+temurin.jdk23.image=eclipse-temurin:23-jdk@sha256:83177670e43c17769a5402a60601545318e45e63adf634fb5022340e516cded4
+cm4sb-2.7.2.jar.sha256=da37a312edf4bd58c8f397297d8a60271945787442b730f252f4a4240fbc9c06
+cm4sb-3.2.2.jar.sha256=30f260347d9ecfd9a912edd87296905d75f594e136188eddb5003b121069b604
+spring-instrument-5.3.31.jar.sha256=f3e56f47462f750338aa039c5d32c3f9e8d5b8ce52f42dce639c56d1d83b92bd
+spring-instrument-6.2.1.jar.sha256=e4a0094b9dc8f2cbba9fdcd1cc866b71dd478fa5b72545bb2a37a0490e6312b6
