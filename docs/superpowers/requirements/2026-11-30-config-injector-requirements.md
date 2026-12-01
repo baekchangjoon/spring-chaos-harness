@@ -494,7 +494,7 @@
 | REQ-036 | 경계 원복 확인·미복귀 | `ReportVerifierTest#verifyCleanRecordedPerScenario`, `ScenarioRunnerTest#baselineNotRecoveredInvalidatesRest`, `#inactiveChecksCleanAndBaseline` | E2E+unit | 🟢 green |
 | REQ-037 | verdict 명시·합계 | `GapReportTest#verdictStoredAndTotalsPerVerdict` | unit | 🟢 green |
 | REQ-038 | 셀 출처 메타 | `ReportVerifierTest#cellsHaveProvenance` | E2E | 🟢 green |
-| REQ-039 | 저장소 왕복·숨김 | `GapReportTest#roundTripAndHiddenCount` | unit | 🟢 green |
+| REQ-039 | 저장소 왕복·숨김 | `GapReportTest#roundTripAndHiddenCount`, `RenderReportCliTest#chaosReportFinalEqualsRenderReport` | unit | 🟢 green |
 | REQ-040 | 기준선 이관 | `BaselineMigrationTest#migrates74CellsWith12Red` | unit | 🟢 green |
 | REQ-041 | 변화 분류 | `GapReportTest#changeClassification` | unit | 🟢 green |
 | REQ-042 | 저널 원자료·요약 | CI `git diff --exit-code docs/` 단계, `ReportVerifierTest#journalSummaryGenerated`, `JournalTest#summaryAggregates`, `JournalTest#summaryCountsInvalidRows` | E2E+unit | 🟢 green |
