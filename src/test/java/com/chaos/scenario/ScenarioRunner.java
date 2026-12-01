@@ -257,6 +257,7 @@ public final class ScenarioRunner {
             switch (s) {
                 case S1, S1b -> j = ScenarioJudge.s1(lastProbe = env.probe(stim, probeSec), baseline);
                 case S7 -> j = ScenarioJudge.s7(lastProbe = env.probe(stim, probeSec), baseline);
+                case S8 -> j = ScenarioJudge.s8(lastProbe = env.probe(stim, probeSec), baseline);
                 case S2 -> j = ScenarioJudge.s2(lastProbe = env.probe(stim, 40), baseline);
                 case S3 -> j = ScenarioJudge.s3(lastProbe = env.probe(stim, probeSec), baseline);
                 case S4 -> j = ScenarioJudge.s4(lastPool = env.concurrent(stim, 15, 30));
@@ -345,6 +346,7 @@ public final class ScenarioRunner {
                 case S3 -> FaultSpec.reset(dep);
                 case S4 -> FaultSpec.latency(dep, 2000);
                 case S7 -> FaultSpec.callError(dep);
+                case S8 -> FaultSpec.latency(dep, 300);
                 default -> throw new IllegalStateException(s.toString());
             };
         }

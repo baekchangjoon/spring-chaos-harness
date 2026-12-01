@@ -37,8 +37,7 @@ public final class ScenarioClassSupport {
     public static int execute(RunUnit unit, BiFunction<ChaosStack, StackScenarioEnv, List<Cell>> body) {
         RunContext ctx = RunContext.current();
         FaultInjector injector = unit.domain().viaSpi() ? Injectors.create(unit.injector(), config()) : null;
-        Map<Dependency, Wiring> wiring = unit.domain().viaSpi() && unit.wiring() != Wiring.NA
-                ? Map.of(unit.domain().dependency(), unit.wiring()) : Map.of();
+        Map<Dependency, Wiring> wiring = stackWiring(unit);
         try (ChaosStack stack = ChaosStack.forTarget(unit.target(), wiring, injector)) {
             try {
                 stack.start();
@@ -61,6 +60,18 @@ public final class ScenarioClassSupport {
             cells.forEach(ctx::add);
             return cells.size();
         }
+    }
+
+    /**
+     * 단위의 스택 배선 맵. SERVICE 단위는 DB 를 direct 로 둬 프록시가 자원 장애 측정에 끼어들지 않게 한다
+     * (3단계 설계 5.1, REQ-116). INSTANCE 는 배선이 없다.
+     */
+    static Map<Dependency, Wiring> stackWiring(RunUnit unit) {
+        if (unit.domain() == Domain.SERVICE) {
+            return Map.of(Dependency.DB, Wiring.DIRECT);
+        }
+        return unit.domain().viaSpi() && unit.wiring() != Wiring.NA
+                ? Map.of(unit.domain().dependency(), unit.wiring()) : Map.of();
     }
 
     /** SPI 단위의 기본 실행(ScenarioRunner). 기록한 셀 수를 돌려준다(계획된 시나리오 수와 같아야 한다). */

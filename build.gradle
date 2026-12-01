@@ -154,6 +154,7 @@ def gateExpectedClasses = [
     'com.chaos.ctk.CtkConditionsTest', 'com.chaos.tools.ToolsLockTest', 'com.chaos.tools.AdapterScriptTest',
     'com.chaos.ctk.CtkContainersTest', 'com.chaos.report.ComparisonRendererTest', 'com.chaos.gate.WorkflowContractTest', 'com.chaos.ctk.CtkContainersSelfTest', 'com.chaos.ctk.CtkJournalTest',
     'com.chaos.injector.FaultSpecTest', 'com.chaos.support.StackWiringTest', 'com.chaos.report.InjectorInfoTest',
+    'com.chaos.plan.ScenarioIdTest',
 ]
 tasks.register('verifyGateCoverage') {
     doLast {

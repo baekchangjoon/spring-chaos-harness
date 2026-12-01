@@ -51,6 +51,11 @@ public final class ScenarioJudge {
         return new Judgement(r.responded(), r.isHttpStatus() && r.status() < 500, r.evidence(r));
     }
 
+    /** S8 짧은 지연(300ms) — 유한 시간 응답이면 최소, 응답 & HTTP 상태 < 500 이면 이상(3단계 설계 5.2). */
+    public static Judgement s8(HttpProbe.Result r, HttpProbe.Result baseline) {
+        return new Judgement(r.responded(), r.isHttpStatus() && r.status() < 500, r.evidence(baseline));
+    }
+
     /** S6 테이블 락 — 무한 hang 금지, 이상 = 5xx 빠른 실패(락/쿼리 타임아웃). */
     public static Judgement s6(HttpProbe.Result r, HttpProbe.Result baseline) {
         return new Judgement(r.responded(), r.isHttpStatus() && r.status() >= 500, r.evidence(baseline));

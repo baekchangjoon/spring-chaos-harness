@@ -66,4 +66,16 @@ class ScenarioJudgeTest {
         assertThat(ScenarioJudge.s0(HANG).minMet()).isFalse();
         assertThat(ScenarioJudge.s0(http(200, 30)).evidence()).startsWith("status=200 (30ms");
     }
+
+    @Test
+    @DisplayName("REQ-117: S8 은 응답이면 최소, 응답 & HTTP 상태 < 500 이면 이상")
+    void s8Judgement() {
+        assertThat(ScenarioJudge.s8(http(200, 4000), BASE).minMet()).isTrue();
+        assertThat(ScenarioJudge.s8(http(200, 4000), BASE).idealMet()).isTrue();
+        assertThat(ScenarioJudge.s8(http(500, 100), BASE).minMet()).isTrue();
+        assertThat(ScenarioJudge.s8(http(500, 100), BASE).idealMet()).isFalse();
+        assertThat(ScenarioJudge.s8(HANG, BASE).minMet()).isFalse();
+        assertThat(ScenarioJudge.s8(HANG, BASE).idealMet()).isFalse();
+        assertThat(ScenarioJudge.s8(http(200, 4000), BASE).evidence()).startsWith("status=200 (4000ms");
+    }
 }
