@@ -155,6 +155,7 @@ def gateExpectedClasses = [
     'com.chaos.ctk.CtkContainersTest', 'com.chaos.report.ComparisonRendererTest', 'com.chaos.gate.WorkflowContractTest', 'com.chaos.ctk.CtkContainersSelfTest', 'com.chaos.ctk.CtkJournalTest',
     'com.chaos.injector.FaultSpecTest', 'com.chaos.support.StackWiringTest', 'com.chaos.report.InjectorInfoTest',
     'com.chaos.plan.ScenarioIdTest', 'com.chaos.scenario.ResourceBudgetTest', 'com.chaos.scenario.LoadParseTest',
+    'com.chaos.tools.ObserveLoadScriptTest',
 ]
 tasks.register('verifyGateCoverage') {
     doLast {
@@ -231,6 +232,8 @@ tasks.register('fetchTools', Exec) {
 tasks.register('serviceSelfTest', Test) {
     resetRunIds(delegate)
     dependsOn 'validateChaosConfig'
+    // 같은 호출에 fetchTools·buildImages 가 있으면 그 뒤에 돈다(자원 어댑터는 build/tools 의 바이너리를 복사한다)
+    mustRunAfter 'fetchTools', 'buildImages'
     systemProperties chaosSysProps
     dockerEnv.each { k, v -> environment(k, v) }
     systemProperty 'api.version', '1.44'

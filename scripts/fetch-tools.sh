@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # 2단계 도구 받기(REQ-085): ChaosBlade tarball 을 받아 tools.lock 의 sha256 으로 확인하고 풀고, 도구 이미지를 받는다.
+# 3단계: stress-ng 정적 바이너리(build/tools/stress-ng-<arch>/stress-ng)를 꺼내고 Pumba stress 이미지를 받는다.
 # 아키텍처는 호스트가 아니라 Docker 서버 아키텍처로 고른다(Docker Desktop arm64 / CI amd64).
 # 재정의: TOOLS_LOCK(lock 경로), TOOLS_BASE_URL(tarball 기준 URL, file:// 허용), TOOLS_DIR(출력, 기본 build/tools),
 #         TOOLS_SKIP_PULL=1(이미지 받기 생략).
@@ -48,7 +49,27 @@ else
 fi
 
 if [ -z "${TOOLS_SKIP_PULL:-}" ]; then
-  for k in netshoot.image pumba.image pumba.tcImage curl.image ctk.image; do
+  # 3단계: stress-ng 정적 바이너리를 stressng.image 에서 꺼낸다(서버 아키텍처, 이미지 다이제스트가 같으면 재사용)
+  simg="$(lock stressng.image)"
+  [ -n "$simg" ] || { echo "tools.lock 에 stressng.image 가 없다" >&2; exit 1; }
+  sdest="$OUT/stress-ng-${arch}"
+  if [ -x "$sdest/stress-ng" ] && [ "$(cat "$sdest/.image" 2>/dev/null || true)" = "$simg" ]; then
+    echo "있음: $sdest"
+  else
+    stmp="$(mktemp -d "$OUT/.fetch.XXXXXX")"
+    cid="$(docker create --platform "linux/${arch}" "$simg" /stress-ng)"
+    if ! docker cp "$cid:/stress-ng" "$stmp/stress-ng"; then
+      docker rm -f "$cid" >/dev/null; rm -rf "$stmp"
+      echo "stress-ng 바이너리 추출 실패: $simg" >&2; exit 1
+    fi
+    docker rm -f "$cid" >/dev/null
+    chmod 755 "$stmp/stress-ng"
+    echo "$simg" > "$stmp/.image"
+    rm -rf "$sdest"
+    mv "$stmp" "$sdest"
+    echo "추출: $sdest/stress-ng"
+  fi
+  for k in netshoot.image pumba.image pumba.tcImage pumba.stressImage curl.image ctk.image; do
     img="$(lock "$k")"
     echo "이미지: $img"
     docker pull -q "$img" >/dev/null

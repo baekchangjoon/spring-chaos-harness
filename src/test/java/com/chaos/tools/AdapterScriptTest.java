@@ -115,7 +115,8 @@ class AdapterScriptTest {
     @DisplayName("어댑터 규약: 알 수 없는 action 은 exit 2 와 사용법")
     void unknownActionFails() throws Exception {
         Map<String, String> env = fakeDocker("exit 0");
-        for (String s : List.of("netem.sh", "pumba.sh", "chaosblade-net.sh", "chaosblade-jvm.sh", "cm4sb.sh")) {
+        for (String s : List.of("netem.sh", "pumba.sh", "chaosblade-net.sh", "chaosblade-jvm.sh", "cm4sb.sh",
+                "observe-load.sh", "shell-stress.sh", "stress-ng.sh", "chaosblade-res.sh", "pumba-stress.sh")) {
             Out o = run(env, "scripts/injectors/" + s, "foo", "a", "b", "c", "d", "e");
             assertThat(o.exit()).as(s + ": " + o.out()).isEqualTo(2);
             assertThat(o.out()).as(s).contains("usage:");
@@ -217,7 +218,7 @@ class AdapterScriptTest {
                 esac
                 """);
         List<String[]> cases = List.of(
-                new String[] {"scripts/injectors/chaosblade-jvm.sh", "latency", "svc", "3000"},
+                new String[] {"scripts/injectors/chaosblade-jvm.sh", "latency", "svc", "3000", "mysql"},
                 new String[] {"scripts/injectors/chaosblade-jvm.sh", "prepare", "svc"},
                 new String[] {"scripts/injectors/chaosblade-net.sh", "latency", "db", "3306", "run", "stk", "3000"});
         for (String[] argv : cases) {
@@ -225,5 +226,228 @@ class AdapterScriptTest {
             assertThat(o.exit()).as(String.join(" ", argv)).isNotZero();
             assertThat(o.out()).as(String.join(" ", argv)).contains("실패").contains("blade-boom");
         }
+    }
+
+    // ------------------------------------------------------------ 3단계 자원 어댑터(REQ-131·132·136)
+
+    /**
+     * 자원 어댑터용 가짜 docker: 모든 호출을 log 에 남기고, 컨테이너 상태(running=true|false|missing)를 흉내낸다.
+     * exec 는 스크립트 안의 "echo $!" 개수만큼 PID 를 내고, blade create 는 성공 JSON 을 낸다.
+     */
+    Map<String, String> resourceDocker(String running, Path log) throws IOException {
+        String inspect = switch (running) {
+            case "missing" -> "echo \"Error: No such object: $4\" >&2; exit 1";
+            default -> "case \"$3\" in *Running*) echo " + running + " ;; *Name*) echo /svc-name ;; *) echo svc-full-id ;; esac";
+        };
+        Map<String, String> env = new java.util.HashMap<>(fakeDocker("""
+                printf '%%s\\n' "$*" >> '%s'
+                case "$1" in
+                  inspect) %s ;;
+                  exec)
+                    case "$*" in
+                      *" create "*) echo '{"code":200,"success":true,"result":"uid-1"}' ;;
+                      *setsid*) n=$(printf '%%s' "$*" | grep -o 'echo [$]!' | wc -l); i=0
+                        while [ "$i" -lt "$n" ]; do i=$((i + 1)); echo "90$i"; done ;;
+                    esac ;;
+                  ps) if [ -f '%s.helper' ]; then echo helper-1; fi ;;
+                  run) touch '%s.helper'; echo cid ;;
+                  *) exit 0 ;;
+                esac
+                """.formatted(log, inspect, log, log)));
+        env.put("CHAOS_STATE_DIR", tmp.resolve("state").toString());
+        env.put("CHAOS_WAIT_ACTIVE_SECONDS", "2");
+        return env;
+    }
+
+    static long count(String haystack, String needle) {
+        return (haystack.length() - haystack.replace(needle, "").length()) / needle.length();
+    }
+
+    @Test
+    @DisplayName("REQ-132: 자원 어댑터는 workers=4·bytes·pct=85 를 도구 인자로 조립한다")
+    void resourceAdapterArgs() throws Exception {
+        Path log = tmp.resolve("docker.log");
+        Map<String, String> env = resourceDocker("true", log);
+        String bytes = "335544320";
+        List<String[]> calls = List.of(
+                new String[] {"scripts/injectors/shell-stress.sh", "inject", "svc", "cpu", "4"},
+                new String[] {"scripts/injectors/shell-stress.sh", "inject", "svc", "mem", bytes, "85"},
+                new String[] {"scripts/injectors/stress-ng.sh", "inject", "svc", "cpu", "4"},
+                new String[] {"scripts/injectors/stress-ng.sh", "inject", "svc", "mem", bytes, "85"},
+                new String[] {"scripts/injectors/chaosblade-res.sh", "inject", "svc", "cpu", "4"},
+                new String[] {"scripts/injectors/chaosblade-res.sh", "inject", "svc", "mem", bytes, "85"},
+                new String[] {"scripts/injectors/pumba-stress.sh", "inject", "svc", "run", "stk", "cpu", "4"},
+                new String[] {"scripts/injectors/pumba-stress.sh", "inject", "svc", "run", "stk", "mem", bytes, "85"});
+        StringBuilder all = new StringBuilder();
+        for (String[] argv : calls) {
+            Files.deleteIfExists(log);
+            Out o = run(env, argv);
+            assertThat(o.exit()).as(String.join(" ", argv) + ": " + o.out()).isZero();
+            String l = Files.readString(log);
+            all.append(String.join(" ", argv)).append(" => ").append(l).append('\n');
+            run(env, recoverArgv(argv)); // 다음 inject 가 이전 상태를 보지 않게
+        }
+        String[] per = all.toString().split("\n(?=scripts/)");
+        assertThat(count(per[0], "while :; do :; done")).as("shell-stress 루프 4개").isEqualTo(4);
+        assertThat(per[1]).contains("head -c " + bytes + " /dev/zero | tail | sleep 3600");
+        assertThat(per[2]).contains("/tmp/chaos-stress-ng --cpu 4 --cpu-load 100 --timeout 120s");
+        assertThat(per[3]).contains("/tmp/chaos-stress-ng --vm 1 --vm-bytes " + bytes + " --vm-keep --timeout 120s");
+        assertThat(per[4]).contains("blade create cpu fullload --cpu-count 4 --cpu-percent 100");
+        assertThat(per[5]).contains("blade create mem load --mode ram --mem-percent 85");
+        assertThat(per[6]).contains("stress --duration 120s --stress-image ")
+                .contains("--stressors --cpu 4 --cpu-load 100 svc-name");
+        assertThat(per[7]).contains("--stressors --vm 1 --vm-bytes " + bytes + " --vm-keep svc-name");
+    }
+
+    static String[] recoverArgv(String[] inject) {
+        if (inject[0].endsWith("pumba-stress.sh")) {
+            return new String[] {inject[0], "recover", inject[2], inject[3], inject[4]};
+        }
+        return new String[] {inject[0], "recover", inject[2]};
+    }
+
+    static final List<String[]> RECOVERS = List.of(
+            new String[] {"scripts/injectors/shell-stress.sh", "recover", "svc"},
+            new String[] {"scripts/injectors/stress-ng.sh", "recover", "svc"},
+            new String[] {"scripts/injectors/chaosblade-res.sh", "recover", "svc"},
+            new String[] {"scripts/injectors/pumba-stress.sh", "recover", "svc", "run", "stk"});
+
+    @Test
+    @DisplayName("REQ-131: 자원 어댑터 recover 는 두 번 해도 모두 exit 0 이다")
+    void resourceRecoverTwice() throws Exception {
+        Path log = tmp.resolve("docker.log");
+        Map<String, String> env = resourceDocker("true", log);
+        run(env, "scripts/injectors/shell-stress.sh", "inject", "svc", "cpu", "2");
+        run(env, "scripts/injectors/chaosblade-res.sh", "inject", "svc", "cpu", "2");
+        for (String[] argv : RECOVERS) {
+            assertThat(run(env, argv).exit()).as(String.join(" ", argv) + " 1회").isZero();
+            assertThat(run(env, argv).exit()).as(String.join(" ", argv) + " 2회").isZero();
+        }
+        assertThat(Files.readString(log)).contains("blade destroy uid-1");
+    }
+
+    @Test
+    @DisplayName("REQ-131: 대상 컨테이너가 멈췄거나 없으면 recover 는 exit 0 이고 상태 파일을 지운다(사망 컨테이너에 exec 하지 않는다)")
+    void stoppedContainerRecoverSucceeds() throws Exception {
+        for (String state : List.of("false", "missing")) {
+            Path log = tmp.resolve("docker-" + state + ".log");
+            Map<String, String> env = resourceDocker(state, log);
+            Path dir = Files.createDirectories(tmp.resolve("state"));
+            for (String tool : List.of("shell-stress", "stress-ng", "chaosblade-res")) {
+                Files.writeString(dir.resolve(tool + "-svc.state"), "123\n");
+            }
+            for (String[] argv : RECOVERS) {
+                Out o = run(env, argv);
+                assertThat(o.exit()).as(state + " " + String.join(" ", argv) + ": " + o.out()).isZero();
+            }
+            try (var s = Files.list(dir)) {
+                assertThat(s.toList()).as(state + " 상태 파일").isEmpty();
+            }
+            assertThat(Files.exists(log) ? Files.readString(log) : "").doesNotContain("exec ");
+        }
+    }
+
+    @Test
+    @DisplayName("REQ-131: 도구 명령이 실패하면 non-zero 이고 stderr 에 진단(도구 출력 포함)을 남긴다")
+    void resourceToolFailureDiagnosed() throws Exception {
+        Map<String, String> env = new java.util.HashMap<>(fakeDocker("""
+                case "$1" in
+                  inspect) case "$3" in *Running*) echo true ;; *) echo svc ;; esac ;;
+                  exec) case "$*" in *" test -x "*) exit 0 ;; esac; echo 'tool-boom' >&2; exit 1 ;;
+                  run) echo 'pumba-boom' >&2; exit 1 ;;
+                  *) exit 0 ;;
+                esac
+                """));
+        env.put("CHAOS_STATE_DIR", tmp.resolve("state").toString());
+        List<String[]> cases = List.of(
+                new String[] {"scripts/injectors/shell-stress.sh", "inject", "svc", "cpu", "4"},
+                new String[] {"scripts/injectors/stress-ng.sh", "inject", "svc", "cpu", "4"},
+                new String[] {"scripts/injectors/chaosblade-res.sh", "inject", "svc", "cpu", "4"},
+                new String[] {"scripts/injectors/pumba-stress.sh", "inject", "svc", "run", "stk", "cpu", "4"});
+        for (String[] argv : cases) {
+            Out o = runStderr(env, argv);
+            assertThat(o.exit()).as(String.join(" ", argv)).isNotZero();
+            assertThat(o.out()).as(String.join(" ", argv)).contains("실패").containsAnyOf("tool-boom", "pumba-boom");
+        }
+    }
+
+    @Test
+    @DisplayName("Review Focus 4: 이전 inject 의 PID 파일이 남아 있으면 inject 전에 그 프로세스를 정리하고 PID 파일을 새로 쓴다")
+    void leftoverPidFileCleanedBeforeInject() throws Exception {
+        Path log = tmp.resolve("docker.log");
+        Map<String, String> env = resourceDocker("true", log);
+        Path sf = Files.createDirectories(tmp.resolve("state")).resolve("shell-stress-svc.state");
+        Files.writeString(sf, "77 88\n");
+        Out o = run(env, "scripts/injectors/shell-stress.sh", "inject", "svc", "cpu", "2");
+        assertThat(o.exit()).as(o.out()).isZero();
+        List<String> calls = Files.readAllLines(log);
+        int cleanup = -1;
+        int launch = -1;
+        for (int i = 0; i < calls.size(); i++) {
+            if (calls.get(i).contains("for p in 77 88")) {
+                cleanup = i;
+            }
+            if (calls.get(i).contains("setsid")) {
+                launch = i;
+            }
+        }
+        assertThat(cleanup).as("이전 PID 정리: " + calls).isGreaterThanOrEqualTo(0);
+        assertThat(launch).isGreaterThan(cleanup);
+        assertThat(Files.readString(sf).strip()).isEqualTo("901 902");
+    }
+
+    @Test
+    @DisplayName("REQ-131: recover 는 /proc/<pid>/cmdline 에 도구 표식이 있는 PID 만 kill 한다(재기동 뒤 PID 재사용 방지)")
+    void recoverKillsOnlyMarkedPids() throws Exception {
+        Path proc = tmp.resolve("proc");
+        Files.createDirectories(proc.resolve("123"));
+        Files.createDirectories(proc.resolve("456"));
+        Files.write(proc.resolve("123/cmdline"), "sh\0-c\0while :; do :; done\0chaos-shell-stress\0".getBytes(StandardCharsets.UTF_8));
+        Files.write(proc.resolve("456/cmdline"), "java\0-jar\0app.jar\0".getBytes(StandardCharsets.UTF_8));
+        Path kills = tmp.resolve("kills.log");
+        Path fakeKill = tmp.resolve("fakekill");
+        Files.writeString(fakeKill, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + kills + "'\n");
+        fakeKill.toFile().setExecutable(true);
+        // 가짜 docker 의 exec 는 컨테이너 안 스크립트를 로컬에서 실행한다(/proc·kill 은 재정의)
+        Map<String, String> env = new java.util.HashMap<>(fakeDocker("""
+                case "$1" in
+                  inspect) echo true ;;
+                  exec) shift; [ "$1" = -d ] && shift; shift; exec "$@" ;;
+                  *) exit 0 ;;
+                esac
+                """));
+        env.put("CHAOS_STATE_DIR", tmp.resolve("state").toString());
+        env.put("CHAOS_PROC_ROOT", proc.toString());
+        env.put("CHAOS_KILL", fakeKill.toString());
+        Path sf = Files.createDirectories(tmp.resolve("state")).resolve("shell-stress-svc.state");
+        Files.writeString(sf, "123 456\n");
+        assertThat(run(env, "scripts/injectors/shell-stress.sh", "status", "svc").out().strip()).isEqualTo("active");
+        Out o = run(env, "scripts/injectors/shell-stress.sh", "recover", "svc");
+        assertThat(o.exit()).as(o.out()).isZero();
+        assertThat(Files.readAllLines(kills)).containsExactly("-TERM -- -123", "-TERM 123");
+        assertThat(sf).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("REQ-136: chaosblade-jvm.sh 는 db.kind 로 JDBC 대상 클래스를 고르고(mysql·postgres), 다른 값은 진단과 함께 실패한다")
+    void chaosbladeJvmDbKind() throws Exception {
+        Path log = tmp.resolve("docker.log");
+        Map<String, String> env = fakeDocker("""
+                printf '%%s\\n' "$*" >> '%s'
+                case "$1" in
+                  exec) case "$*" in *" create "*) echo '{"code":200,"success":true,"result":"u1"}' ;; esac ;;
+                  *) exit 0 ;;
+                esac
+                """.formatted(log));
+        assertThat(run(env, "scripts/injectors/chaosblade-jvm.sh", "latency", "svc", "300", "mysql").exit()).isZero();
+        assertThat(Files.readString(log)).contains("--classname com.mysql.cj.jdbc.ClientPreparedStatement --methodname executeQuery");
+        Files.delete(log);
+        assertThat(run(env, "scripts/injectors/chaosblade-jvm.sh", "error", "svc", "postgres").exit()).isZero();
+        assertThat(Files.readString(log)).contains("--classname org.postgresql.jdbc.PgPreparedStatement --methodname executeQuery");
+        Out bad = runStderr(env, "scripts/injectors/chaosblade-jvm.sh", "latency", "svc", "300", "oracle");
+        assertThat(bad.exit()).isNotZero();
+        assertThat(bad.out()).contains("db.kind").contains("oracle");
+        assertThat(run(env, "scripts/injectors/chaosblade-jvm.sh", "latency", "svc", "300").exit())
+                .as("db.kind 누락은 사용법 오류").isEqualTo(2);
     }
 }
