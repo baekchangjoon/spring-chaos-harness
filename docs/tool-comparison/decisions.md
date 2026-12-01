@@ -107,7 +107,7 @@
 
 ## 3단계 결정(2026-12-01)
 
-자원 장애(R1 CPU 포화, R2 메모리 압박), 짧은 지연(S8), 비공개 대상의 앱 내부 도구 비교를 더하면서 내린 선택이다. 결과 수치는 비교 실행 `20261201-212202-0b44`(petclinic), `20261201-215924-6891`(community), `20261201-220532-fb86`(analytics)이다.
+자원 장애(R1 CPU 포화, R2 메모리 압박), 짧은 지연(S8), 비공개 대상의 앱 내부 도구 비교를 더하면서 내린 선택이다. 결과 수치는 비교 실행 `20261201-212202-0b44`(petclinic; pumba-stress 변경 뒤 재실행은 `20261202-004001-bdca`, D-39), `20261201-215924-6891`(community), `20261201-220532-fb86`(analytics)이다.
 
 | ID | 선택 | 근거 | 대안과 기각 이유 | 틀렸을 때 비용 |
 |---|---|---|---|---|
@@ -119,6 +119,7 @@
 | D-36 | 자원 시나리오(SERVICE 단위)는 전용 스택을 쓰고 끝나면 버린다 | 메모리 제한 원복 값이 "제한 없음"이 아니라 2GiB다(Docker API에서 `memory=0`은 "변경 없음"). 같은 스택을 쓰면 이 값이 DB 시나리오 셀로 샌다 | 스택 공유 — 원복 값 누출 | 스택 기동 시간이 단위마다 든다(주입기 4개 × 1회) |
 | D-37 | R2는 메모리 1024MiB 제한, 점유량 = 여유(1024 − U0)의 0.6, 여유가 256MiB 미만이면 INVALID, 판정 직후 부하가 사라졌으면 INVALID | spike에서 768MB 제한은 여유가 277MB뿐이라 stress-ng 400MB는 부하 프로세스만 OOM-kill, 쉘 300MB는 컨테이너 사망이었다. 남은 0.4를 판정 중 JVM 할당 증가의 여유로 둔다(Pumba 확인 때 판정 40회에 +24MiB). 부하 없는 응답이 PASS로 남지 않게 부하 소실을 INVALID로 둔다 | 고정 바이트 점유 — 대상마다 U0가 달라 사망·무효가 갈림. 부하 소실 PASS — 장애 없는 측정이 결과로 남음 | 실측에서 3종 모두 822~829/1024MB에서 응답 17~23ms(3회 PASS)였다. 1GiB 안에서 JVM이 이 점유를 견딘다는 결과이고, 한도에 더 가까운 압박의 동작은 재지 않았다 |
 | D-38 | 비공개 대상 비교 설정은 대상마다 하나(`config/compare-community.yaml`, `config/compare-analytics.yaml`) | 주입기 항목의 `toolVersion`·`unit`은 하나뿐이다. 한 파일에 두 대상을 넣으면 CM4SB 2.7.2/3.2.2와 JDBC 클래스(ClientPreparedStatement/PgPreparedStatement) 차이가 한 값으로 뭉친다. 매트릭스 표 1은 (설정, 주입기)마다 한 행이다 | 한 파일 — 버전·unit 표기 오류 | 설정 파일이 대상 수만큼 늘고, `serviceSelfTest`·`compareReport`를 설정마다 따로 돌린다(README 로컬 전용 실행) |
+| D-39 | `pumba-stress`는 `pumba stress --inject-cgroup`으로 stress-ng를 대상 컨테이너 cgroup 안에서 돌린다(기본 모드인 cgroup 부모 방식을 쓰지 않는다) | CI run 46677508304(GitHub 러너, cgroup v2·systemd 드라이버)에서 기본 모드의 부하가 대상 `docker stats`에 잡히지 않아 R1·R2 self-test가 주입 확인 INACTIVE였다. 같은 cgroup에 넣으면 자원 회계를 공유하므로 드라이버와 무관하게 합산된다. 로컬(cgroupfs 드라이버)에서 CPU 99~101%, `--vm-bytes 320M`에서 322MiB 합산과 라벨·조기 종료 동작이 그대로임을 확인했다 | 기본 모드 유지 + CI에서 N/S — 로컬에서만 측정되는 도구가 되어 비교에서 빠진다. systemd 드라이버에서 cgroup 부모 경로를 맞추는 우회 — Pumba 내부 동작에 기대는 설정이 된다 | `/cg-inject`가 없는 stress 이미지로 바꾸면 주입이 실패한다(`pumba.stressImage` 고정으로 막는다). 대상 cgroup에 부하 프로세스가 들어가므로 R2 점유가 대상 메모리 한도에 직접 걸린다 — 이는 다른 3종과 같은 조건이다 |
 
 ## 3단계 확인 기록: Pumba stress (2026-12-01)
 
@@ -130,7 +131,9 @@
 | 2. `docker stats <대상>`에 부하 합산 | 합산됨. CPU 99.4%, 메모리 `--vm-bytes 320M`에서 488 → 810MiB | (대기) | `observe-load.sh`로 그대로 관측 |
 | 3. 보조 컨테이너 라벨 | `test-run` 라벨은 붙일 수 없음. Pumba가 `com.gaiaadm.pumba.kind=stress`, `com.gaiaadm.pumba.target=<대상 컨테이너 ID>`를 붙인다 | (대기) | REQ-153 구현: `HelperSweeper`와 누수 검사가 `com.gaiaadm.pumba.kind=stress` + 대상 ID로 찾는다 |
 | 4. 조기 종료 | `docker stop -t 20 <pumba>`(SIGTERM)로 보조 컨테이너까지 제거됨, CPU 0.6%로 복귀 | (대기) | 2단계 pumba.sh와 같은 stop → rm 순서 |
-| 5. `--stress-image` 요구 | 기본 `ghcr.io/alexei-led/stress-ng:latest`(`/cg-inject` 포함, 다중 아키텍처 다이제스트 `sha256:6f5de542…`). cgroup 부모 방식은 `--inject-cgroup` 없이 동작 | (대기) | `pumba.stressImage`에 이 다이제스트를 고정. `stressng.image`(바이너리 추출용 `alexeiled/stress-ng`, `sha256:91f1313a…`)와 별개 키 |
+| 5. `--stress-image` 요구 | 기본 `ghcr.io/alexei-led/stress-ng:latest`(`/cg-inject` 포함, 다중 아키텍처 다이제스트 `sha256:6f5de542…`). cgroup 부모 방식은 `--inject-cgroup` 없이 동작 | (대기) | `pumba.stressImage`에 이 다이제스트를 고정. `stressng.image`(바이너리 추출용 `alexeiled/stress-ng`, `sha256:91f1313a…`)와 별개 키. CI 결과로 `--inject-cgroup`을 쓰도록 바꿨다(아래, D-39) |
+
+CI 결과(2026-12-02): PR #5의 CI run 46677508304(`run-compare` job, `serviceSelfTest` 단계)에서 pumba-stress의 CPU_SATURATE·MEM_PRESSURE가 둘 다 주입 확인(verifyActive)에서 INACTIVE로 실패했다. 주입은 성공했으므로 보조 컨테이너는 떴지만, 기본 모드(`--cgroup-parent`로 대상 아래 자식 cgroup)의 부하가 GitHub 러너(cgroup v2, systemd 드라이버)에서는 대상의 `docker stats`에 합산되지 않았다. 로컬 Docker Desktop(cgroupfs 드라이버)에서는 합산됐으므로 2번 항목의 결과가 환경에 따라 갈렸다. 어댑터는 이제 `--inject-cgroup`을 붙여 stress-ng를 대상 컨테이너 cgroup 안에서 돌린다(자원 회계 공유). 로컬에서 대상 CPU 99~101%, `--vm-bytes 320M`에서 322MiB가 합산됐고, 보조 컨테이너 라벨과 `docker stop -t 20` 뒤 보조 컨테이너 0개는 그대로였다. 로컬 self-test 8조합과 petclinic 비교 재실행도 이 방식으로 돌렸다. 위 표의 CI 열은 재실행 라벨 run 결과로 채운다(D-39).
 
 같은 spike에서 R2 여유도 확인했다. 1024MiB 제한에서 U0는 488MiB였다. 판정 프로브 10회 뒤 RSS는 +12MiB, 40회 뒤 +24MiB 늘었다. cleanMb 여유(0.3 × bytes ≈ 96MiB)보다 작으므로 계수는 그대로 둔다.
 

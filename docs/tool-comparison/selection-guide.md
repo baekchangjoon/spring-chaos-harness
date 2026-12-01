@@ -2,7 +2,7 @@
 
 > 근거는 [matrix.md](matrix.md)의 셀(키 `injector|wiring|domain|service|scenarioId`)과 [spike 기록](spike-2026-11-30.md)입니다.
 > 대상은 spring-petclinic(Spring Boot 4.0, HikariCP, MySQL)과 비공개 서비스 3개입니다: community(Boot 2.7, MySQL), analytics(Boot 3.4, PostgreSQL), auth-user(MySQL + Redis). 자원 장애(R1·R2)는 petclinic 에만 걸었습니다. 여기 없는 앱에서 판정이 같다는 보장은 없습니다.
-> 실행: petclinic `20261201-212202-0b44`, community `20261201-215924-6891`, analytics `20261201-220532-fb86`, auth-user `20261201-231415-b18b`. 모두 macOS arm64 Docker Desktop 한 호스트입니다.
+> 실행: petclinic `20261202-004001-bdca`(pumba-stress 를 `--inject-cgroup` 으로 바꾼 뒤 재실행), community `20261201-215924-6891`, analytics `20261201-220532-fb86`, auth-user `20261201-231415-b18b`. 모두 macOS arm64 Docker Desktop 한 호스트입니다.
 > 반복하지 않은 셀(n=1)은 방향만 보여 줍니다. 도구 사이의 우열은 반복한 셀(S1b·S2·S4·S8·R1·R2, 3회)과 장애 의미가 같은 셀끼리만 비교했습니다.
 > 데이터로 확인하지 않은 판단에는 "추측"이라고 적었습니다.
 
@@ -12,11 +12,11 @@
 
 | 같은 설정(3000ms 지연) | 판정 요청 응답 시간 | 근거 셀 |
 |---|---|---|
-| Toxiproxy(프록시, TCP 스트림) | 39.1~39.2초(3회) | `toxiproxy|proxied|DB|petclinic|S2` |
+| Toxiproxy(프록시, TCP 스트림) | 39.1초(3회) | `toxiproxy|proxied|DB|petclinic|S2` |
 | tc netem(DB netns, 패킷) | 40초 초과(3회). 이전 실행에서는 3회 중 1회가 39.1초로 통과(경계 흔들림) | `netem|direct|DB|petclinic|S2` |
 | Pumba(netem) | 40초 초과(3회) | `pumba|direct|DB|petclinic|S2` |
 | ChaosBlade network | 40초 초과(3회) | `chaosblade-net|direct|DB|petclinic|S2` |
-| ChaosBlade JVM(`executeQuery` 호출마다) | 39.2초(3회) | `chaosblade-jvm|direct|DB|petclinic|S2` |
+| ChaosBlade JVM(`executeQuery` 호출마다) | 39.1~39.2초(3회) | `chaosblade-jvm|direct|DB|petclinic|S2` |
 | CM4SB(Repository 호출마다) | 3.0초(3회) | `cm4sb|direct|DB|petclinic|S2` |
 
 - 네트워크 계층 도구는 DB 로 오가는 패킷마다, ChaosBlade JVM 은 쿼리 실행마다 지연을 넣으므로 요청 한 번에 쿼리가 여러 번이면 지연이 곱해집니다. petclinic `/owners`는 쿼리를 약 13번 실행합니다(spike: `executeQuery` 3초 지연 → 39초).
@@ -27,7 +27,7 @@
 
 | 대상 | CM4SB | ChaosBlade JVM | Toxiproxy | netem / Pumba / ChaosBlade network | 근거 셀 |
 |---|---|---|---|---|---|
-| petclinic | 317~322ms | 4001~4023ms | 3988~4008ms | 4279~4350ms | `cm4sb|direct|DB|petclinic|S8`, `chaosblade-jvm|direct|DB|petclinic|S8`, `toxiproxy|proxied|DB|petclinic|S8`, `netem|direct|DB|petclinic|S8` |
+| petclinic | 316~322ms | 3998~4017ms | 3961~3985ms | 4286~4341ms | `cm4sb|direct|DB|petclinic|S8`, `chaosblade-jvm|direct|DB|petclinic|S8`, `toxiproxy|proxied|DB|petclinic|S8`, `netem|direct|DB|petclinic|S8` |
 | community | 307~316ms | 316~325ms | 1821~2130ms | (실행 안 함) | `cm4sb|direct|DB|community|S8`, `chaosblade-jvm|direct|DB|community|S8`, `toxiproxy|proxied|DB|community|S8` |
 | analytics | 613~675ms | 613~630ms | 918~1241ms | (실행 안 함) | `cm4sb|direct|DB|analytics|S8`, `chaosblade-jvm|direct|DB|analytics|S8`, `toxiproxy|proxied|DB|analytics|S8` |
 
@@ -62,7 +62,7 @@
 
 - **CM4SB 로는 재현되지 않았습니다**: 15요청 모두 2.1초 안에 응답(`cm4sb|direct|DB|petclinic|S4`). Repository 메서드 앞에서 지연이 걸려 커넥션을 쥐지 않기 때문으로 보입니다(추측 — 원인은 코드 경로로 확인하지 않았습니다).
 - **ChaosBlade JVM** 은 커넥션을 쥔 채 지연하므로 풀이 고갈되고 결과가 3회 모두 같았습니다(응답 10/15, `chaosblade-jvm|direct|DB|petclinic|S4`).
-- 네트워크 계층 도구도 고갈을 만들지만 응답 수가 시도마다 흔들렸습니다(2~10/15, ⚠ 표식). Toxiproxy 6~10/15, netem·ChaosBlade network 2~6/15, Pumba 5~7/15.
+- 네트워크 계층 도구도 고갈을 만들지만 응답 수가 시도마다 흔들렸습니다(2~10/15, ⚠ 표식). Toxiproxy 5~10/15, netem 2~6/15, ChaosBlade network 4~7/15. Pumba 는 이번 실행에서 3회 모두 6/15였지만 직전 실행(`20261201-212202-0b44`)에서는 5~7/15였습니다.
 - **권장**: petclinic 에서 풀 고갈을 결정적으로 재현하려면 ChaosBlade JVM. 네트워크 계층 도구로 할 때는 반복 측정을 전제로 합니다.
 - 이 결론은 petclinic 에만 해당합니다. community·analytics 에서는 같은 2초 지연(S4)으로 Toxiproxy·CM4SB·ChaosBlade JVM 모두 15/15 응답해(3회) 풀이 고갈되지 않았습니다. community 최대 응답은 Toxiproxy 26076~26090ms, ChaosBlade JVM 4016~4036ms, CM4SB 4013~4035ms 였습니다(`toxiproxy|proxied|DB|community|S4`, `chaosblade-jvm|direct|DB|community|S4`, `cm4sb|direct|DB|community|S4`, `chaosblade-jvm|direct|DB|analytics|S4`). 풀 고갈 재현 여부는 도구보다 대상 앱의 요청당 쿼리 수와 풀 크기에 달려 있습니다.
 
@@ -101,12 +101,12 @@ petclinic 서비스 컨테이너에 CPU 1개 제한을 걸고, 워커 4개로 10
 
 | 도구 | 관측 CPU | 판정 요청 응답 | 근거 셀 |
 |---|---|---|---|
-| 쉘 stress(기준) | 99~100% | 112~157ms | `shell-stress|n/a|SERVICE|petclinic|R1` |
-| stress-ng | 99% | 96~130ms | `stress-ng|n/a|SERVICE|petclinic|R1` |
-| Pumba stress | 98~99% | 81~160ms | `pumba-stress|n/a|SERVICE|petclinic|R1` |
-| ChaosBlade cpu | 99~100% | 22~121ms | `chaosblade-res|n/a|SERVICE|petclinic|R1` |
+| 쉘 stress(기준) | 100~103% | 19~193ms | `shell-stress|n/a|SERVICE|petclinic|R1` |
+| stress-ng | 99~100% | 98~124ms | `stress-ng|n/a|SERVICE|petclinic|R1` |
+| Pumba stress | 98~103% | 113~189ms | `pumba-stress|n/a|SERVICE|petclinic|R1` |
+| ChaosBlade cpu | 99~100% | 113~164ms | `chaosblade-res|n/a|SERVICE|petclinic|R1` |
 
-- 네 도구 모두 CPU 를 포화시켰고 판정은 모두 PASS(응답 1초 미만)입니다. 응답 시간 차이(최대 160ms 안쪽)로 도구의 우열을 가리지 않습니다. ChaosBlade 의 22ms 시도는 원인을 확인하지 않았습니다.
+- 네 도구 모두 CPU 를 포화시켰고 판정은 모두 PASS(응답 1초 미만)입니다. 응답 시간 차이(최대 193ms 안쪽)로 도구의 우열을 가리지 않습니다. 시도 하나가 무부하 수준(19~22ms)으로 나오는 일이 직전 실행에서는 ChaosBlade, 이번 실행에서는 쉘 stress 에 있었습니다. 원인은 확인하지 않았습니다. CPU 가 100%를 넘는 값은 `docker stats` 표본 오차로 보입니다(추측).
 - 고르는 기준은 운영 특성입니다.
   - 대상 이미지에 쉘(`sh`, `setsid`)이 있고 추가 설치를 원하지 않으면 **쉘 stress**. 시간 제한이 없으므로 원복을 하니스나 사람이 확실히 해야 합니다.
   - 원복이 실패해도 부하가 스스로 끝나야 하면 **stress-ng**(`--timeout`) 또는 **Pumba stress**(`--duration`).
@@ -120,9 +120,9 @@ petclinic 서비스 컨테이너에 1024MiB 제한을 걸고, 여유의 60%(약 
 
 | 도구 | 관측 메모리 | 판정 요청 응답 | 근거 셀 |
 |---|---|---|---|
-| 쉘 stress(기준) | 827~829/1024MB | 17~19ms | `shell-stress|n/a|SERVICE|petclinic|R2` |
-| stress-ng | 822~823/1024MB | 18~20ms | `stress-ng|n/a|SERVICE|petclinic|R2` |
-| Pumba stress | 822~823/1024MB | 20~23ms | `pumba-stress|n/a|SERVICE|petclinic|R2` |
+| 쉘 stress(기준) | 830/1024MB | 17~20ms | `shell-stress|n/a|SERVICE|petclinic|R2` |
+| stress-ng | 820~821/1024MB | 19~25ms | `stress-ng|n/a|SERVICE|petclinic|R2` |
+| Pumba stress | 816~817/1024MB | 18~26ms | `pumba-stress|n/a|SERVICE|petclinic|R2` |
 | ChaosBlade mem | 지원하지 않음(N/S) | — | `chaosblade-res|n/a|SERVICE|petclinic|R2` |
 
 - 바이트 단위로 점유량을 정할 수 있는 세 도구는 모두 목표만큼 점유했고, 서비스는 죽지 않고 PASS 였습니다.

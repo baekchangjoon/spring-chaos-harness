@@ -51,22 +51,22 @@
 | DB | community | S4 pool-exhaust | PASS [3/3] · 응답 15/15 · 최대 26076~26090ms | — | — | — | PASS [3/3] · 응답 15/15 · 최대 4016~4036ms ⓢ | PASS [3/3] · 응답 15/15 · 최대 4013~4035ms ⓢ | — | — | — | — | — |
 | DB | community | S7 call-error | NS | — | — | — | PASS [3/3] · 500 · 14~45ms ⓢ | PASS [3/3] · 500 · 8~22ms ⓢ | — | — | — | — | — |
 | DB | community | S8 latency+300ms | PASS [3/3] · 200 · 1821~2130ms | — | — | — | PASS [3/3] · 200 · 316~325ms ⓢ | PASS [3/3] · 200 · 307~316ms ⓢ | — | — | — | — | — |
-| DB | petclinic | S0 no-fault | PASS [1/1] · 200 · 29ms | PASS [1/1] · 200 · 26ms | PASS [1/1] · 200 · 31ms | PASS [1/1] · 200 · 29ms | PASS [1/1] · 200 · 22ms ⓢ | PASS [1/1] · 200 · 25ms ⓢ | PASS [1/1] · 200 · 28ms | — | — | — | — |
+| DB | petclinic | S0 no-fault | PASS [1/1] · 200 · 29ms | PASS [1/1] · 200 · 26ms | PASS [1/1] · 200 · 25ms | PASS [1/1] · 200 · 24ms | PASS [1/1] · 200 · 25ms ⓢ | PASS [1/1] · 200 · 26ms ⓢ | PASS [1/1] · 200 · 28ms | — | — | — | — |
 | DB | petclinic | S1 down | RED [1/1] · TIMEOUT · 15000ms | RED [1/1] · TIMEOUT · 15000ms † | NS | NS | NS | NS | NS | — | — | — | — |
 | DB | petclinic | S1b down-blackhole | RED [3/3] · TIMEOUT · 15000ms | RED [3/3] · TIMEOUT · 15000ms | RED [3/3] · TIMEOUT · 15000ms | RED [3/3] · TIMEOUT · 15000ms | NS | NS | RED [3/3] · TIMEOUT · 15000ms | — | — | — | — |
-| DB | petclinic | S2 latency+3s | PASS [3/3] · 200 · 39144~39173ms ⏱ | RED [3/3] · TIMEOUT · 40000ms | RED [3/3] · TIMEOUT · 40000ms | RED [3/3] · TIMEOUT · 40000ms | PASS [3/3] · 200 · 39146~39237ms ⏱ ⓢ | PASS [3/3] · 200 · 3021~3037ms ⓢ | NS | — | — | — | — |
-| DB | petclinic | S3 reset | RED [1/1] · TIMEOUT · 15000ms | PASS [1/1] · 500 · 2965ms † | NS | NS | NS | NS | NS | — | — | — | — |
-| DB | petclinic | S4 pool-exhaust | RED [3/3] · 응답 10/15,7/15,6/15 · 최대 30000ms ⚠ ⏱ | RED [3/3] · 응답 3/15,0/15 · 최대 30000ms ⚠ ⏱ | RED [3/3] · 응답 7/15,5/15 · 최대 30000ms ⚠ ⏱ | RED [3/3] · 응답 6/15,0/15,5/15 · 최대 30000ms ⚠ ⏱ | RED [3/3] · 응답 10/15 · 최대 30000ms ⏱ ⓢ | PASS [3/3] · 응답 15/15 · 최대 2070~2135ms ⓢ | NS | — | — | — | — |
+| DB | petclinic | S2 latency+3s | PASS [3/3] · 200 · 39124~39143ms ⏱ | RED [3/3] · TIMEOUT · 40000ms | RED [3/3] · TIMEOUT · 40000ms | RED [3/3] · TIMEOUT · 40000ms | PASS [3/3] · 200 · 39121~39178ms ⏱ ⓢ | PASS [3/3] · 200 · 3029~3036ms ⓢ | NS | — | — | — | — |
+| DB | petclinic | S3 reset | RED [1/1] · TIMEOUT · 15000ms | RED [1/1] · TIMEOUT · 15000ms † | NS | NS | NS | NS | NS | — | — | — | — |
+| DB | petclinic | S4 pool-exhaust | RED [3/3] · 응답 10/15,5/15 · 최대 30000ms ⚠ ⏱ | RED [3/3] · 응답 6/15,2/15,5/15 · 최대 30000ms ⚠ ⏱ | RED [3/3] · 응답 6/15 · 최대 30000ms ⏱ | RED [3/3] · 응답 6/15,4/15,7/15 · 최대 30000ms ⚠ ⏱ | RED [3/3] · 응답 10/15 · 최대 30000ms ⏱ ⓢ | PASS [3/3] · 응답 15/15 · 최대 2065~2088ms ⓢ | NS | — | — | — | — |
 | DB | petclinic | S5 recover | PASS [1/1] · 복귀 | PASS [1/1] · 복귀 | NS | NS | NS | NS | NS | — | — | — | — |
-| DB | petclinic | S7 call-error | NS | NS | NS | NS | PASS [1/1] · 500 · 65ms ⓢ | PASS [1/1] · 500 · 18ms ⓢ | NS | — | — | — | — |
-| DB | petclinic | S8 latency+300ms | PASS [3/3] · 200 · 3988~4008ms | PASS [3/3] · 200 · 4294~4299ms | PASS [3/3] · 200 · 4279~4288ms | PASS [3/3] · 200 · 4287~4350ms | PASS [3/3] · 200 · 4001~4023ms ⓢ | PASS [3/3] · 200 · 317~322ms ⓢ | — | — | — | — | — |
+| DB | petclinic | S7 call-error | NS | NS | NS | NS | PASS [1/1] · 500 · 65ms ⓢ | PASS [1/1] · 500 · 17ms ⓢ | NS | — | — | — | — |
+| DB | petclinic | S8 latency+300ms | PASS [3/3] · 200 · 3961~3985ms | PASS [3/3] · 200 · 4301~4341ms | PASS [3/3] · 200 · 4286~4322ms | PASS [3/3] · 200 · 4303~4304ms | PASS [3/3] · 200 · 3998~4017ms ⓢ | PASS [3/3] · 200 · 316~322ms ⓢ | — | — | — | — | — |
 | REDIS | auth-user | S1 down | RED [1/1] · TIMEOUT · 15000ms | PASS [1/1] · 503 · 12ms † | NS | NS | — | — | — | — | — | — | — |
 | REDIS | auth-user | S1b down-blackhole | RED [3/3] · TIMEOUT · 15000ms | RED [3/3] · TIMEOUT · 15000ms | RED [3/3] · TIMEOUT · 15000ms | RED [3/3] · TIMEOUT · 15000ms | — | — | — | — | — | — | — |
 | REDIS | auth-user | S2 latency+3s | PASS [3/3] · 200 · 3006~3014ms | PASS [3/3] · 200 · 3012~3027ms | PASS [3/3] · 200 · 3008~3014ms | PASS [3/3] · 200 · 3010~3017ms | — | — | — | — | — | — | — |
 | REDIS | auth-user | S3 reset | RED [1/1] · TIMEOUT · 15000ms | PASS [1/1] · 503 · 10ms † | NS | NS | — | — | — | — | — | — | — |
 | REDIS | auth-user | S5 recover | PASS [1/1] · 복귀 | PASS [1/1] · 복귀 | NS | NS | — | — | — | — | — | — | — |
-| SERVICE | petclinic | R1 cpu-saturate | — | — | — | — | — | — | — | PASS [3/3] · 200 · 112~157ms | PASS [3/3] · 200 · 22~121ms | PASS [3/3] · 200 · 96~130ms | PASS [3/3] · 200 · 81~160ms |
-| SERVICE | petclinic | R2 mem-pressure | — | — | — | — | — | — | — | PASS [3/3] · 200 · 17~19ms | NS | PASS [3/3] · 200 · 18~20ms | PASS [3/3] · 200 · 20~23ms |
+| SERVICE | petclinic | R1 cpu-saturate | — | — | — | — | — | — | — | PASS [3/3] · 200 · 19~193ms | PASS [3/3] · 200 · 113~164ms | PASS [3/3] · 200 · 98~124ms | PASS [3/3] · 200 · 113~189ms |
+| SERVICE | petclinic | R2 mem-pressure | — | — | — | — | — | — | — | PASS [3/3] · 200 · 17~20ms | NS | PASS [3/3] · 200 · 19~25ms | PASS [3/3] · 200 · 18~26ms |
 
 ## 표 3. 주입 운영 지표
 
@@ -75,26 +75,26 @@
 | 주입기 | 준비 | 주입 | 원복 | 주입 확인(ACTIVE/UNVERIFIED/INACTIVE) | 원복 확인 실패 | 주입 행 수 |
 |---|---|---|---|---|---|---|
 | toxiproxy | — | 0 / 1 / 4 | 1 / 3 / 7369 | 51/0/0 | 0 | 51 |
-| netem | — | 245 / 260 / 366 | 244 / 265 / 5054 | 33/0/0 | 0 | 33 |
-| pumba | — | 2220 / 2417 / 2956 | 1711 / 1766 / 2563 | 24/0/0 | 0 | 24 |
-| chaosblade-net | 864 / 914 / 1137 | 902 / 929 / 1047 | 856 / 879 / 935 | 24/0/0 | 0 | 24 |
-| chaosblade-jvm | 6367 / 6391 / 6441 | 822 / 860 / 1141 | 846 / 880 / 1087 | 34/0/0 | 0 | 34 |
-| cm4sb | — | 1135 / 1222 / 1472 | 472 / 518 / 700 | 34/0/0 | 0 | 34 |
-| docker-pause | — | 30 / 50 / 57 | 30 / 31 / 33 | 3/0/0 | 0 | 3 |
-| shell-stress | — | 99 / 102 / 113 | 94 / 101 / 186 | 6/0/0 | 0 | 6 |
-| chaosblade-res | 629 / 629 / 629 | 909 / 919 / 934 | 4342 / 4342 / 4425 | 3/0/0 | 0 | 3 |
-| stress-ng | 106 / 106 / 106 | 131 / 135 / 141 | 91 / 102 / 139 | 6/0/0 | 0 | 6 |
-| pumba-stress | — | 1884 / 1885 / 1948 | 448 / 460 / 540 | 6/0/0 | 0 | 6 |
+| netem | — | 235 / 260 / 366 | 244 / 268 / 822 | 33/0/0 | 0 | 33 |
+| pumba | — | 2163 / 2310 / 3050 | 1717 / 1770 / 2084 | 24/0/0 | 0 | 24 |
+| chaosblade-net | 861 / 914 / 1137 | 902 / 917 / 1047 | 844 / 872 / 936 | 24/0/0 | 0 | 24 |
+| chaosblade-jvm | 6348 / 6391 / 6441 | 822 / 860 / 1130 | 846 / 878 / 998 | 34/0/0 | 0 | 34 |
+| cm4sb | — | 1126 / 1192 / 1363 | 472 / 511 / 700 | 34/0/0 | 0 | 34 |
+| docker-pause | — | 50 / 51 / 61 | 50 / 52 / 69 | 3/0/0 | 0 | 3 |
+| shell-stress | — | 97 / 101 / 108 | 94 / 101 / 144 | 6/0/0 | 0 | 6 |
+| chaosblade-res | 624 / 624 / 624 | 908 / 919 / 939 | 4091 / 4275 / 4425 | 3/0/0 | 0 | 3 |
+| stress-ng | 100 / 100 / 100 | 132 / 138 / 169 | 91 / 96 / 128 | 6/0/0 | 0 | 6 |
+| pumba-stress | — | 1873 / 1896 / 3476 | 476 / 487 / 548 | 6/0/0 | 0 | 6 |
 
 ## 표 4. Chaos Toolkit 대조
 
-CTK 실행: `20261201-212202-0b44`
+CTK 실행: `20261202-004001-bdca`
 
 | 실험 | CTK 상태 | 소요(ms) | 롤백 | 실험 후 잔존 | 대조 하니스 셀 | 하니스 verdict |
 |---|---|---|---|---|---|---|
-| s1-toxiproxy-down | failed | 19452 | 실행 | clean | `toxiproxy|proxied|DB|petclinic|S1` | RED |
-| s2-cm4sb-latency | completed | 4855 | 실행 | clean | `cm4sb|direct|DB|petclinic|S2` | PASS |
-| s7-cm4sb-error | deviated | 1176 | 실행 | clean | `cm4sb|direct|DB|petclinic|S7` | PASS |
+| s1-toxiproxy-down | failed | 19395 | 실행 | clean | `toxiproxy|proxied|DB|petclinic|S1` | RED |
+| s2-cm4sb-latency | completed | 4635 | 실행 | clean | `cm4sb|direct|DB|petclinic|S2` | PASS |
+| s7-cm4sb-error | deviated | 1186 | 실행 | clean | `cm4sb|direct|DB|petclinic|S7` | PASS |
 
 해석 규칙(고정 문구):
 
