@@ -235,6 +235,20 @@ class HarnessConfigTest {
     }
 
     @Test
+    @DisplayName("REQ-020: 치환을 허용하지 않는 필드(image·health·jarBuild 등)의 ${…} 는 문자 그대로 통과하지 않고 로드 오류, $${ 는 이스케이프")
+    void substitutionInLiteralFieldsRejected() throws IOException {
+        assertThat(fail(VALID.replace("image: chaos-petclinic:local", "image: \"chaos-${env:TAG}:local\"")).yamlPath())
+                .isEqualTo("targets[0].image");
+        assertThat(fail(VALID.replace("health: /actuator/health", "health: \"/${chaos.dep.host}/health\"")).yamlPath())
+                .isEqualTo("targets[0].health");
+        String jar = VALID.replace("    db: { kind",
+                "    source: { dir: ../x, build: \"dockerfile:docker/petclinic/Dockerfile\", jarBuild: \"echo ${HOME}\", artifact: a.jar }\n    db: { kind");
+        assertThat(fail(jar).yamlPath()).isEqualTo("targets[0].source.jarBuild");
+        HarnessConfig esc = load(jar.replace("echo ${HOME}", "echo $${HOME}"));
+        assertThat(esc.target("petclinic").source().jarBuild()).isEqualTo("echo ${HOME}");
+    }
+
+    @Test
     @DisplayName("REQ-020: payloadTemplate 의 ${chaos.uuid} 는 렌더링마다 새 값")
     void payloadTemplateUuid() throws IOException {
         HarnessConfig cfg = load(VALID.replace("    db: { kind", KAFKA_CHAIN_BLOCK + "    db: { kind"));

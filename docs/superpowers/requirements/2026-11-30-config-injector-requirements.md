@@ -61,6 +61,7 @@
   - Given 미정의 `${chaos.foo}`, When 로드, Then 오류가 난다.
   - Given argv에 쓴 `${env:X}`, When 로드, Then 허용되지 않은 필드라는 오류가 난다.
   - Given `$${chaos.x}`, When 로드, Then 문자열 `${chaos.x}`가 된다.
+  - Given 치환을 허용하지 않는 필드(예: `image`·`health`·`source.jarBuild`)에 쓴 `${…}`, When 로드, Then 그 필드 경로를 담은 오류가 난다(문자 그대로 통과하지 않는다). 그 필드의 `$${`는 `${`로 풀린다.
   - Given 환경변수가 없고 `${env:P:-../x}`, When 로드, Then `../x`가 된다.
   - Given 환경변수가 없고 기본값도 없는 `${env:P}`, When 로드, Then 오류가 난다.
   - Given 상대경로 `../spring-petclinic`을 `config/ci-public.yaml`에 쓴 경우, Then 하니스 레포 루트 기준으로 해석된다(설정 파일 위치 무관).
@@ -474,7 +475,7 @@
 | REQ-017 | YAML 대상만 실행 | `HarnessConfigTest#loadsOnlyConfiguredTargets`, `ServicePreconditionTest`(공개 설정) | E2E+unit | 🟢 green |
 | REQ-018 | 구문 오류 즉시 실패 | `HarnessConfigTest#syntaxErrorsReportYamlPath` | unit | 🟢 green |
 | REQ-019 | 의미 오류 실패 | `HarnessConfigTest#semanticErrorsReportYamlPath` | unit | 🟢 green |
-| REQ-020 | 치환 문법 | `HarnessConfigTest#substitutionRules` | unit | 🟢 green |
+| REQ-020 | 치환 문법 | `HarnessConfigTest#substitutionRules`, `HarnessConfigTest#substitutionInLiteralFieldsRejected` | unit | 🟢 green |
 | REQ-021 | 설정 오류 시 태스크 실패·리포트 불변 | `scripts/verify-build-contracts.sh`(invalid-config 단계) | E2E | 🟢 green |
 | REQ-022 | 기준선 실행 범위 재현 | `RunPlannerTest#rootConfigReproducesBaselineScope` | unit | 🟢 green |
 | REQ-023 | K1/K2 skip 명시 | `RunPlannerTest#kafkaChainOnlyForConfiguredTargets`, `ReportVerifierTest#kafkaChainSkipRecorded` | unit+E2E | 🟢 green |
